@@ -22,12 +22,13 @@
   {% if errors.ids %}<p class="field-error">{{ errors.ids }}</p>{% endif %}
   {% if chosen %}
   <p class="muted small">They play in the order of their numbers (at first: by track number, else the number
-    each title starts with, else the file names). To move a chapter, type the place it should go (2.5: between 2 and 3) and click “Update Chapter Order”.
+    each title starts with, else the file names). Numbers at the start of the titles are left out: the app
+    numbers the chapters itself. To move a chapter, type the place it should go (2.5: between 2 and 3) and click “Update Chapter Order”.
     “Leave out” keeps the file in the inbox.</p>
   <p><button class="button" type="submit" name="refresh" value="1" formnovalidate>Update Chapter Order</button></p>
   {% for f, number, title in chosen %}
   {{ chapter_card(f.id, f.name, f.item.duration_seconds, number, title, errors, src="/inbox/" ~ f.id ~ "/audio",
-                  size=f.item.size_bytes, placeholder=f.title, leave=true,
+                  size=f.item.size_bytes, placeholder=own[f.id], leave=true,
                   problem=none if f.playable else "Can't go into a book yet: leave it out.") }}
   {% endfor %}
   <p><button class="button" type="submit" name="refresh" value="1" formnovalidate>Update Chapter Order</button></p>

@@ -1082,8 +1082,9 @@ def render_book_form(request: Request, album: str | None, rows: list[tuple[int, 
                       if album and w.album.casefold() == album.casefold()), None)
         files = {i.id: _InboxFile(i) for i in items}
         if rows is None:
-            first = audiobooks.in_order([files[i] for i in (offer.ids if offer else []) if i in files])
-            rows = [(f.id, "", f.title) for f in first]
+            first = [files[i] for i in (offer.ids if offer else []) if i in files]
+            titles = audiobooks.own_titles(first)     # (in order, without "01 - ")
+            rows = [(i, "", title) for i, title in titles.items()]
         rows = [r for r in rows if r[0] in files]
         if not any(key.startswith("number-") for key in errors):
             rows = [(i, str(n), title) for n, (i, _, title) in enumerate(rows, start=1)]
@@ -1092,13 +1093,14 @@ def render_book_form(request: Request, album: str | None, rows: list[tuple[int, 
                       "narrator": "", "series": "", "series_number": "", "description": ""}
         chosen = [(files[i], number, title) for i, number, title in rows]
         rest = [f for i, f in files.items() if i not in {r[0] for r in rows}]
+        own = audiobooks.own_titles([f for f, _, _ in chosen])   # what an empty title becomes
         session.expunge_all()
     folder = audiobooks.folder_for(values.get("author") or audiobooks.UNKNOWN_AUTHOR,
                                    values.get("title") or "Untitled", values.get("series"),
                                    values.get("series_number"))
     return render(request, "book_file.html", {
         "album": album or "", "values": values, "errors": errors, "problem": problem,
-        "chosen": chosen, "rest": rest, "folder": folder,
+        "chosen": chosen, "rest": rest, "folder": folder, "own": own,
         "seconds": sum(f.item.duration_seconds or 0 for f, _, _ in chosen),
         "folder_ready": AUDIOBOOKS_DIR.is_dir(),
     }, status_code=400 if errors or problem else 200)
@@ -1139,7 +1141,7 @@ async def inbox_file_book(request: Request):
         with Session(get_engine()) as session:
             for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(add))):
                 if item.id not in {r[0] for r in rows}:
-                    rows.append((item.id, "", _InboxFile(item).title))
+                    rows.append((item.id, "", audiobooks.without_numbers([_InboxFile(item).title])[0]))
         return render_book_form(request, album, rows, values, chapter_errors)
     errors.update(chapter_errors)
     if not rows:

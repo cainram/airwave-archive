@@ -56,6 +56,10 @@ MAX_FOLDER_NAME = 120
 SERIES_NUMBER = re.compile(r"^(?:book\s*)?(\d+(?:\.\d+)?)\s*[-–—.:]\s*(\S.*)$", re.IGNORECASE)
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 LEADING_NUMBER = re.compile(r"^\s*(\d+)")
+# A chapter number at the start of a title: "01 - Kidnapped", "1. Kidnapped",
+# "Chapter 1: Kidnapped", "01 Kidnapped" (the rest is the title).
+NUMBERED_TITLE = re.compile(
+    r"^\s*(?:(?:chapter|chap\.?|ch\.?|part|track)\s*)?\d+\s*(?:[-–—.:_)]+\s*|\s)(\S.*)$", re.IGNORECASE)
 SCAN_EVERY = 30          # seconds between automatic scans
 LOCK = threading.RLock()
 _last_scan = 0.0
@@ -126,6 +130,23 @@ def chapter_title(f) -> str:
     return " ".join(Path(f.name).stem.replace("_", " ").split())[:MAX_DETAIL] or f.name
 
 
+def without_numbers(titles: list[str]) -> list[str]:
+    """Titles without the chapter numbers they start with ("01 - Kidnapped"
+    -> "Kidnapped"): the app numbers chapters itself. Only when every title
+    has one, so a title that just starts with a number ("1984") is kept."""
+    found = [NUMBERED_TITLE.match(t) for t in titles]
+    if not titles or not all(found):
+        return titles
+    return [m.group(1).strip() for m in found]
+
+
+def own_titles(files: list) -> dict:
+    """Each file's title as a chapter (file id -> title): its tag or
+    name, without chapter numbers if they all have them."""
+    files = in_order(files)
+    return dict(zip([f.id for f in files], without_numbers([chapter_title(f) for f in files])))
+
+
 def is_book_file(name: str) -> bool:
     """Audio a browser can play (files that need converting are left out
     for now)."""
@@ -184,9 +205,10 @@ def _sync_book(session: Session, book: Book, root: Path, entries: list, picture,
     # listening order.
     by_file = {c.file_id: c for c in book.chapters}
     chapters = sorted(book.chapters, key=lambda c: c.position)
+    titles = own_titles(list(book.files))
     for f in in_order(list(book.files)):
         if f.id not in by_file:
-            chapter = BookChapter(title=chapter_title(f), file_id=f.id, position=0)
+            chapter = BookChapter(title=titles[f.id], file_id=f.id, position=0)
             book.chapters.append(chapter)
             chapters.append(chapter)
     for position, chapter in enumerate(chapters, start=1):
@@ -406,15 +428,16 @@ def edit_details(book: Book, values: dict) -> None:
 
 def set_chapters(book: Book, wanted: list[tuple[int, str]]) -> None:
     """Put a book's chapters in this order (chapter id, title), with these
-    titles; an empty title goes back to the file's own. Chapters not
+    titles; an empty title goes back to the file's own (``own_titles``). Chapters not
     listed keep their order, after these."""
     by_id = {c.id: c for c in book.chapters}
+    own = own_titles([c.file for c in book.chapters])
     listed = [i for i, _ in wanted if i in by_id]
     rest = [c for c in sorted(book.chapters, key=lambda c: c.position) if c.id not in listed]
     for chapter_id, title in wanted:
         chapter = by_id.get(chapter_id)
         if chapter is not None:
-            chapter.title = " ".join(title.split())[:MAX_DETAIL] or chapter_title(chapter.file)
+            chapter.title = " ".join(title.split())[:MAX_DETAIL] or own[chapter.file_id]
     for position, chapter in enumerate([by_id[i] for i in dict.fromkeys(listed)] + rest, start=1):
         chapter.position = position
     book.updated_at = utcnow()

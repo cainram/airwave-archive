@@ -143,9 +143,9 @@ def test_chapter_titles_and_order(client):
     assert "Volume One" in page and '&#34;Volume One&#34;' in page     # the player's chapter names too
     # Empty: back to the title in the file. A number moves a chapter.
     edit(client, number, [(first, "3", "Volume One"), (second, "2", "")])
-    assert books(client)[folder][5] == ["02 - Chapter 2", "Volume One"]
+    assert books(client)[folder][5] == ["Chapter 2", "Volume One"]
     client.post("/audiobooks/rescan")
-    assert books(client)[folder][5] == ["02 - Chapter 2", "Volume One"]
+    assert books(client)[folder][5] == ["Chapter 2", "Volume One"]
     sent = edit(client, number, [(first, "x", "Volume One"), (second, "2", "")])
     assert sent.status_code == 400 and "A number." in sent.text
 
