@@ -8,8 +8,10 @@ tells you (Claude) how to work on this project and with its owner.
 Airwave Archive is a self-hosted web app for managing a personal collection of
 recorded radio broadcasts (old-time radio, talk radio and the like; not
 podcasts, though the app makes podcast feeds of its recordings; audiobooks
-and podcasts are planned to join it in this same project: see "Next — Three
-kinds of media in one project" in the plan). The full
+and podcasts are planned to join it in this same project, as equals: "three
+different pieces of software, one codebase". Code two kinds could use goes
+in a shared core; see "Next — Three kinds of media in one project" in the
+plan). The full
 plan lives in [`docs/PLAN.md`](docs/PLAN.md). **Read it before starting any
 work**, and keep it up to date if a decision changes.
 

@@ -8,7 +8,9 @@ radio, and anything else that went out over the air.
 
 Today it handles radio only. **Audiobooks and podcasts are planned to join
 it, in this same project, not as forks** (owner's decision, 2026-11-27,
-replacing the 2026-11-19 idea of a separate fork for podcasts): see
+replacing the 2026-11-19 idea of a separate fork for podcasts), as equals:
+"three different pieces of software, one codebase", and a server can be
+set up for any one or more of them (2026-11-30). See
 "Next — Three kinds of media in one project" in section 9. That's
 different from the app's own **podcast feeds** (Phase 12), which let
 podcast apps play your recordings: those are a key feature.
@@ -1636,55 +1638,113 @@ differently. The app already cleans up a lot (Phase 4b's clean titles,
 owner is collecting examples of messy tags; the next round of
 improvements starts from those.
 
-### Next — Three kinds of media in one project (owner's decisions, 2026-11-27)
-After 36 series imported without trouble (tags plus file names, no
-file opened by hand), the owner wants the
-same model for **audiobooks** and for **archiving and playing
-podcasts**. Only discussed so far: nothing is built, and the steps below
-need planning before any code. A SWOT analysis (strengths, weaknesses,
-opportunities, threats) of the idea was written the same day.
+### Next — Three kinds of media in one project (owner's decisions, 2026-11-27, revised 2026-11-30)
+The owner wants the same model as radio (tags plus file names, no file
+opened by hand) for **audiobooks** and for **archiving and playing
+podcasts**. Nothing is built yet. A SWOT analysis (strengths, weaknesses,
+opportunities, threats) of the idea was written on 2026-11-27.
 
-The decisions:
-- **One project, not forks.** Radio, audiobooks and podcasts live in
-  this one app, for development's sake: the shared parts (scanner,
-  inbox, player, feeds, the safety tools) exist once, so a fix to them
-  fixes all three. Getting there means carefully reorganising today's
-  code into a shared core first, planned before it's done.
+**The aim, in the owner's words: "three different pieces of software,
+but I don't want to split up my codebase."** Radio, audiobooks and
+podcasts are **equally important**. Each should feel like an app of its
+own. Any improvement to a shared part (reading tags, playback, feed
+building, the inbox, safety tools) should benefit all three.
+
+#### The decisions
+- **One project, not forks.** The shared parts exist once, so a fix to
+  them fixes all three. Getting there means carefully reorganising
+  today's code into a **shared core** plus **one part per kind**,
+  planned before it's done (see "Shared and separate" below).
+- **Which kinds a server handles: tick boxes in Settings** (owner,
+  2026-11-30). Settings lists Radio, Audiobooks and Podcasts with a tick
+  box each. **A new install has only Radio ticked** (the owner's own
+  use), but nothing about radio is special after that: a person can
+  untick Radio and run the app as an audiobook archive, a podcast
+  archiver, or both. At least one kind stays ticked.
+  - **Unticking hides a kind, never deletes it** (owner, 2026-11-30).
+    Its files stay on the disk and its details in the database, and it
+    all comes back when ticked again. Its feeds stop answering while
+    it's hidden (to decide when built: or keep them working). Settings
+    says so next to the boxes.
+  - This replaces "no setting for a main kind" (2026-11-27): the tick
+    boxes say which kinds exist on this server. There's still no
+    setting for which one opens first (see the drop-down).
 - **A distinct experience for each kind. No blended library** (for
-  now; the owner may revisit this). Each kind browses and listens in its
-  own way and its own words (radio: series and air dates; audiobooks:
-  authors, narrators, "Book 3"; podcasts: shows and release dates). So
-  "Continue listening" and search stay within one kind.
+  now; the owner may revisit this). Each kind has its own home page,
+  browsing, detail pages and words (radio: series, episodes, air dates;
+  audiobooks: authors, narrators, books, chapters, "Book 3 of";
+  podcasts: shows, episodes, release dates). "Continue listening" and
+  search stay within one kind.
 - **Elegant and clean.** The owner disliked AudioBookshelf's "libraries"
   drop-down, which makes each library a separate world. Tabs across the
-  top were also turned down as too obtrusive. Someone with only radio
-  should see the app as it is today.
+  top were also turned down as too obtrusive. Someone with one kind
+  ticked sees a plain app for that kind, with no sign of the others.
 - **Moving between the kinds: a drop-down** (owner's choice,
   2026-11-27). In the top bar, just left of the dark-mode switch, it
-  shows the kind you're in ("Radio ▾") and lists Radio, Audiobooks,
-  Podcasts. Unlike AudioBookshelf's:
-  - It **only appears when the library holds more than one kind**, and
-    lists only the kinds that have something in them. With radio only,
-    the top bar is exactly as today.
+  shows the kind you're in ("Radio ▾") and lists the ticked kinds.
+  - It **only appears when more than one kind is ticked** (revised
+    2026-11-30: before, it was "when more than one kind has media"). A
+    ticked kind with nothing in it yet opens on a home page that
+    explains how to add some.
   - At most three fixed choices, named for what they are.
-  - **No setting for a "main kind"** (owner's choice: switching now and
-    then beats changing a setting). The app opens on the kind **last used
-    in that browser**, remembered like the dark-mode choice. A new browser
-    opens on Radio, and so does one whose last kind is now empty.
+  - The app opens on the kind **last used in that browser**, remembered
+    like the dark-mode choice. A new browser opens on the first ticked
+    kind (Radio, Audiobooks, Podcasts, in that order).
   - On the phone: the same drop-down in the same place is the first
     idea to try (the phone's top bar has room, with no Settings cog),
     using the browser's own drop-down so an iPhone shows its usual
     picker. To be settled when it's built. Not in the footer (owner,
     2026-11-27).
+- **The inbox guesses the kind and guides the person** (owner,
+  2026-11-30). For files that arrive in the inbox, the app guesses
+  radio or audiobook (podcasts mostly arrive another way, see below)
+  and says so: "This looks like an audiobook: *Pride and Prejudice*,
+  Jane Austen, 61 chapters", with "Yes, it's a book" and "No, it's
+  radio". **It always guesses, never decides**: nothing is filed without
+  the person's say, and when it can't tell, it asks plainly. Clues:
+  - Signs of a book: `.m4b` files; a genre tag of "Audiobook"; LibriVox's
+    own tags; author and narrator tags; a folder of numbered "Chapter 01,
+    Chapter 02…" files.
+  - Signs of radio: air dates in file names (`1947-03-12`), and the
+    series names and episode patterns the app already recognizes.
+  - **A book when Audiobooks isn't ticked** (owner, 2026-11-30): a
+    gentle note in the inbox ("This looks like an audiobook. Turn on
+    Audiobooks in Settings?"); otherwise it's treated as radio.
+  - Only the kinds that are ticked are offered.
+- **Podcasts: subscribe, download, and import old archives** (owner,
+  2026-11-30).
+  - Mostly added as **RSS subscriptions** that the app downloads. This
+    is the first part that has to work on a schedule by itself
+    (checking feeds, downloading), not only when the owner presses
+    something or a feed is read (as rolling feeds do), and the first to
+    reach the internet. It needs retries, disk-space limits and
+    warnings, and handling of feeds that move or vanish.
+  - **Podcasts archived some other way can be added too**, with their
+    details. Three ways, which can be mixed:
+    - *Match files to the show's feed:* point the app at a folder and
+      the show's RSS address, and it matches files to the feed's
+      episodes by original file name, title or date, filling in the
+      details. Many feeds only list the latest few hundred episodes,
+      so old files may not match.
+    - *A spreadsheet (CSV):* the existing CSV import (Phase 6c), with
+      a preview before anything is saved, taught podcast columns.
+    - *OPML:* the standard file podcast apps export subscriptions in,
+      to bring in a list of shows in one go.
+  - The archive keeps its own copy of each show, so it stays playable
+    if the show vanishes, and episodes that drop out of the original
+    feed stay in the private feeds the app serves back.
+- **"More like AudioBookshelf" is accepted** (owner, 2026-11-30): the
+  app ends up covering the same ground, but keeps what makes it
+  different: no accounts, Apple Podcasts as the player, a drop-down that
+  only appears when useful, and a separate experience per kind.
 - **Apple Podcasts is the player for all three kinds,** on the iPhone and
-  the Mac: "manage in the
-  browser, listen in Podcasts". Feeds keep their secret addresses (no
-  logins, a ground rule the owner wants to keep). Building feeds becomes
-  the heart of the shared core. Podcasts gives speed, sleep timer,
-  CarPlay, downloads and Mac↔iPhone place-keeping (through iCloud) for
-  free.
-- **The mobile web version is just as important** as the feeds (see
-  "Mobile version").
+  the Mac: "manage in the browser, listen in Podcasts". Feeds keep their
+  secret addresses (no logins, a ground rule the owner wants to keep).
+  Building feeds becomes the heart of the shared core. Podcasts gives
+  speed, sleep timer, CarPlay, downloads and Mac↔iPhone place-keeping
+  (through iCloud) for free.
+- **The mobile web version is just as important** as the feeds, for all
+  three kinds (see "Mobile version").
 - **An iPhone / App Store app is shelved.** It would need logins and a
   way for an app to ask the server for things (an API), and the owner
   doesn't want logins. If it ever comes back: a TestFlight app for the
@@ -1693,36 +1753,64 @@ The decisions:
   a preview, no invented dates, the project hosts no content. Archived
   podcasts are only ever served back to the owner through private
   feeds, never re-published.
-- **One kind at a time.** Radio stays the flagship, and its open items
-  (messy tags above) shouldn't stall.
+- The name stays **Airwave Archive** for now, for all three kinds
+  (owner's choice, 2026-11-27).
 
-Ideas raised, to weigh when planning:
-- Audiobooks in Podcasts: a book as one long episode with chapters
-  inside (the M4B files audiobooks usually come in, or one made by
-  "Join multi-part episodes"), or a feed per book series with each book
-  a "season". A rolling feed could give a chapter a night.
-- Podcasts: the archiver keeps its own copy of each show, so it stays
-  playable if the show vanishes. It's the first part that has to work
-  on a schedule by itself (checking feeds, downloading), not only when
-  the owner presses something or a feed is read (as rolling feeds do),
-  and the first to reach the internet. It needs disk-space limits and
-  warnings.
+#### Shared and separate
+The rule for every piece of code: **if two kinds could use it, it
+belongs to the shared core**, and each kind only adds its own words,
+pages and choices on top.
+- **Shared core (built once):** reading tags and guessing from file
+  names; the scanner; the inbox; the player bar and remembering your
+  place; played marks and "Continue listening" (kept per kind on
+  screen, one mechanism underneath); feed building, secret addresses
+  and rolling feeds; converting and joining files (ffmpeg); search;
+  CSV import; Settings; backups and the Advanced page's safety tools;
+  the phone layout.
+- **Separate for each kind:** its home page, browsing and detail pages;
+  its words; the details it keeps (radio: air date, station, cast;
+  books: author, narrator, book series and number; podcasts: show,
+  release date, original feed address); its feed choices; its
+  guessing rules (how a radio file name differs from a book's).
+- Today's code is radio-shaped (episodes, series, air dates throughout).
+  It doesn't need rewriting first: each step below moves just the parts
+  it needs into the shared core, with radio's tests showing nothing
+  changed.
 
-Not yet known, to test before designing audiobooks (suggested first
-step: one audiobook in a test feed, checked on the iPhone and the Mac):
-does Podcasts play M4B (probably, if sent as M4A), show chapters inside
-the file, group seasons as hoped, keep the place in a 20-hour book, and
-cope with very long feeds? Do new items arrive by themselves from a
-Tailscale address, or only when the app is opened?
+#### The order (owner, 2026-11-30: audiobooks second, podcasts third)
+Each step is something to see and try on its own, on a branch with a
+"how to try it" checklist, as usual.
+1. **Kinds and the drop-down.** The tick boxes in Settings, the
+   drop-down, and a home page for each ticked kind (empty, explaining how
+   to add things, for audiobooks and podcasts). Radio unticked hides
+   radio. Nothing else about radio changes, and its tests prove it.
+2. **The audiobook library.** Books and their chapters, author and
+   narrator pages, book series, playing and remembering your place, on
+   the desktop and the phone. Books are filed from the inbox by hand
+   ("This is an audiobook"). Built first for books as one file per
+   chapter (as LibriVox gives them), but with a chapter stored as
+   "its own file, or a stretch of time inside one file", so M4B fits
+   later without a redesign.
+3. **Guessing the kind in the inbox**, tuned on the owner's real
+   LibriVox and M4B books rather than made-up test files.
+4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions
+   to answer with one book in a test feed, on the iPhone and the Mac:
+   does Podcasts play M4B (probably, if sent as M4A), show chapters
+   inside the file, group seasons as hoped, keep the place in a 20-hour
+   book, and cope with very long feeds? Do new items arrive by
+   themselves from a Tailscale address, or only when the app is opened?
+   Feed ideas to weigh: a book as one long episode with chapters inside,
+   or one episode per chapter; a feed per book series with each book a
+   "season"; a rolling feed giving a chapter a night.
+5. **Podcast subscriptions:** RSS, and downloading in the background.
+6. **Importing old podcast archives:** matching files to a feed, CSV,
+   OPML.
 
-The name stays **Airwave Archive** for now, for all three kinds
-(owner's choice, 2026-11-27).
-
-**Audiobooks come second** (owner, 2026-11-28; announced in the 26.11.3
-release notes). Podcasts after that.
+Radio's own open items (messy tags above) shouldn't stall meanwhile.
 
 Still to decide:
 - How the kind drop-down works on the phone (see above).
+- Whether a hidden kind's feeds keep working.
 
 ### Later ideas (not committed)
 - Multiple library folders, playlists / "collections", backups of the
