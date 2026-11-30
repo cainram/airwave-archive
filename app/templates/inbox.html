@@ -50,12 +50,13 @@
   <div class="form-buttons">
     <button class="button primary" type="submit">Upload</button>
     {# Belongs to its own small form below (forms can't be inside each other). #}
-    {% if rows %}<button class="button danger" type="submit" form="clear-inbox">Clear the inbox</button>{% endif %}
+    {% if rows or books %}<button class="button danger" type="submit" form="clear-inbox">Clear the inbox</button>{% endif %}
   </div>
 </form>
-{% if rows %}
+{% if rows or books %}
+{% set everything = rows | length + book_files %}
 <form id="clear-inbox" method="post" action="/inbox/clear" hidden
-      hx-confirm="Delete all {{ rows | length }} recording{{ '' if rows | length == 1 else 's' }} waiting in the inbox? This can't be undone. Your library isn't affected."></form>
+      hx-confirm="Delete all {{ everything }} recording{{ '' if everything == 1 else 's' }} waiting in the inbox? This can't be undone. Your library isn't affected."></form>
 {% endif %}
 
 {% if zips %}
@@ -75,29 +76,43 @@
 </ul>
 {% endif %}
 
-{% if not rows %}
-{% if not zips %}<div class="notice">The inbox is empty.</div>{% endif %}
-{% else %}
-{# Files that share an album tag may be an audiobook's chapters. #}
-<section class="notice book-notice" aria-labelledby="books-waiting-heading">
-  <h2 id="books-waiting-heading" class="visually-hidden">Audiobooks</h2>
-  {% if books %}
-  <p>{{ "This looks like an audiobook" if books | length == 1 else "These look like audiobooks" }}: files that
-    share an album.</p>
-  <ul class="book-offers">
-    {% for b in books %}
-    <li class="book-offer">
-      <span><strong>{{ b.album }}</strong>{% if b.author %} · {{ b.author }}{% endif %}
-        <span class="muted small">· {{ b.ids | length }} file{{ "" if b.ids | length == 1 else "s" }}{% if b.seconds %} · {{ b.seconds | duration }}{% endif %}</span></span>
-      <a class="button" href="/inbox/book?album={{ b.album | urlencode }}">File as an audiobook…</a>
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="muted small">Audiobook files here? <a href="/inbox/book">File some as an audiobook…</a></p>
-  {% endif %}
+{# Files that look like an audiobook: one card per book, apart from the
+   radio recordings. Only a guess: the owner says yes or no. #}
+{% if books %}
+<h2>{{ "Audiobook" if books | length == 1 else "Audiobooks (" ~ books | length ~ ")" }}</h2>
+{% for b in books %}
+<section class="review-card book-guess" aria-label="{{ b.album }}">
+  <p><strong>This looks like an audiobook:</strong> <em>{{ b.album }}</em>{% if b.author %}, {{ b.author }}{% endif %}
+    <span class="muted small">· {{ b.ids | length }} {{ "file" if b.ids | length == 1 else "chapters" }}{% if b.seconds %} · {{ b.seconds | duration }}{% endif %}</span></p>
+  {% if b.reasons %}<p class="muted small">Because {{ (b.reasons[:-1] | join(", ") ~ " and " ~ b.reasons[-1]) if b.reasons | length > 1 else b.reasons[0] }}.</p>{% endif %}
+  <div class="form-buttons">
+    <a class="button primary" href="/inbox/book?album={{ b.album | urlencode }}">Yes, it's a book…</a>
+    <form method="post" action="/inbox/radio">
+      {% for i in b.ids %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+      <button class="button" type="submit">No, it's radio</button>
+    </form>
+  </div>
 </section>
-<h2>Waiting ({{ rows | length }})</h2>
+{% endfor %}
+{% endif %}
+
+{% if not rows %}
+{% if not zips and not books %}<div class="notice">The inbox is empty.</div>{% endif %}
+{% else %}
+<h2>{{ "Radio recordings" if books else "Waiting" }} ({{ rows | length }})</h2>
+{% for b in said_radio %}
+<div class="notice book-said-radio">
+  <p>You said <em>{{ b.album }}</em>{% if b.author %} ({{ b.author }}){% endif %} is radio: its {{ b.ids | length }}
+    file{{ "" if b.ids | length == 1 else "s" }} {{ "is" if b.ids | length == 1 else "are" }} below.</p>
+  <form method="post" action="/inbox/a-book-after-all">
+    <input type="hidden" name="album" value="{{ b.album }}">
+    {% for i in b.ids %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+    <button class="button" type="submit">It's a book after all…</button>
+  </form>
+</div>
+{% endfor %}
+<p class="book-by-hand"><span class="muted small">Audiobook files among these?</span>
+  <a class="button" href="/inbox/book">File some as an audiobook…</a></p>
 {% set addable = rows | length - duplicates - converting %}
 {% include "_converting.html" %}
 {% set stuck = converting - busy | length %}

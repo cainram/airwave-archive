@@ -1195,8 +1195,13 @@ INBOX_FIELDS = {"series": "Series", "episode_number": "Ep.", "date": "Aired", "t
 def render_inbox(request: Request, typed=None, errors=None, problems=(), **notices):
     with Session(get_engine()) as session:
         items = inbox.sync_inbox(session, INBOX_DIR)
-        groups = inbox.suggested_groups(session, items)
+        # Files that look like an audiobook are offered as a book, apart
+        # from the radio recordings (until the owner says they're radio).
         books = audiobooks.waiting_books(items)
+        said_radio = audiobooks.waiting_books(items, said_radio=True)   # (to take it back)
+        in_books = {i for b in books for i in b.ids}
+        items = [item for item in items if item.id not in in_books]
+        groups = inbox.suggested_groups(session, items)
         in_group = {i: (g, n) for g in groups for n, i in enumerate(g.file_ids, start=1)}
         by_id = {item.id: item for item in items}
         # A suggested group's files are listed together, in part order,
@@ -1229,6 +1234,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
     shared = [(name, n) for name, n in names.most_common() if name and n > 1]
     return render(request, "inbox.html", {
         "rows": rows, "fields": INBOX_FIELDS, "errors": errors or {}, "books": books,
+        "book_files": len(in_books), "said_radio": said_radio,
         # Series names: when they differ, the page says so (one series is
         # usually added at a time) and offers the commonest for all.
         "series_names": names.most_common(), "series_guess": shared[0][0] if shared else (
@@ -1362,6 +1368,37 @@ async def inbox_save(request: Request):
     return go_to(request, f"/inbox?saved={saved}")
 
 
+def radio_items(items: list[InboxItem]) -> list[InboxItem]:
+    """The waiting files that aren't offered as an audiobook (what "Add all"
+    and "Series for all" are for)."""
+    in_books = {i for b in audiobooks.waiting_books(items) for i in b.ids}
+    return [item for item in items if item.id not in in_books]
+
+
+@app.post("/inbox/radio", response_class=HTMLResponse)
+async def inbox_not_a_book(request: Request):
+    """"No, it's radio": files the app took for an audiobook go back
+    among the radio recordings, and aren't offered as a book again."""
+    ids = form_ids(await read_request_form(request), "ids")
+    with Session(get_engine()) as session:
+        for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(ids))):
+            item.kind = "radio"
+        session.commit()
+    return go_to(request, "/inbox")
+
+
+@app.post("/inbox/a-book-after-all", response_class=HTMLResponse)
+async def inbox_a_book_after_all(request: Request):
+    """Taking back "No, it's radio": the files are offered as a book
+    again, starting with the filing form."""
+    form = await read_request_form(request)
+    with Session(get_engine()) as session:
+        for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(form_ids(form, "ids")))):
+            item.kind = None
+        session.commit()
+    return go_to(request, "/inbox/book?" + urlencode({"album": str(form.get("album", ""))}))
+
+
 @app.post("/inbox/series-all", response_class=HTMLResponse)
 async def inbox_series_all(request: Request):
     """Save what was typed, then give every waiting file the same series
@@ -1374,7 +1411,7 @@ async def inbox_series_all(request: Request):
     if not name:
         return render_inbox(request, problems=["Type the series name to use for all the files."])
     with Session(get_engine()) as session:
-        items = session.scalars(select(InboxItem)).all()
+        items = radio_items(session.scalars(select(InboxItem)).all())
         for item in items:
             item.series = name
         session.commit()
@@ -1392,7 +1429,7 @@ async def inbox_add_all(request: Request):
     together = set(form.getlist("together"))
     with Session(get_engine()) as session:
         # Ticked suggested groups first: each goes in as one episode.
-        items = session.scalars(select(InboxItem).order_by(InboxItem.name)).all()
+        items = radio_items(session.scalars(select(InboxItem).order_by(InboxItem.name)).all())
         for group in inbox.suggested_groups(session, items):
             if group.signature not in together:
                 continue
@@ -1404,7 +1441,7 @@ async def inbox_add_all(request: Request):
             if rows and rows[0].folder not in folders:
                 folders.append(rows[0].folder)
             session.commit()
-        for item in session.scalars(select(InboxItem).order_by(InboxItem.name)).all():
+        for item in radio_items(session.scalars(select(InboxItem).order_by(InboxItem.name)).all()):
             try:
                 row = inbox.add_to_library(session, INBOX_DIR, LIBRARY_DIR, item, art_dir())
             except inbox.AlreadyHave:   # left in the inbox, marked
