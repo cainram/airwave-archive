@@ -1857,6 +1857,13 @@ Each step is something to see and try on its own, on a branch with a
      title goes back to the file's. "Change cover…" uploads a picture
      (kept in the data folder, `books.cover_hash`, database version 33),
      used instead of the book's own.
+     Then (owner's request): filing a book works like the radio inbox, a
+     card per chapter with a Play button and boxes for its number
+     ("Ch.") and title, and "Leave out" (the file stays in the inbox);
+     other waiting files can be added. The numbers set the order ("Put in
+     order" renumbers). A book's chapter order is kept from then on: a
+     rescan only adds new files after the others. "Edit details…" has
+     the same cards (without "Leave out").
    - **2d:** (later, owner's choice) playback speed.
 
    How it's stored (2a): new tables `books` (one per book folder, with

@@ -19,3 +19,43 @@
 <label for="description">Description <span class="muted">(optional)</span></label>
 <textarea id="description" name="description" rows="{{ rows }}" maxlength="4000">{{ values.description or '' }}</textarea>
 {% endmacro %}
+
+{#- One chapter as a card, like the inbox's: a Play button, the file's
+    name and length, and its number and title to type. `id` names the
+    fields (number-<id>, title-<id>); `leave` adds a "Leave out" button. -#}
+{% macro chapter_card(id, name, seconds, number, title, errors, src=none, size=none,
+                      placeholder="", leave=false, problem=none) %}
+<section class="review-card book-chapter{% if errors['number-' ~ id] or problem %} has-error{% endif %}">
+  <input type="hidden" name="{{ 'ids' if leave else 'chapters' }}" value="{{ id }}">
+  <div class="review-file inbox-file">
+    {% if src %}
+    <button class="play-button" type="button" aria-label="Listen to {{ name }}"
+            data-play data-src="{{ src }}" data-href="{{ request.url.path }}"
+            data-title="{{ title or name }}" data-subtitle="{{ name }}">
+      <span class="when-stopped">▶</span><span class="when-playing">❚❚</span>
+    </button>
+    {% endif %}
+    <span>{{ name }}</span>
+    <span class="muted small">{{ seconds | duration }}{% if size %} · {{ size | size }}{% endif %}</span>
+  </div>
+  <div class="review-fields chapter-fields">
+    <div class="review-field">
+      <label for="number-{{ id }}">Ch.</label>
+      <input id="number-{{ id }}" name="number-{{ id }}" type="text" inputmode="decimal" value="{{ number }}"
+             {% if errors['number-' ~ id] %}aria-invalid="true" aria-describedby="number-{{ id }}-error"{% endif %}>
+      {% if errors['number-' ~ id] %}<p id="number-{{ id }}-error" class="field-error">{{ errors['number-' ~ id] }}</p>{% endif %}
+    </div>
+    <div class="review-field">
+      <label for="title-{{ id }}">Title</label>
+      <input id="title-{{ id }}" name="title-{{ id }}" type="text" maxlength="200" value="{{ title }}"
+             {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}>
+    </div>
+  </div>
+  {% if problem %}<p class="field-error">{{ problem }}</p>{% endif %}
+  {% if leave %}
+  <div class="form-buttons">
+    <button class="button" type="submit" name="leave" value="{{ id }}" formnovalidate>Leave out</button>
+  </div>
+  {% endif %}
+</section>
+{% endmacro %}

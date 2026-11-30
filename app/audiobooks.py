@@ -178,14 +178,17 @@ def _sync_book(session: Session, book: Book, root: Path, entries: list, picture,
     if not changed and book.chapters:
         return
     session.flush()
-    # Chapters: one per file, in listening order. Titles already there
-    # are kept (they may have been typed).
+    # Chapters: one per file. Chapters already there keep their order and
+    # titles (they may have been typed); new files go after them, in
+    # listening order.
     by_file = {c.file_id: c for c in book.chapters}
-    for position, f in enumerate(in_order([f for f in book.files]), start=1):
-        chapter = by_file.get(f.id)
-        if chapter is None:
-            chapter = BookChapter(title=chapter_title(f), file_id=f.id, position=position)
+    chapters = sorted(book.chapters, key=lambda c: c.position)
+    for f in in_order(list(book.files)):
+        if f.id not in by_file:
+            chapter = BookChapter(title=chapter_title(f), file_id=f.id, position=0)
             book.chapters.append(chapter)
+            chapters.append(chapter)
+    for position, chapter in enumerate(chapters, start=1):
         chapter.position = position
     # The cover: a picture file in the folder (cover.jpg...), else one
     # inside the first chapter's file.
@@ -400,20 +403,35 @@ def edit_details(book: Book, values: dict) -> None:
     book.updated_at = utcnow()
 
 
-def rename_chapters(book: Book, titles: dict[int, str]) -> int:
-    """Give chapters new titles (by chapter id). An empty title goes back
-    to the file's own. Returns how many changed."""
-    changed = 0
-    for chapter in book.chapters:
-        if chapter.id not in titles:
-            continue
-        title = " ".join(titles[chapter.id].split())[:MAX_DETAIL] or chapter_title(chapter.file)
-        if title != chapter.title:
-            chapter.title = title
-            changed += 1
-    if changed:
-        book.updated_at = utcnow()
-    return changed
+def set_chapters(book: Book, wanted: list[tuple[int, str]]) -> None:
+    """Put a book's chapters in this order (chapter id, title), with these
+    titles; an empty title goes back to the file's own. Chapters not
+    listed keep their order, after these."""
+    by_id = {c.id: c for c in book.chapters}
+    listed = [i for i, _ in wanted if i in by_id]
+    rest = [c for c in sorted(book.chapters, key=lambda c: c.position) if c.id not in listed]
+    for chapter_id, title in wanted:
+        chapter = by_id.get(chapter_id)
+        if chapter is not None:
+            chapter.title = " ".join(title.split())[:MAX_DETAIL] or chapter_title(chapter.file)
+    for position, chapter in enumerate([by_id[i] for i in dict.fromkeys(listed)] + rest, start=1):
+        chapter.position = position
+    book.updated_at = utcnow()
+
+
+def typed_chapters(form, ids: list[int]) -> tuple[list[tuple[int, str, str]], dict]:
+    """The chapters as typed on a form (``number-<id>``, ``title-<id>``
+    for each id): (id, number, title) in the order of their numbers, and
+    numbers that aren't numbers (by field name)."""
+    rows, errors = [], {}
+    for index, i in enumerate(dict.fromkeys(ids)):
+        number = str(form.get(f"number-{i}", "")).strip()
+        title = " ".join(str(form.get(f"title-{i}", "")).split())[:MAX_DETAIL]
+        if not NUMBER.match(number):
+            errors[f"number-{i}"] = "A number."
+        rows.append((index, i, number, title))
+    rows.sort(key=lambda r: (float(r[2]) if NUMBER.match(r[2]) else float(r[0] + 1), r[0]))
+    return [(i, number, title) for _, i, number, title in rows], errors
 
 
 def set_cover(book: Book, art_hash: str | None) -> None:
@@ -484,10 +502,12 @@ class CantFile(Exception):
 
 
 def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: list[InboxItem],
-                    values: dict, art_dir: Path | None = None) -> Book:
+                    values: dict, art_dir: Path | None = None,
+                    chapters: list[tuple[int, str]] | None = None) -> Book:
     """Move waiting files into a new book's folder and add the book, with
-    the details the owner checked. Never replaces anything: a folder that
-    already has a book (or audio) in it is refused."""
+    the details the owner checked, and its chapters in the order and with
+    the titles typed (inbox file id, title). Never replaces anything: a
+    folder that already has a book (or audio) in it is refused."""
     author = values["author"] or UNKNOWN_AUTHOR
     folder = folder_for(author, values["title"], values["series"], values["series_number"])
     target = root / folder
@@ -499,6 +519,7 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
     for item in items:
         if convert.needs_converting(item.name) or not is_book_file(item.name):
             raise CantFile(item.name)
+    names = {item.id: item.name for item in items}
     sources = [(item, item_path(inbox_folder, item)) for item in items]
     target.mkdir(parents=True, exist_ok=True)
     for item, source in sources:
@@ -513,6 +534,11 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
     session.add(book)
     session.flush()
     scan(session, root, art_dir, only=folder)
+    if chapters:
+        by_name = {c.file.name: c for c in book.chapters}
+        set_chapters(book, [(by_name[names[i]].id, title) for i, title in chapters
+                            if names.get(i) in by_name])
+        session.flush()
     return book
 
 

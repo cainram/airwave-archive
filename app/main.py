@@ -1018,14 +1018,15 @@ async def book_edit(request: Request, book_id: int):
     """Save a book's details and chapter titles (only in the app)."""
     form = await read_request_form(request)
     values, errors = audiobooks.read_form(form)
-    titles = {int(key[8:]): str(value) for key, value in form.items()
-              if key.startswith("chapter-") and key[8:].isdigit()}
+    rows, chapter_errors = audiobooks.typed_chapters(form, form_ids(form, "chapters"))
+    errors.update(chapter_errors)
     if errors:
-        return render_book_edit(request, book_id, values, errors, titles)
+        return render_book_edit(request, book_id, values, errors,
+                                {i: (number, title) for i, number, title in rows})
     with Session(get_engine()) as session:
         book = book_or_404(session, book_id)
         audiobooks.edit_details(book, values)
-        audiobooks.rename_chapters(book, titles)
+        audiobooks.set_chapters(book, [(i, title) for i, _, title in rows])
         session.commit()
     return go_to(request, f"/audiobooks/books/{book_id}?saved=1")
 
@@ -1068,30 +1069,37 @@ def remove_book_cover(request: Request, book_id: int):
     return go_to(request, f"/audiobooks/books/{book_id}")
 
 
-def render_book_form(request: Request, album: str | None, ticked: set[int] | None = None,
+def render_book_form(request: Request, album: str | None, rows: list[tuple[int, str, str]] | None = None,
                      values: dict | None = None, errors: dict | None = None, problem: str | None = None):
     """The form for filing waiting files as an audiobook: the details (from
-    the files' tags until typed), and which files are its chapters."""
+    the files' tags until typed), then a card for each chapter (its number
+    and title, as typed: ``rows`` of (file id, number, title)), like the
+    inbox's own cards. Other waiting files can be added to it."""
+    errors = errors or {}
     with Session(get_engine()) as session:
         items = inbox.sync_inbox(session, INBOX_DIR)
         offer = next((w for w in audiobooks.waiting_books(items)
                       if album and w.album.casefold() == album.casefold()), None)
-        if ticked is None:
-            ticked = set(offer.ids) if offer else set()
+        files = {i.id: _InboxFile(i) for i in items}
+        if rows is None:
+            first = audiobooks.in_order([files[i] for i in (offer.ids if offer else []) if i in files])
+            rows = [(f.id, "", f.title) for f in first]
+        rows = [r for r in rows if r[0] in files]
+        if not any(key.startswith("number-") for key in errors):
+            rows = [(i, str(n), title) for n, (i, _, title) in enumerate(rows, start=1)]
         if values is None:
             values = {"title": offer.album if offer else "", "author": (offer.author if offer else "") or "",
                       "narrator": "", "series": "", "series_number": "", "description": ""}
-        # Ticked files first, in the order they'll play; then the rest.
-        chosen = audiobooks.in_order([_InboxFile(i) for i in items if i.id in ticked])
-        rest = [_InboxFile(i) for i in items if i.id not in ticked]
+        chosen = [(files[i], number, title) for i, number, title in rows]
+        rest = [f for i, f in files.items() if i not in {r[0] for r in rows}]
         session.expunge_all()
     folder = audiobooks.folder_for(values.get("author") or audiobooks.UNKNOWN_AUTHOR,
                                    values.get("title") or "Untitled", values.get("series"),
                                    values.get("series_number"))
     return render(request, "book_file.html", {
-        "album": album or "", "values": values, "errors": errors or {}, "problem": problem,
-        "chosen": chosen, "rest": rest, "ticked": ticked, "folder": folder,
-        "seconds": sum(f.item.duration_seconds or 0 for f in chosen),
+        "album": album or "", "values": values, "errors": errors, "problem": problem,
+        "chosen": chosen, "rest": rest, "folder": folder,
+        "seconds": sum(f.item.duration_seconds or 0 for f, _, _ in chosen),
         "folder_ready": AUDIOBOOKS_DIR.is_dir(),
     }, status_code=400 if errors or problem else 200)
 
@@ -1112,39 +1120,54 @@ def inbox_book_form(request: Request, album: str = ""):
     return render_book_form(request, album or None)
 
 
+def form_ids(form, name: str) -> list[int]:
+    return [int(i) for i in form.getlist(name) if str(i).isdigit()]
+
+
 @app.post("/inbox/book", response_class=HTMLResponse)
 async def inbox_file_book(request: Request):
-    """File the ticked inbox files as one audiobook."""
+    """File the inbox files on the form as one audiobook, in the order of
+    their chapter numbers. "Leave out", "Add to the book" and "Put in
+    order" show the form again instead (nothing is filed or deleted)."""
     form = await read_request_form(request)
     album = str(form.get("album", "")) or None
-    ids = {int(i) for i in form.getlist("ids") if str(i).isdigit()}
+    rows, chapter_errors = audiobooks.typed_chapters(form, form_ids(form, "ids"))
     values, errors = audiobooks.read_form(form)
-    if not ids:
-        errors["ids"] = "Tick the files that belong to this book."
-    if form.get("refresh"):          # "Update" (the folder shown), not filing yet
-        return render_book_form(request, album, ids, values)
+    leave, add = form_ids(form, "leave"), form_ids(form, "add")
+    if leave or add or form.get("refresh"):
+        rows = [r for r in rows if r[0] not in leave]
+        with Session(get_engine()) as session:
+            for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(add))):
+                if item.id not in {r[0] for r in rows}:
+                    rows.append((item.id, "", _InboxFile(item).title))
+        return render_book_form(request, album, rows, values, chapter_errors)
+    errors.update(chapter_errors)
+    if not rows:
+        errors["ids"] = "Add at least one file to the book."
     if errors:
-        return render_book_form(request, album, ids, values, errors)
+        return render_book_form(request, album, rows, values, errors)
     try:
         with Session(get_engine()) as session:
-            items = [i for i in session.scalars(select(InboxItem).where(InboxItem.id.in_(ids)))]
-            if not items:
-                return render_book_form(request, album, ids, values,
-                                        problem="Those files aren't in the inbox any more.")
-            book = audiobooks.file_from_inbox(session, INBOX_DIR, AUDIOBOOKS_DIR, items, values, art_dir())
+            wanted = {r[0] for r in rows}
+            items = list(session.scalars(select(InboxItem).where(InboxItem.id.in_(wanted))))
+            if len(items) != len(wanted):
+                return render_book_form(request, album, rows, values,
+                                        problem="Some of those files aren't in the inbox any more.")
+            book = audiobooks.file_from_inbox(session, INBOX_DIR, AUDIOBOOKS_DIR, items, values, art_dir(),
+                                              [(i, title) for i, _, title in rows])
             session.commit()
             book_id = book.id
     except audiobooks.BookFolderTaken as taken:
-        return render_book_form(request, album, ids, values, problem=(
+        return render_book_form(request, album, rows, values, problem=(
             f"There's already a book in the folder “{taken}”. Change the title or author, "
             "or put it in a series."))
     except audiobooks.CantFile as odd:
-        return render_book_form(request, album, ids, values, problem=(
+        return render_book_form(request, album, rows, values, problem=(
             f"“{odd}” can't go into a book yet: only files a browser can play (MP3, M4A, M4B…). "
-            "Untick it."))
+            "Leave it out."))
     except OSError as error:
         log.exception("Couldn't file a book")
-        return render_book_form(request, album, ids, values, problem=(
+        return render_book_form(request, album, rows, values, problem=(
             "The book couldn't be put in the audiobooks folder. Is the folder set up "
             f"(see the install guide)? ({error.strerror or error})"))
     return go_to(request, f"/audiobooks/books/{book_id}?added=1")

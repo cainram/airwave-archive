@@ -231,12 +231,20 @@ def test_the_form(client):
     client.get("/inbox")
     page = client.get("/inbox/book?album=At the Earth's Core").text
     assert 'value="At the Earth&#39;s Core"' in page and 'value="Edgar Rice Burroughs"' in page
-    ticked = re.findall(r'name="ids" value="\d+" checked>\s*<span class="chapter-title">([^<]+)', page)
-    assert ticked == ["00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World"]
-    assert "Other files waiting in the inbox (1)" in page
+    assert cards(page) == [("1", "00 - Prologue"), ("2", "01 - Toward the Eternal Fires"),
+                           ("3", "02 - A Strange World")]
+    assert "Other files waiting in the inbox (1)" in page and "Add to the book" in page
+    # Enter in a box mustn't press the first "Leave out".
+    assert page.index('name="refresh" value="1" tabindex="-1"') < page.index(">Leave out<")
     assert "It goes into the folder <strong>Edgar Rice Burroughs/At the Earth&#39;s Core</strong>" in page
     # On a phone, it's for a computer.
     assert "Use a computer" in client.get("/inbox/book", headers=PHONE).text
+
+
+def cards(page):
+    """The chapter cards on the form: (number, title) each, in order."""
+    return re.findall(r'name="number-\d+" type="text" inputmode="decimal" value="([^"]*)"[\s\S]*?'
+                      r'name="title-\d+" type="text" maxlength="200" value="([^"]*)"', page)
 
 
 def ids_of(client):
@@ -245,11 +253,17 @@ def ids_of(client):
 
 
 def file_book(client, names=None, **values):
+    """Send the form with these files (all, by name) as chapters 1, 2, 3...
+    with their own titles (``title-<file name>`` / ``number-<file name>``
+    in ``values`` change them)."""
     ids = ids_of(client)
+    names = sorted(ids) if names is None else names
     data = {"title": "At the Earth's Core", "author": "Edgar Rice Burroughs", "narrator": "",
             "series": "", "series_number": "", "description": "",
-            "album": "At the Earth's Core",
-            "ids": [ids[n] for n in (ids if names is None else names)]}
+            "album": "At the Earth's Core", "ids": [ids[n] for n in names]}
+    for n, name in enumerate(names, start=1):
+        data[f"number-{ids[name]}"] = values.pop(f"number-{name}", str(n))
+        data[f"title-{ids[name]}"] = values.pop(f"title-{name}", "")
     data.update(values)
     return client.post("/inbox/book", data=data, follow_redirects=False)
 
@@ -296,7 +310,7 @@ def test_mistakes_in_the_form(client):
     sent = file_book(client, series_number="2")
     assert "Give the series&#39; name too" in sent.text
     sent = file_book(client, names=[])
-    assert "Tick the files that belong to this book." in sent.text
+    assert "Add at least one file to the book." in sent.text
     assert len(ids_of(client)) == 3                      # nothing moved
     assert not any(client.books.iterdir())
 
@@ -317,6 +331,57 @@ def test_update_the_list_doesnt_file(client):
     assert sent.status_code == 200
     assert "It goes into the folder <strong>E. R. Burroughs/At the Earth&#39;s Core</strong>" in sent.text
     assert len(ids_of(client)) == 3
+
+
+def test_chapters_typed_on_the_form(client):
+    """Like the inbox's cards: each chapter's number and title can be
+    changed; the numbers set the order."""
+    librivox(client.inbox)
+    client.get("/inbox")
+    first, last = "earthscore_00_burroughs_64kb.mp3", "earthscore_02_burroughs_64kb.mp3"
+    sent = file_book(client, **{f"number-{first}": "4", f"title-{first}": "  Prologue  ",
+                                f"title-{last}": "Chapter Two"})
+    assert sent.status_code == 303
+    folder = "Edgar Rice Burroughs/At the Earth's Core"
+    # (An empty title is the file's own.)
+    assert books(client)[folder][5] == ["01 - Toward the Eternal Fires", "Chapter Two", "Prologue"]
+    with Session(client.engine) as session:
+        assert [c.position for c in session.scalar(select(Book)).chapters] == [1, 2, 3]
+    client.post("/audiobooks/rescan")                 # the order is kept
+    assert books(client)[folder][5] == ["01 - Toward the Eternal Fires", "Chapter Two", "Prologue"]
+
+
+def test_putting_chapters_in_order(client):
+    librivox(client.inbox)
+    client.get("/inbox")
+    first = "earthscore_00_burroughs_64kb.mp3"
+    sent = file_book(client, refresh="1", **{f"number-{first}": "9", f"title-{first}": "Prologue"})
+    assert sent.status_code == 200
+    assert cards(sent.text) == [("1", ""), ("2", ""), ("3", "Prologue")]   # renumbered
+    assert len(ids_of(client)) == 3
+    sent = file_book(client, **{f"number-{first}": "two"})
+    assert sent.status_code == 400 and "A number." in sent.text
+    assert len(ids_of(client)) == 3
+
+
+def test_leaving_a_chapter_out(client):
+    librivox(client.inbox)
+    client.get("/inbox")
+    ids = ids_of(client)
+    middle = ids["earthscore_01_burroughs_64kb.mp3"]
+    sent = file_book(client, leave=str(middle))
+    assert sent.status_code == 200
+    assert [n for n, _ in cards(sent.text)] == ["1", "2"]
+    assert f'name="number-{middle}"' not in sent.text
+    assert "Other files waiting in the inbox (1)" in sent.text
+    assert len(ids_of(client)) == 3                      # still in the inbox
+    # And back again, at the end.
+    names = ["earthscore_00_burroughs_64kb.mp3", "earthscore_02_burroughs_64kb.mp3"]
+    sent = file_book(client, names=names, add=str(middle))
+    assert cards(sent.text)[2] == ("3", "01 - Toward the Eternal Fires")
+    # Filing without it leaves it in the inbox.
+    file_book(client, names=names)
+    assert list(ids_of(client)) == ["earthscore_01_burroughs_64kb.mp3"]
 
 
 def test_files_waiting_from_before_get_their_tags(client):

@@ -1,5 +1,5 @@
 {% extends layout %}
-{% from "_book_fields.html" import book_fields %}
+{% from "_book_fields.html" import book_fields, chapter_card with context %}
 {% block title %}Edit {{ book.title }} · Airwave Archive{% endblock %}
 {% block content %}
 <nav class="back"><a class="button" href="/audiobooks/books/{{ book.id }}">← Back without saving</a></nav>
@@ -12,18 +12,16 @@
   {{ book_fields(values, errors, 6) }}
 
   {% if book.chapters %}
-  <h2>Chapter titles</h2>
-  <p class="muted small">Leave one empty to go back to the title in its file.</p>
-  <ol class="chapter-titles">
-    {% for c in book.chapters %}
-    <li>
-      <label for="chapter-{{ c.id }}" class="visually-hidden">Chapter {{ loop.index }}</label>
-      <input id="chapter-{{ c.id }}" name="chapter-{{ c.id }}" type="text" maxlength="200"
-             value="{{ chapters.get(c.id, c.title) }}">
-      <span class="muted small">{{ c.file.name }}{% if c.file.missing %} · can't be found{% endif %}</span>
-    </li>
-    {% endfor %}
-  </ol>
+  <h2>Chapters</h2>
+  <p class="muted small">They play in the order of their numbers. Leave a title empty to go back to the
+    title in its file.</p>
+  {% for c in book.chapters %}
+  {% set typed = chapters.get(c.id) %}
+  {{ chapter_card(c.id, c.file.name, c.file.duration_seconds, typed[0] if typed else loop.index,
+                  typed[1] if typed else c.title, errors, size=c.file.size_bytes,
+                  src=none if c.file.missing else "/audiobooks/files/" ~ c.file_id ~ "/audio",
+                  problem="Its file can't be found." if c.file.missing else none) }}
+  {% endfor %}
   {% endif %}
 
   <div class="form-buttons">

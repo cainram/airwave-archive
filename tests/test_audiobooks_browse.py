@@ -118,24 +118,36 @@ def test_mistakes_in_the_details(client):
     assert client.get("/audiobooks/books/999/edit").status_code == 404
 
 
-def test_chapter_titles(client):
+def edit(client, number, chapters=(), **values):
+    """Send the edit form: chapters as (chapter id, number, title)."""
+    data = {"title": "Emma", "author": "Jane Austen", "chapters": [c[0] for c in chapters]}
+    for i, n, title in chapters:
+        data[f"number-{i}"], data[f"title-{i}"] = n, title
+    data.update(values)
+    return client.post(f"/audiobooks/books/{number}/edit", data=data, follow_redirects=False)
+
+
+def test_chapter_titles_and_order(client):
     shelf(client)
     folder = "Jane Austen/Emma"
     number = book_id(client, folder)
     with Session(client.engine) as session:
         first, second = [c.id for c in session.get(Book, number).chapters]
-    client.post(f"/audiobooks/books/{number}/edit", data={
-        "title": "Emma", "author": "Jane Austen", f"chapter-{first}": "  Volume   One ",
-        f"chapter-{second}": "Volume Two"})
+    form = client.get(f"/audiobooks/books/{number}/edit").text
+    assert f'name="number-{first}" type="text" inputmode="decimal" value="1"' in form
+    assert edit(client, number, [(first, "1", "  Volume   One "), (second, "2", "Volume Two")]).status_code == 303
     assert books(client)[folder][5] == ["Volume One", "Volume Two"]
     client.post("/audiobooks/rescan")
     assert books(client)[folder][5] == ["Volume One", "Volume Two"]
     page = client.get(f"/audiobooks/books/{number}").text
     assert "Volume One" in page and '&#34;Volume One&#34;' in page     # the player's chapter names too
-    # Empty: back to the title in the file.
-    client.post(f"/audiobooks/books/{number}/edit",
-                data={"title": "Emma", "author": "Jane Austen", f"chapter-{second}": ""})
-    assert books(client)[folder][5] == ["Volume One", "02 - Chapter 2"]
+    # Empty: back to the title in the file. A number moves a chapter.
+    edit(client, number, [(first, "3", "Volume One"), (second, "2", "")])
+    assert books(client)[folder][5] == ["02 - Chapter 2", "Volume One"]
+    client.post("/audiobooks/rescan")
+    assert books(client)[folder][5] == ["02 - Chapter 2", "Volume One"]
+    sent = edit(client, number, [(first, "x", "Volume One"), (second, "2", "")])
+    assert sent.status_code == 400 and "A number." in sent.text
 
 
 def test_uploading_a_cover(client, tmp_path):
