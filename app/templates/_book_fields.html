@@ -1,0 +1,61 @@
+{#- A book's details as form fields (filing a book from the inbox, and
+    editing one): book_fields(values, errors, rows). -#}
+{% macro field(name, label, values, errors, hint=none, optional=false) %}
+<label for="{{ name }}">{{ label }}{% if optional %} <span class="muted">(optional)</span>{% endif %}</label>
+<input id="{{ name }}" name="{{ name }}" type="text" value="{{ values[name] or '' }}" maxlength="200"
+       {% if errors[name] %}aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+{% if errors[name] %}<p id="{{ name }}-error" class="field-error">{{ errors[name] }}</p>{% endif %}
+{% if hint %}<p class="muted small">{{ hint }}</p>{% endif %}
+{% endmacro %}
+
+{% macro book_fields(values, errors, rows=3) %}
+{{ field("title", "Title", values, errors) }}
+{{ field("author", "Author", values, errors, "Empty: “Unknown author”. For a book by several, “Various”.") }}
+{{ field("narrator", "Read by", values, errors, "Often not in the files: LibriVox books name their readers on the book's page at librivox.org.", true) }}
+<div class="book-series">
+  <div>{{ field("series", "Series", values, errors, "Most books aren't in one.", true) }}</div>
+  <div>{{ field("series_number", "Book number in the series", values, errors, none, true) }}</div>
+</div>
+<label for="description">Description <span class="muted">(optional)</span></label>
+<textarea id="description" name="description" rows="{{ rows }}" maxlength="4000">{{ values.description or '' }}</textarea>
+{% endmacro %}
+
+{#- One chapter as a card, like the inbox's: a Play button, the file's
+    name and length, and its number and title to type. `id` names the
+    fields (number-<id>, title-<id>); `leave` adds a "Leave out" button. -#}
+{% macro chapter_card(id, name, seconds, number, title, errors, src=none, size=none,
+                      placeholder="", leave=false, problem=none) %}
+<section class="review-card book-chapter{% if errors['number-' ~ id] or problem %} has-error{% endif %}">
+  <input type="hidden" name="{{ 'ids' if leave else 'chapters' }}" value="{{ id }}">
+  <div class="review-file inbox-file">
+    {% if src %}
+    <button class="play-button" type="button" aria-label="Listen to {{ name }}"
+            data-play data-src="{{ src }}" data-href="{{ request.url.path }}"
+            data-title="{{ title or name }}" data-subtitle="{{ name }}">
+      <span class="when-stopped">▶</span><span class="when-playing">❚❚</span>
+    </button>
+    {% endif %}
+    <span>{{ name }}</span>
+    <span class="muted small">{{ seconds | duration }}{% if size %} · {{ size | size }}{% endif %}</span>
+  </div>
+  <div class="review-fields chapter-fields">
+    <div class="review-field">
+      <label for="number-{{ id }}">Ch.</label>
+      <input id="number-{{ id }}" name="number-{{ id }}" type="text" inputmode="decimal" value="{{ number }}"
+             {% if errors['number-' ~ id] %}aria-invalid="true" aria-describedby="number-{{ id }}-error"{% endif %}>
+      {% if errors['number-' ~ id] %}<p id="number-{{ id }}-error" class="field-error">{{ errors['number-' ~ id] }}</p>{% endif %}
+    </div>
+    <div class="review-field">
+      <label for="title-{{ id }}">Title</label>
+      <input id="title-{{ id }}" name="title-{{ id }}" type="text" maxlength="200" value="{{ title }}"
+             {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}>
+    </div>
+  </div>
+  {% if problem %}<p class="field-error">{{ problem }}</p>{% endif %}
+  {% if leave %}
+  <div class="form-buttons">
+    <button class="button" type="submit" name="leave" value="{{ id }}" formnovalidate>Leave out</button>
+  </div>
+  {% endif %}
+</section>
+{% endmacro %}

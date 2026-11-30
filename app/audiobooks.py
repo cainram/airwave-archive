@@ -15,6 +15,10 @@ stretch of one file (an M4B book with chapters inside).
 Where you are in each book is kept too (``book_listening``; see
 "listening" at the end).
 
+Books can be browsed by author, series and reader, and their details,
+chapter titles and cover changed. Those live only in the app: the files
+and folders stay as they are.
+
 Scanning reads only what's new or changed, so it's quick to repeat: the
 books pages scan at most every half a minute, and after a book is filed.
 
@@ -26,6 +30,7 @@ book's folder.
 
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -51,6 +56,10 @@ MAX_FOLDER_NAME = 120
 SERIES_NUMBER = re.compile(r"^(?:book\s*)?(\d+(?:\.\d+)?)\s*[-–—.:]\s*(\S.*)$", re.IGNORECASE)
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 LEADING_NUMBER = re.compile(r"^\s*(\d+)")
+# A chapter number at the start of a title: "01 - Kidnapped", "1. Kidnapped",
+# "Chapter 1: Kidnapped", "01 Kidnapped" (the rest is the title).
+NUMBERED_TITLE = re.compile(
+    r"^\s*(?:(?:chapter|chap\.?|ch\.?|part|track)\s*)?\d+\s*(?:[-–—.:_)]+\s*|\s)(\S.*)$", re.IGNORECASE)
 SCAN_EVERY = 30          # seconds between automatic scans
 LOCK = threading.RLock()
 _last_scan = 0.0
@@ -121,6 +130,23 @@ def chapter_title(f) -> str:
     return " ".join(Path(f.name).stem.replace("_", " ").split())[:MAX_DETAIL] or f.name
 
 
+def without_numbers(titles: list[str]) -> list[str]:
+    """Titles without the chapter numbers they start with ("01 - Kidnapped"
+    -> "Kidnapped"): the app numbers chapters itself. Only when every title
+    has one, so a title that just starts with a number ("1984") is kept."""
+    found = [NUMBERED_TITLE.match(t) for t in titles]
+    if not titles or not all(found):
+        return titles
+    return [m.group(1).strip() for m in found]
+
+
+def own_titles(files: list) -> dict:
+    """Each file's title as a chapter (file id -> title): its tag or
+    name, without chapter numbers if they all have them."""
+    files = in_order(files)
+    return dict(zip([f.id for f in files], without_numbers([chapter_title(f) for f in files])))
+
+
 def is_book_file(name: str) -> bool:
     """Audio a browser can play (files that need converting are left out
     for now)."""
@@ -174,14 +200,18 @@ def _sync_book(session: Session, book: Book, root: Path, entries: list, picture,
     if not changed and book.chapters:
         return
     session.flush()
-    # Chapters: one per file, in listening order. Titles already there
-    # are kept (they may have been typed).
+    # Chapters: one per file. Chapters already there keep their order and
+    # titles (they may have been typed); new files go after them, in
+    # listening order.
     by_file = {c.file_id: c for c in book.chapters}
-    for position, f in enumerate(in_order([f for f in book.files]), start=1):
-        chapter = by_file.get(f.id)
-        if chapter is None:
-            chapter = BookChapter(title=chapter_title(f), file_id=f.id, position=position)
+    chapters = sorted(book.chapters, key=lambda c: c.position)
+    titles = own_titles(list(book.files))
+    for f in in_order(list(book.files)):
+        if f.id not in by_file:
+            chapter = BookChapter(title=titles[f.id], file_id=f.id, position=0)
             book.chapters.append(chapter)
+            chapters.append(chapter)
+    for position, chapter in enumerate(chapters, start=1):
         chapter.position = position
     # The cover: a picture file in the folder (cover.jpg...), else one
     # inside the first chapter's file.
@@ -300,6 +330,170 @@ def _sort_title(title: str) -> list:
     return _natural(title)
 
 
+# ------------------------------------------- by author, series and reader
+
+@dataclass
+class Group:
+    """Books that share an author, a series or a reader."""
+    name: str
+    books: list[Book]
+    seconds: float
+    author: str | None = None      # a series' author (the most usual one)
+
+    @property
+    def cover(self) -> str | None:
+        return next((b.cover for b in self.books if b.cover), None)
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    return (a or "").casefold() == (b or "").casefold()
+
+
+def series_order(books: list[Book]) -> list[Book]:
+    """A series' books by their number (books without one last), then title."""
+    def key(b):
+        try:
+            number = float(b.series_number)
+        except (TypeError, ValueError):
+            number = float("inf")
+        return (number, _sort_title(b.title))
+    return sorted(books, key=key)
+
+
+def _groups(books: list[Book], name_of) -> list[Group]:
+    found: dict[str, list[Book]] = defaultdict(list)
+    for b in books:
+        name = name_of(b)
+        if name:
+            found[name.casefold()].append(b)
+    groups = []
+    for members in found.values():
+        spelled = Counter(name_of(b) for b in members).most_common(1)[0][0]
+        authors = Counter(b.author for b in members if b.author)
+        groups.append(Group(spelled, members, sum(length(b) for b in members),
+                            authors.most_common(1)[0][0] if authors else None))
+    return sorted(groups, key=lambda g: _natural(g.name))
+
+
+def authors(session: Session) -> list[Group]:
+    """Every author, with their books (by title)."""
+    return _groups(all_books(session), lambda b: b.author)
+
+
+def series_list(session: Session) -> list[Group]:
+    """Every series, with its books in order."""
+    groups = _groups(all_books(session), lambda b: b.series)
+    for g in groups:
+        g.books = series_order(g.books)
+    return groups
+
+
+def readers(session: Session) -> list[Group]:
+    """Everyone who reads a book (as typed)."""
+    return _groups(all_books(session), lambda b: b.narrator)
+
+
+def by_author(session: Session, name: str) -> tuple[Group, list[Group], list[Book]] | None:
+    """One author: their series (each in order), then their other books."""
+    group = next((g for g in authors(session) if _same(g.name, name)), None)
+    if group is None:
+        return None
+    series = _groups(group.books, lambda b: b.series)
+    for g in series:
+        g.books = series_order(g.books)
+    return group, series, [b for b in group.books if not b.series]
+
+
+def in_series(session: Session, name: str) -> Group | None:
+    return next((g for g in series_list(session) if _same(g.name, name)), None)
+
+
+def read_by(session: Session, name: str) -> Group | None:
+    return next((g for g in readers(session) if _same(g.name, name)), None)
+
+
+# ------------------------------------------------------------------ editing
+
+def edit_details(book: Book, values: dict) -> None:
+    """Save a book's details (checked by ``read_form``). Only the app's
+    record changes: the folder and files stay as they are."""
+    book.title = values["title"]
+    book.author = values["author"] or UNKNOWN_AUTHOR
+    book.narrator = values["narrator"]
+    book.series = values["series"]
+    book.series_number = values["series_number"] if values["series"] else None
+    book.description = values["description"]
+    book.updated_at = utcnow()
+
+
+def set_chapters(book: Book, wanted: list[tuple[int, str]]) -> None:
+    """Put a book's chapters in this order (chapter id, title), with these
+    titles; an empty title goes back to the file's own (``own_titles``). Chapters not
+    listed keep their order, after these."""
+    by_id = {c.id: c for c in book.chapters}
+    own = own_titles([c.file for c in book.chapters])
+    listed = [i for i, _ in wanted if i in by_id]
+    rest = [c for c in sorted(book.chapters, key=lambda c: c.position) if c.id not in listed]
+    for chapter_id, title in wanted:
+        chapter = by_id.get(chapter_id)
+        if chapter is not None:
+            chapter.title = " ".join(title.split())[:MAX_DETAIL] or own[chapter.file_id]
+    for position, chapter in enumerate([by_id[i] for i in dict.fromkeys(listed)] + rest, start=1):
+        chapter.position = position
+    book.updated_at = utcnow()
+
+
+def typed_chapters(form, ids: list[int]) -> tuple[list[tuple[int, str, str]], dict]:
+    """The chapters as typed on a form (``number-<id>``, ``title-<id>``
+    for each id, numbered 1, 2, 3... on the form): (id, number, title) in
+    their new order, and numbers that aren't numbers (by field name).
+
+    A number that was changed says where the chapter goes: typing 1 into
+    the second chapter makes it the first, and the old first becomes the
+    second (2.5 goes between 2 and 3). Chapters left alone keep their
+    order around the moved ones."""
+    rows, errors = [], {}
+    for i in dict.fromkeys(ids):
+        number = str(form.get(f"number-{i}", "")).strip()
+        title = " ".join(str(form.get(f"title-{i}", "")).split())[:MAX_DETAIL]
+        if not NUMBER.match(number):
+            errors[f"number-{i}"] = "A number."
+        rows.append((i, number, title))
+    staying, moving = [], []
+    for place, row in enumerate(rows, start=1):
+        if NUMBER.match(row[1]) and float(row[1]) != place:
+            moving.append(row)
+        else:
+            staying.append(row)
+    for row in sorted(moving, key=lambda r: float(r[1])):
+        at = math.ceil(float(row[1])) - 1
+        staying.insert(min(max(at, 0), len(staying)), row)
+    return staying, errors
+
+
+def tidy_chapter_titles(session: Session) -> int:
+    """Once, for books filed before titles lost their numbers: take the
+    numbers off, in books whose chapter titles are all still as they came
+    from the files (never ones typed). Returns how many books changed."""
+    changed = 0
+    for book in session.scalars(select(Book)).unique():
+        chapters = list(book.chapters)
+        if not chapters or any(c.title != chapter_title(c.file) for c in chapters):
+            continue
+        own = own_titles([c.file for c in chapters])
+        if any(c.title != own[c.file_id] for c in chapters):
+            for c in chapters:
+                c.title = own[c.file_id]
+            changed += 1
+    return changed
+
+
+def set_cover(book: Book, art_hash: str | None) -> None:
+    """Use an uploaded picture as the book's cover (None: back to its own)."""
+    book.cover_hash = art_hash
+    book.updated_at = utcnow()
+
+
 # ---------------------------------------------------------- from the inbox
 
 @dataclass
@@ -362,10 +556,12 @@ class CantFile(Exception):
 
 
 def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: list[InboxItem],
-                    values: dict, art_dir: Path | None = None) -> Book:
+                    values: dict, art_dir: Path | None = None,
+                    chapters: list[tuple[int, str]] | None = None) -> Book:
     """Move waiting files into a new book's folder and add the book, with
-    the details the owner checked. Never replaces anything: a folder that
-    already has a book (or audio) in it is refused."""
+    the details the owner checked, and its chapters in the order and with
+    the titles typed (inbox file id, title). Never replaces anything: a
+    folder that already has a book (or audio) in it is refused."""
     author = values["author"] or UNKNOWN_AUTHOR
     folder = folder_for(author, values["title"], values["series"], values["series_number"])
     target = root / folder
@@ -377,6 +573,7 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
     for item in items:
         if convert.needs_converting(item.name) or not is_book_file(item.name):
             raise CantFile(item.name)
+    names = {item.id: item.name for item in items}
     sources = [(item, item_path(inbox_folder, item)) for item in items]
     target.mkdir(parents=True, exist_ok=True)
     for item, source in sources:
@@ -391,6 +588,11 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
     session.add(book)
     session.flush()
     scan(session, root, art_dir, only=folder)
+    if chapters:
+        by_name = {c.file.name: c for c in book.chapters}
+        set_chapters(book, [(by_name[names[i]].id, title) for i, title in chapters
+                            if names.get(i) in by_name])
+        session.flush()
     return book
 
 

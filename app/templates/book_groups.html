@@ -1,0 +1,34 @@
+{% extends layout %}
+{% from "_art.html" import picture %}
+{#- Every author, series or reader (`what`), as tiles. -#}
+{% set heading = {"authors": "Authors", "series": "Series", "readers": "Readers"}[what] %}
+{% block title %}{{ heading }} · Airwave Archive{% endblock %}
+{% block content %}
+<section class="summary">
+  <div>
+    <h1>{{ heading }}</h1>
+    {% if groups %}<p class="muted">{{ groups | length }} {{ {"authors": "author", "series": "series", "readers": "reader"}[what] }}{{ "s" if groups | length != 1 and what != "series" else "" }}</p>{% endif %}
+  </div>
+</section>
+{% if groups %}
+<ul class="tiles">
+  {% for g in groups %}
+  {% set href = g.name | author_url if what == "authors" else (g.name | book_series_url if what == "series" else g.name | reader_url) %}
+  <li>
+    <a class="tile book-tile" href="{{ href }}">
+      {{ picture(g.cover, g.name) }}
+      <span class="tile-name">{{ g.name }}</span>
+      {% if what == "series" and g.author %}<span class="muted small">{{ g.author }}</span>{% endif %}
+      <span class="muted small">{{ g.books | length }} book{{ "" if g.books | length == 1 else "s" }} · {{ g.seconds | duration }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% elif what == "series" %}
+<div class="notice">No series yet. A book shows here once it has a series: give it one with “Edit details…” on the book's page.</div>
+{% elif what == "readers" %}
+<div class="notice">No readers yet. Type who reads a book with “Edit details…” on its page.</div>
+{% else %}
+<div class="notice">No audiobooks yet.</div>
+{% endif %}
+{% endblock %}

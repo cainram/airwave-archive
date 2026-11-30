@@ -1,0 +1,29 @@
+{% extends layout %}
+{#- One author, series or reader (`what`) and their books. An author's
+    series come first, each in order, then their other books. -#}
+{% block title %}{{ group.name }} · Airwave Archive{% endblock %}
+{% block content %}
+{% set back = {"authors": ("/audiobooks/authors", "All authors"), "series": ("/audiobooks/series", "All series"), "readers": ("/audiobooks/readers", "All readers")}[what] %}
+<nav class="back"><a class="button" href="{{ back[0] }}">← {{ back[1] }}</a></nav>
+<section class="summary">
+  <div>
+    <h1>{{ group.name }}</h1>
+    <p class="muted">
+      {%- if what == "series" and group.author %}By <a href="{{ group.author | author_url }}">{{ group.author }}</a> · {% endif -%}
+      {%- if what == "readers" %}Reads {% endif -%}
+      {{ group.books | length }} book{{ "" if group.books | length == 1 else "s" }} · {{ group.seconds | duration }}</p>
+  </div>
+</section>
+{% if what == "authors" %}
+  {% for s in series %}
+  <h2><a href="{{ s.name | book_series_url }}">{{ s.name }}</a></h2>
+  {% with books = s.rows, numbered = true %}<ul class="tiles">{% include "_book_tiles.html" %}</ul>{% endwith %}
+  {% endfor %}
+  {% if others %}
+  {% if series %}<h2>Other books</h2>{% endif %}
+  {% with books = others, numbered = false %}<ul class="tiles">{% include "_book_tiles.html" %}</ul>{% endwith %}
+  {% endif %}
+{% else %}
+  {% with books = rows, numbered = what == "series" %}<ul class="tiles">{% include "_book_tiles.html" %}</ul>{% endwith %}
+{% endif %}
+{% endblock %}

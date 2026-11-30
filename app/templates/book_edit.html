@@ -1,0 +1,32 @@
+{% extends layout %}
+{% from "_book_fields.html" import book_fields, chapter_card with context %}
+{% block title %}Edit {{ book.title }} · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="/audiobooks/books/{{ book.id }}">← Back without saving</a></nav>
+<h1>Edit details</h1>
+{% if errors %}<div class="notice error" role="alert">Something needs fixing: see below.</div>{% endif %}
+<p class="muted">The app keeps these details itself. The book's files and its folder
+  (<strong>{{ book.folder }}</strong>) stay as they are.</p>
+
+<form class="edit-form" method="post" action="/audiobooks/books/{{ book.id }}/edit">
+  {{ book_fields(values, errors, 6) }}
+
+  {% if book.chapters %}
+  <h2>Chapters</h2>
+  <p class="muted small">They play in the order of their numbers: to move a chapter, type the place it should go. Leave a title empty to go back to the
+    title in its file.</p>
+  {% for c in book.chapters %}
+  {% set typed = chapters.get(c.id) %}
+  {{ chapter_card(c.id, c.file.name, c.file.duration_seconds, typed[0] if typed else loop.index,
+                  typed[1] if typed else c.title, errors, size=c.file.size_bytes,
+                  src=none if c.file.missing else "/audiobooks/files/" ~ c.file_id ~ "/audio",
+                  problem="Its file can't be found." if c.file.missing else none) }}
+  {% endfor %}
+  {% endif %}
+
+  <div class="form-buttons">
+    <button class="button primary" type="submit">Save</button>
+    <a class="button" href="/audiobooks/books/{{ book.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

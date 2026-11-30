@@ -224,7 +224,9 @@ These come from the plan and should not be changed without the owner's OK:
   new feeds
 - `app/audiobooks.py`: audiobooks, in their own folder (`/audiobooks`):
   the folder layout (Author/Title, Author/Series/N - Title), scanning it,
-  chapter order, and filing a book from the inbox (files sharing an album)
+  chapter order, filing a book from the inbox (files sharing an album),
+  where you are in each book, browsing by author, series and reader, and
+  editing a book's details, chapter titles and cover (in the app only)
 - `app/kinds.py`: the three kinds of media (radio, audiobooks, podcasts):
   their order (set in Settings), which kind a page belongs to (by its
   address), and which kind "/" opens on (the browser's last, in a cookie)

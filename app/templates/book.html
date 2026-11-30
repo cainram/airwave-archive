@@ -4,13 +4,14 @@
 {% block content %}
 {% if added %}<div class="notice success" role="status">Added to your audiobooks, in the folder
   <strong>{{ book.folder }}</strong>.</div>{% endif %}
+{% if saved %}<div class="notice success" role="status">Saved.</div>{% endif %}
 <section class="book-head">
-  {{ picture(book.art_hash, book.title, "large") }}
+  {{ picture(book.cover, book.title, "large") }}
   <div class="book-details">
     <h1>{{ book.title }}</h1>
-    <p class="book-author">{{ book.author }}</p>
-    {% if book.narrator %}<p class="muted">Read by {{ book.narrator }}</p>{% endif %}
-    {% if book.series %}<p class="muted">{% if book.series_number %}Book {{ book.series_number }} of {% endif %}<em>{{ book.series }}</em></p>{% endif %}
+    <p class="book-author"><a href="{{ book.author | author_url }}">{{ book.author }}</a></p>
+    {% if book.narrator %}<p class="muted">Read by <a href="{{ book.narrator | reader_url }}">{{ book.narrator }}</a></p>{% endif %}
+    {% if book.series %}<p class="muted">{% if book.series_number %}Book {{ book.series_number }} of {% endif %}<a href="{{ book.series | book_series_url }}"><em>{{ book.series }}</em></a></p>{% endif %}
     <p class="muted small">{{ seconds | duration }} · {{ chapters | length }} chapter{{ "" if chapters | length == 1 else "s" }}</p>
     {% if progress %}
     <p class="book-progress small"><span class="muted">In</span> {{ progress.chapter.title }}
@@ -19,15 +20,24 @@
     {% elif finished %}
     <p class="book-progress small"><span class="badge">✓ Finished</span></p>
     {% endif %}
-    {% if chapters %}
     <div class="book-play form-buttons">
+      {% if chapters %}
       {% with start = 0, big = true %}{% include "_book_play.html" %}{% endwith %}
       <form method="post" action="/audiobooks/books/{{ book.id }}/finished">
         <input type="hidden" name="finished" value="{{ '0' if finished else '1' }}">
         <button class="button" type="submit">{{ "Mark as not finished" if finished else "Mark as finished" }}</button>
       </form>
+      {% endif %}
+      {% if not mobile %}
+      <details class="drop">
+        <summary class="button"><span aria-hidden="true">☰</span>Actions</summary>
+        <div class="drop-list">
+          <a href="/audiobooks/books/{{ book.id }}/edit">Edit details…</a>
+          <a href="/audiobooks/books/{{ book.id }}/cover">Change cover…</a>
+        </div>
+      </details>
+      {% endif %}
     </div>
-    {% endif %}
   </div>
 </section>
 {% if book.description %}<p class="book-description">{{ book.description }}</p>{% endif %}
