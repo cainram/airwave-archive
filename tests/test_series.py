@@ -122,7 +122,7 @@ def test_series_tiles_show_initials_without_pictures(client):
 
 
 def test_menu_shows_where_you_are(client):
-    home = '<a href="/" data-paths="/" aria-current="page">Home</a>'
+    home = '<a href="/" data-paths="/ /radio" aria-current="page">Home</a>'
     series = ('<a href="/series" data-paths="/series /library /files /review /import /groups /organize"'
               ' aria-current="page">Series</a>')
     front = client.get("/").text

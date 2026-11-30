@@ -148,6 +148,18 @@
     }
   });
 
+  // Going Back can bring back a page of another kind of media (radio,
+  // audiobooks, podcasts) from the browser's memory, without its menu and
+  // drop-down. Then fetch the page afresh, which brings them (the player
+  // keeps playing).
+  document.addEventListener("htmx:historyRestore", function () {
+    const page = document.querySelector("#content [data-page-kind]");
+    const shown = document.getElementById("kind-switch");
+    if (!page || !shown || page.dataset.pageKind === shown.dataset.kind || !window.htmx) return;
+    window.htmx.ajax("GET", window.location.pathname + window.location.search,
+                     { target: "#content", swap: "innerHTML" });
+  });
+
   document.addEventListener("DOMContentLoaded", countTicked);
   document.addEventListener("htmx:afterSettle", countTicked);
 
