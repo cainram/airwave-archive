@@ -817,20 +817,73 @@ def books_scan(session: Session) -> None:
     audiobooks.scan_if_due(session, AUDIOBOOKS_DIR, art_dir())
 
 
+def book_row(b: Book) -> dict:
+    """What pages show of a book (worked out while its rows can be read)."""
+    chapters = audiobooks.playable(b)
+    return {"book": b, "seconds": audiobooks.length(b), "chapters": chapters,
+            "progress": audiobooks.progress(b), "resume": audiobooks.resume(b),
+            "listened": audiobooks.listened_at(b), "finished": audiobooks.finished(b)}
+
+
 def book_rows(books: list[Book]) -> list[dict]:
-    return [{"book": b, "seconds": audiobooks.length(b), "chapters": len(audiobooks.playable(b))}
-            for b in books]
+    return [book_row(b) for b in books]
 
 
 @app.get("/audiobooks", response_class=HTMLResponse)
 def audiobooks_home(request: Request):
-    """Audiobooks' home page: the books added most recently."""
+    """Audiobooks' home page: Continue listening, the books added most
+    recently, then the ones finished."""
     with Session(get_engine()) as session:
         books_scan(session)
+        unfinished = book_rows([b for b, _ in audiobooks.continue_listening(session)])
         recent = book_rows(audiobooks.recently_added(session))
+        done = book_rows(audiobooks.finished_books(session))
         session.expunge_all()
-    return render(request, "books_home.html", {"kind": "audiobooks", "recent": recent,
+    return render(request, "books_home.html", {"kind": "audiobooks", "unfinished": unfinished,
+                                               "recent": recent, "done": done,
                                                "folder_ready": AUDIOBOOKS_DIR.is_dir()})
+
+
+@app.post("/audiobooks/listening/{book_id}", status_code=204)
+async def save_book_place(request: Request, book_id: int):
+    """The player bar reporting where it is in a book (or that it reached
+    the end)."""
+    form = await read_request_form(request)
+    try:
+        file_id, seconds = int(form.get("file", "")), float(form.get("at", 0))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Which file, and where?")
+    with Session(get_engine()) as session:
+        book = session.get(Book, book_id)
+        if book is None:
+            raise HTTPException(status_code=404, detail="No such book")
+        audiobooks.save_place(session, book, file_id, seconds, form.get("finished") == "1")
+        session.commit()
+    return Response(status_code=204)
+
+
+@app.post("/audiobooks/listening/{book_id}/dismiss", response_class=HTMLResponse)
+def dismiss_book(request: Request, book_id: int):
+    """Take a book off "Continue listening" (its place is kept)."""
+    with Session(get_engine()) as session:
+        book = session.get(Book, book_id)
+        if book is not None:
+            audiobooks.dismiss(session, book)
+            session.commit()
+    return go_to(request, "/audiobooks")
+
+
+@app.post("/audiobooks/books/{book_id}/finished", response_class=HTMLResponse)
+async def mark_book(request: Request, book_id: int):
+    """Mark a book finished, or not finished (to start it again)."""
+    form = await read_request_form(request)
+    with Session(get_engine()) as session:
+        book = session.get(Book, book_id)
+        if book is None:
+            raise HTTPException(status_code=404, detail="No such book")
+        audiobooks.mark_finished(session, book, form.get("finished") == "1")
+        session.commit()
+    return go_to(request, f"/audiobooks/books/{book_id}")
 
 
 @app.get("/audiobooks/books", response_class=HTMLResponse)
@@ -859,13 +912,10 @@ def book_page(request: Request, book_id: int, added: int | None = None):
         book = session.get(Book, book_id)
         if book is None:
             raise HTTPException(status_code=404, detail="No such book")
-        chapters = audiobooks.playable(book)
-        missing = len(book.chapters) - len(chapters)
-        seconds = audiobooks.length(book)
-        _ = book.files
+        row = book_row(book)
+        missing = len(book.chapters) - len(row["chapters"])
         session.expunge_all()
-    return render(request, "book.html", {"book": book, "chapters": chapters, "missing": missing,
-                                         "seconds": seconds, "added": added})
+    return render(request, "book.html", {**row, "missing": missing, "added": added})
 
 
 @app.get("/audiobooks/files/{file_id}/audio")

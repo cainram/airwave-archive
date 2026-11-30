@@ -19,6 +19,8 @@ Tables:
 - ``scan_runs``: one row per scan, recording what changed.
 - ``books``, ``book_files``, ``book_chapters``: audiobooks (in their own
   folder, separate from the radio library; see app/audiobooks.py).
+- ``book_listening``: where you are in each audiobook, and which you've
+  finished (the listener's own, like ``listening``).
 """
 
 from __future__ import annotations
@@ -65,7 +67,8 @@ DB_FILENAME = "airwave.db"
 #  23: genres for each series (series_genres table)
 #  30: skipping a rolling feed's first episodes (feeds.roll_skip, feed_skips table)
 #  31: audiobooks (books, book_files, book_chapters tables; inbox_items.tags_json)
-SCHEMA_VERSION = 31
+#  32: where you are in each audiobook (book_listening table)
+SCHEMA_VERSION = 32
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -345,6 +348,8 @@ class Book(Base):
         back_populates="book", cascade="all, delete-orphan", order_by="BookFile.name")
     chapters: Mapped[list[BookChapter]] = relationship(
         back_populates="book", cascade="all, delete-orphan", order_by="BookChapter.position")
+    listening: Mapped[BookListening | None] = relationship(
+        cascade="all, delete-orphan", uselist=False, lazy="joined")
 
 
 class BookFile(Base):
@@ -386,6 +391,23 @@ class BookChapter(Base):
 
     book: Mapped[Book] = relationship(back_populates="chapters")
     file: Mapped[BookFile] = relationship(lazy="joined")
+
+
+class BookListening(Base):
+    """Where you are in a book (a file and a time in it), and whether
+    you've finished it. Kept apart from the book's own details, as
+    ``listening`` is for radio (so each listener could have their own)."""
+
+    __tablename__ = "book_listening"
+
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), primary_key=True)
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("book_files.id", ondelete="SET NULL"))
+    position: Mapped[float] = mapped_column(default=0.0)
+    finished: Mapped[bool] = mapped_column(default=False)
+    finished_at: Mapped[datetime | None]   # UTC
+    updated_at: Mapped[datetime] = mapped_column(index=True)   # UTC
+    # Taken off "Continue listening" (the place is kept).
+    dismissed: Mapped[bool] = mapped_column(default=False)
 
 
 class Feed(Base):

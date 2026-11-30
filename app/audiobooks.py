@@ -12,6 +12,9 @@ books come), in the order of their track numbers, else the numbers their
 titles start with, else their names. Later, a chapter can also be a
 stretch of one file (an M4B book with chapters inside).
 
+Where you are in each book is kept too (``book_listening``; see
+"listening" at the end).
+
 Scanning reads only what's new or changed, so it's quick to repeat: the
 books pages scan at most every half a minute, and after a book is filed.
 
@@ -28,6 +31,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import timezone
 from pathlib import Path
 
 from sqlalchemy import select
@@ -35,7 +39,7 @@ from sqlalchemy.orm import Session
 
 from app import convert
 from app.artwork import save_picture
-from app.db import Book, BookChapter, BookFile, InboxItem, utcnow
+from app.db import Book, BookChapter, BookFile, BookListening, InboxItem, utcnow
 from app.inbox import UNSAFE, item_path, move_into
 from app.scanner import AUDIO_EXTENSIONS, find_audio_files, read_audio
 
@@ -388,3 +392,130 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
     session.flush()
     scan(session, root, art_dir, only=folder)
     return book
+
+
+# ----------------------------------------------------------------- listening
+#
+# The player bar reports where it is in a book every few seconds (a file,
+# and a time in it), as it does for radio. Play picks up from there;
+# hearing the last chapter to its end finishes the book.
+
+STARTED = 10.0     # less than this, at the very start, isn't "started"
+REWIND = 3.0       # resume a little before where it stopped
+CONTINUE_CARDS = 4
+
+
+@dataclass
+class Progress:
+    heard: float               # seconds heard, across the book
+    left: float | None         # seconds still to go
+    percent: int | None
+    chapter: BookChapter       # the chapter you're in
+    at: float                  # seconds into that chapter's file
+
+
+def _record(session: Session, book: Book) -> BookListening:
+    if book.listening is None:
+        book.listening = BookListening(book_id=book.id, updated_at=utcnow())
+        session.add(book.listening)
+    return book.listening
+
+
+def save_place(session: Session, book: Book, file_id: int | None, seconds: float,
+               finished: bool = False) -> None:
+    """Remember where listening stopped, or that the book reached its end."""
+    row = _record(session, book)
+    row.updated_at = utcnow()
+    if finished:
+        row.finished, row.finished_at = True, utcnow()
+        row.file_id, row.position, row.dismissed = None, 0.0, False
+        return
+    if file_id not in {f.id for f in book.files}:
+        return
+    seconds = max(0.0, float(seconds))
+    if row.dismissed and (row.file_id != file_id or abs((row.position or 0) - seconds) > 1):
+        row.dismissed = False      # listening again brings it back
+    first = playable(book)[0].file_id if playable(book) else None
+    if row.finished and (seconds >= STARTED or file_id != first):
+        row.finished, row.finished_at = False, None     # listening again
+    row.file_id, row.position = file_id, seconds
+
+
+def mark_finished(session: Session, book: Book, finished: bool) -> None:
+    """Mark a book finished, or not (which also starts it from the
+    beginning again)."""
+    row = _record(session, book)
+    row.finished, row.finished_at = finished, utcnow() if finished else None
+    row.file_id, row.position, row.dismissed = None, 0.0, False
+    row.updated_at = utcnow()
+
+
+def dismiss(session: Session, book: Book) -> None:
+    """Take a book off "Continue listening", keeping its place."""
+    if book.listening is not None:
+        book.listening.dismissed = True
+
+
+def finished(book: Book) -> bool:
+    return bool(book.listening and book.listening.finished)
+
+
+def progress(book: Book) -> Progress | None:
+    """How far into the book you are (None if it isn't started, or is
+    finished)."""
+    row = book.listening
+    if row is None or row.finished or row.file_id is None:
+        return None
+    chapters = playable(book)
+    heard, here = 0.0, None
+    for chapter in chapters:
+        if chapter.file_id == row.file_id:
+            heard += row.position - chapter.start_seconds
+            here = chapter
+            break
+        heard += (chapter.end_seconds or chapter.file.duration_seconds or 0) - chapter.start_seconds
+    if here is None or (heard < STARTED and here is chapters[0]):
+        return None
+    total = length(book)
+    left = max(0.0, total - heard) if total else None
+    return Progress(heard, left, min(99, int(heard / total * 100)) if total else None, here, row.position)
+
+
+def resume(book: Book) -> tuple[int, float] | None:
+    """Where the book's Play button starts: (file id, seconds), or None for
+    the beginning."""
+    done = progress(book)
+    if done is None:
+        return None
+    return done.chapter.file_id, max(0.0, done.at - REWIND)
+
+
+def listened_at(book: Book) -> int | None:
+    """When the book was last listened to or marked, in milliseconds since
+    1970 (for the player to tell whether the page or its memory is newer)."""
+    if book.listening is None:
+        return None
+    return int(book.listening.updated_at.replace(tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def continue_listening(session: Session, limit: int = CONTINUE_CARDS) -> list[tuple[Book, Progress]]:
+    """Books you're partway through, most recently played first."""
+    found = []
+    for book in session.scalars(
+            select(Book).join(BookListening)
+            .where(BookListening.finished.is_(False), BookListening.dismissed.is_(False))
+            .order_by(BookListening.updated_at.desc())).unique():
+        done = progress(book)
+        if done is not None:
+            found.append((book, done))
+        if len(found) == limit:
+            break
+    return found
+
+
+def finished_books(session: Session, limit: int = 12) -> list[Book]:
+    """Books you've finished, most recently first."""
+    return [b for b in session.scalars(
+        select(Book).join(BookListening).where(BookListening.finished.is_(True))
+        .order_by(BookListening.finished_at.desc())).unique()
+        if any(not f.missing for f in b.files)][:limit]
