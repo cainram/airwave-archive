@@ -498,35 +498,72 @@ def set_cover(book: Book, art_hash: str | None) -> None:
 
 @dataclass
 class Waiting:
-    """Files in the inbox that look like one book: they share an album."""
-    album: str
+    """Files in the inbox that look like one book, and why."""
+    album: str                 # the book's name (its album tag, mostly)
     author: str | None
     ids: list[int]
     seconds: float
+    reasons: list[str]
+
+
+# LibriVox's file names: "beastsoftarzan_01_burroughs_64kb.mp3".
+LIBRIVOX_NAME = re.compile(r"^[a-z0-9]+_\d+_[a-z0-9]+_\d+kb\.\w+$", re.IGNORECASE)
+BOOK_GENRES = ("audiobook", "audio book", "audiobooks", "spoken word", "speech")
+
+
+def _book_genre(item: InboxItem) -> bool:
+    return (item.tags.get("genre") or "").strip().casefold() in BOOK_GENRES
 
 
 def waiting_books(items: list[InboxItem]) -> list[Waiting]:
-    """Waiting files that share an album tag, offered as a book. Not radio
-    files from an Airwave export, nor ones whose album is just their series
-    (a radio series, usually), nor ones that need converting. A single file
-    is offered only if it's an M4B (an audiobook format)."""
+    """Waiting files that look like an audiobook: files sharing an album
+    tag, or a book on its own (an M4B file, or a genre of "Audiobook").
+    Only a guess: the owner says yes or no.
+
+    Signs of a book: M4B files, a genre of "Audiobook", LibriVox's file
+    names, chapters sharing an album. Signs of radio: air dates (worked
+    out from the files), which outweigh a shared album; an album that's
+    just their series; files from an Airwave export. Files the owner said
+    are radio aren't guessed again, and nor are ones that need converting."""
     groups: dict[str, list[InboxItem]] = defaultdict(list)
     for item in items:
-        album = " ".join((item.tags.get("album") or "").split())
-        if not album or "uid" in item.extra or convert.needs_converting(item.name):
+        if item.kind == "radio" or "uid" in item.extra or convert.needs_converting(item.name):
             continue
-        groups[album.casefold()].append(item)
+        album = " ".join((item.tags.get("album") or "").split())
+        single = item.name.lower().endswith(".m4b") or _book_genre(item)
+        if not album and single:      # a book in one file, without an album
+            album = " ".join((item.tags.get("title") or Path(item.name).stem).split())
+        if album:
+            groups[album.casefold()].append(item)
     found = []
     for members in groups.values():
-        album = " ".join(members[0].tags["album"].split())
-        if len(members) == 1 and not members[0].name.lower().endswith(".m4b"):
+        first = members[0]
+        album = " ".join((first.tags.get("album") or first.tags.get("title")
+                          or Path(first.name).stem).split())
+        m4b = all(m.name.lower().endswith(".m4b") for m in members)
+        genre = all(_book_genre(m) for m in members)
+        librivox = len(members) > 1 and all(LIBRIVOX_NAME.match(m.name) for m in members)
+        strong = m4b or genre or librivox
+        if len(members) == 1 and not (m4b or genre):
             continue
-        if all((m.series or "").casefold() == album.casefold() for m in members):
-            continue
+        if not strong:
+            if all((m.series or "").casefold() == album.casefold() for m in members):
+                continue
+            if sum(1 for m in members if m.air_year) * 2 >= len(members):
+                continue                # dated, like radio
+        reasons = []
+        if len(members) > 1:
+            reasons.append("the files share an album")
+        if librivox:
+            reasons.append("their names are like LibriVox's")
+        if m4b:
+            reasons.append("M4B is an audiobook format")
+        if genre:
+            reasons.append(f"the genre is “{first.tags['genre'].strip()}”")
         artists = Counter(m.tags.get("artist") for m in members if m.tags.get("artist"))
         found.append(Waiting(album=album, author=artists.most_common(1)[0][0] if artists else None,
                              ids=[m.id for m in members],
-                             seconds=sum(m.duration_seconds or 0 for m in members)))
+                             seconds=sum(m.duration_seconds or 0 for m in members), reasons=reasons))
     return sorted(found, key=lambda w: w.album.casefold())
 
 

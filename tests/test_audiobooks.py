@@ -7,7 +7,7 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
-from mutagen.id3 import ID3, TALB, TIT2, TPE1, TRCK
+from mutagen.id3 import ID3, TALB, TCON, TIT2, TPE1, TRCK
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,10 +19,10 @@ from test_export import make_mp3
 PHONE = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148"}
 
 
-def tagged_mp3(path, title=None, artist=None, album=None, track=None, frames=40):
+def tagged_mp3(path, title=None, artist=None, album=None, track=None, frames=40, genre=None):
     make_mp3(path, frames)
     tags = ID3()
-    for frame, value in ((TIT2, title), (TPE1, artist), (TALB, album), (TRCK, track)):
+    for frame, value in ((TIT2, title), (TPE1, artist), (TALB, album), (TRCK, track), (TCON, genre)):
         if value:
             tags.add(frame(encoding=3, text=value))
     tags.save(path)
@@ -223,17 +223,73 @@ def test_radio_doesnt_see_books(client):
 
 # ----------------------------------------------------------- from the inbox
 
+def guesses(page):
+    """The books the inbox offers: (title, author) each."""
+    return re.findall(r'This looks like an audiobook:</strong> <em>([^<]+)</em>(?:, ([^\n<]+))?', page)
+
+
+def radio_cards(page):
+    return re.findall(r'aria-label="Listen to ([^"]+)"', page)
+
+
 def test_the_inbox_offers_a_book(client):
     librivox(client.inbox)
     # A radio series' files share an album that's just their series: not offered.
     for n in (1, 2):
         tagged_mp3(client.inbox / f"suspense{n}.mp3", title=f"Episode {n}", artist="Suspense", album="Suspense")
     page = client.get("/inbox").text
-    assert "This looks like an audiobook" in page
-    offers = re.findall(r'<strong>([^<]+)</strong> · Edgar Rice Burroughs', page)
-    assert offers == ["At the Earth&#39;s Core"]
+    assert guesses(page) == [("At the Earth&#39;s Core", "Edgar Rice Burroughs")]
+    assert "Because the files share an album and their names are like LibriVox&#39;s." in page
     assert 'href="/inbox/book?album=At%20the%20Earth%27s%20Core"' in page
-    assert "Suspense</strong> ·" not in page
+    # The book's files aren't among the radio recordings.
+    assert sorted(radio_cards(page)) == ["suspense1.mp3", "suspense2.mp3"]
+    assert "Radio recordings (2)" in page and "Add all 2 to library" in page
+
+
+def test_add_all_leaves_the_book(client):
+    librivox(client.inbox)
+    make_mp3(client.inbox / "Suspense 1947-03-12 The Hitchhiker.mp3")
+    client.get("/inbox")
+    client.post("/inbox/series-all", data={"series_all": "Suspense"})
+    client.post("/inbox/add-all", data={})
+    assert sorted(ids_of(client)) == ["earthscore_00_burroughs_64kb.mp3", "earthscore_01_burroughs_64kb.mp3",
+                                      "earthscore_02_burroughs_64kb.mp3"]
+    with Session(client.engine) as session:
+        assert all(i.series != "Suspense" for i in session.scalars(select(InboxItem)))
+
+
+def test_no_its_radio(client):
+    librivox(client.inbox)
+    page = client.get("/inbox").text
+    ids = re.findall(r'name="ids" value="(\d+)"', page)
+    assert len(ids) == 3 and radio_cards(page) == []
+    assert "The inbox is empty." not in page and "Clear the inbox" in page
+    sent = client.post("/inbox/radio", data={"ids": ids}, follow_redirects=False)
+    assert sent.status_code == 303
+    page = client.get("/inbox").text
+    assert guesses(page) == [] and len(radio_cards(page)) == 3
+    # It can still be filed as a book by hand.
+    assert 'href="/inbox/book"' in page
+
+
+def test_other_signs_of_a_book(client):
+    # One M4B file is a book (named after its title tag, or its file).
+    make_mp3(client.inbox / "Pride and Prejudice.m4b")
+    # So is one with an "Audiobook" genre.
+    tagged_mp3(client.inbox / "emma.mp3", title="Emma", artist="Jane Austen", genre="Audiobook")
+    # Files sharing an album, but dated like radio: not a book.
+    for day in (12, 19):
+        tagged_mp3(client.inbox / f"Lux Radio Theatre 1947-03-{day}.mp3", album="Lux Classics")
+    # Unless something says "book" anyway.
+    for n in (1, 2):
+        tagged_mp3(client.inbox / f"Chapter 1947-0{n}-01.mp3", album="Dated Book", genre="Audiobook")
+    page = client.get("/inbox").text
+    assert guesses(page) == [("Dated Book", ""), ("Emma", "Jane Austen"), ("Pride and Prejudice", "")]
+    assert "M4B is an audiobook format" in page and "the genre is “Audiobook”" in page
+    assert len(radio_cards(page)) == 2
+    # And the filing form finds a book named after its file.
+    form = client.get("/inbox/book?album=Pride and Prejudice").text
+    assert 'value="Pride and Prejudice"' in form and "Pride and Prejudice.m4b" in form
 
 
 def test_the_form(client):

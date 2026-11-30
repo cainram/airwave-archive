@@ -69,7 +69,8 @@ DB_FILENAME = "airwave.db"
 #  31: audiobooks (books, book_files, book_chapters tables; inbox_items.tags_json)
 #  32: where you are in each audiobook (book_listening table)
 #  33: a cover uploaded for an audiobook (books.cover_hash)
-SCHEMA_VERSION = 33
+#  34: "No, it's radio" for inbox files guessed to be a book (inbox_items.kind)
+SCHEMA_VERSION = 34
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -312,6 +313,9 @@ class InboxItem(Base):
     # The file's own main tags (title, artist, album, track...), as JSON:
     # files of one audiobook share an album (app/audiobooks.py).
     tags_json: Mapped[str | None]
+    # What the owner said it is, when the app guessed otherwise: "radio"
+    # ("No, it's radio" for files that looked like an audiobook).
+    kind: Mapped[str | None]
 
     @property
     def tags(self) -> dict:
@@ -714,6 +718,9 @@ def _migrate(conn) -> None:
     # at the inbox.
     if "tags_json" not in _columns(conn, "inbox_items"):
         conn.exec_driver_sql("ALTER TABLE inbox_items ADD COLUMN tags_json VARCHAR")
+    # Version 34: what the owner said an inbox file is.
+    if "kind" not in _columns(conn, "inbox_items"):
+        conn.exec_driver_sql("ALTER TABLE inbox_items ADD COLUMN kind VARCHAR")
     # Version 33: a cover uploaded for a book.
     if "cover_hash" not in _columns(conn, "books"):
         conn.exec_driver_sql("ALTER TABLE books ADD COLUMN cover_hash VARCHAR")

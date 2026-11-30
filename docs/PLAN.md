@@ -1879,6 +1879,20 @@ Each step is something to see and try on its own, on a branch with a
    (reading tags, pictures, moving files, the player), not tables.
 3. **Guessing the kind in the inbox**, tuned on the owner's real
    LibriVox and M4B books rather than made-up test files.
+   *Built, 2026-11-30.* A book the app recognises is one card in the
+   inbox ("This looks like an audiobook: *title*, author · 21 chapters",
+   and why), with "Yes, it's a book…" (the filing form) and "No, it's
+   radio" (`inbox_items.kind`, database version 34: its files go back
+   among the radio cards and aren't guessed again). Its files aren't
+   among the radio cards, and "Add all" and "Series for all" leave them
+   alone. Signs of a book: files sharing an album, LibriVox's file
+   names, M4B, a genre of "Audiobook" (also "Spoken word", "Speech"); one
+   file is a book only if it's M4B or has that genre. Signs of radio,
+   which outweigh a shared album unless a strong book sign is there: air
+   dates, an album that's just the series, an Airwave export. Checked
+   against every folder of the owner's library: no radio folder was
+   taken for a book, and both LibriVox books were found. Not yet: M4B
+   books tried for real (none yet); podcasts.
 4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters

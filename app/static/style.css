@@ -875,8 +875,8 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
   .book-head { flex-direction: column; }
 }
 /* Filing waiting files as a book. */
-.book-offers { list-style: none; padding: 0; margin: 8px 0 0; }
-.book-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 0; }
+.book-guess p { margin: 0 0 6px; }
+.book-guess .form-buttons { margin-top: 10px; align-items: center; }
 .book-files { list-style: none; padding: 0; margin: 8px 0; max-height: 26rem; overflow-y: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .book-files li { padding: 6px 12px; border-bottom: 1px solid var(--line); }
