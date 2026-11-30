@@ -245,6 +245,18 @@ def finish_renaming() -> None:
 
 
 @app.on_event("startup")
+def tidy_chapter_titles() -> None:
+    """Once: chapter titles of books filed before titles lost their
+    numbers ("01 - Kidnapped" -> "Kidnapped")."""
+    with Session(get_engine()) as session:
+        if settings.get(session, "chapter_titles_tidied"):
+            return
+        audiobooks.tidy_chapter_titles(session)
+        settings.put(session, "chapter_titles_tidied", "1")
+        session.commit()
+
+
+@app.on_event("startup")
 def start_converting() -> None:
     """Start the helpers that convert files in the background, several at
     once on a machine with several cores (app/converting.py). They aren't

@@ -1867,7 +1867,8 @@ Each step is something to see and try on its own, on a branch with a
      Chapter titles lose the numbers they start with ("01 - Kidnapped" ->
      "Kidnapped"; owner's choice), only when every chapter has one: the
      app numbers chapters itself, and feeds (step 4) can add numbers
-     their own way. The files' tags are never changed.
+     their own way. The files' tags are never changed. Books filed
+     before lose them once, at start-up, unless a title was typed.
    - **2d:** (later, owner's choice) playback speed.
 
    How it's stored (2a): new tables `books` (one per book folder, with

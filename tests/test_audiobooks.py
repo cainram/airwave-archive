@@ -516,3 +516,24 @@ def test_a_book_and_radio_keep_separate_places(client):
     book, files = a_book(client)
     report(client, book, files[1], 30)
     assert "Continue listening" not in client.get("/radio").text
+
+
+def test_tidying_titles_filed_before(client):
+    """Books filed before titles lost their numbers lose them once, unless
+    a title was typed."""
+    from app.db import BookChapter
+    for name in ("One", "Two"):
+        librivox(client.books / "Edgar Rice Burroughs" / name)
+    client.get("/audiobooks/books")
+    with Session(client.engine) as session:
+        for c in session.scalars(select(BookChapter)):          # as filed before
+            c.title = audiobooks.chapter_title(c.file)
+        typed = session.scalar(select(Book).where(Book.folder.endswith("Two")))
+        typed.chapters[0].title = "My own title"
+        session.commit()
+        assert audiobooks.tidy_chapter_titles(session) == 1
+        session.commit()
+    assert books(client)["Edgar Rice Burroughs/One"][5] == ["Prologue", "Toward the Eternal Fires",
+                                                            "A Strange World"]
+    assert books(client)["Edgar Rice Burroughs/Two"][5] == ["My own title", "01 - Toward the Eternal Fires",
+                                                            "02 - A Strange World"]

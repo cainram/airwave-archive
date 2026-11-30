@@ -471,6 +471,23 @@ def typed_chapters(form, ids: list[int]) -> tuple[list[tuple[int, str, str]], di
     return staying, errors
 
 
+def tidy_chapter_titles(session: Session) -> int:
+    """Once, for books filed before titles lost their numbers: take the
+    numbers off, in books whose chapter titles are all still as they came
+    from the files (never ones typed). Returns how many books changed."""
+    changed = 0
+    for book in session.scalars(select(Book)).unique():
+        chapters = list(book.chapters)
+        if not chapters or any(c.title != chapter_title(c.file) for c in chapters):
+            continue
+        own = own_titles([c.file for c in chapters])
+        if any(c.title != own[c.file_id] for c in chapters):
+            for c in chapters:
+                c.title = own[c.file_id]
+            changed += 1
+    return changed
+
+
 def set_cover(book: Book, art_hash: str | None) -> None:
     """Use an uploaded picture as the book's cover (None: back to its own)."""
     book.cover_hash = art_hash
