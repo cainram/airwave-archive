@@ -10,7 +10,8 @@
 // `data-labels` (a JSON list) shown under the title.
 //
 // Continue listening: while an episode plays, its place is sent to the app
-// every few seconds and when paused (`/listening/<episode>`). Its Play
+// every few seconds and when paused (`/listening/<episode>`; a button can
+// name another address in `data-save-to`, as an audiobook's do). Its Play
 // button says where to pick up (`data-resume-file`, `data-resume-at`); a
 // place remembered here since the page was made wins if it's newer.
 (function () {
@@ -36,10 +37,10 @@
   let index = 0;       // which one is playing
   let parts = 0;       // how many parts the episode has (0 = just one file)
   let info = {};       // title, link, subtitle of what's playing
-  let episode = "";    // the episode's number in the app ("" for inbox files)
+  let episode = "";    // where its place is sent ("" for inbox files)
   let startAt = 0;     // seconds to jump to once the part is ready
   let lastSaved = 0;
-  const places = {};   // episode -> {file, at, when}: places saved since the page loaded
+  const places = {};   // address -> {file, at, when}: places saved since the page loaded
   const SAVE_EVERY = 10000, REWIND = 3;   // milliseconds; seconds
 
   // Show which Play buttons belong to the recording that's playing.
@@ -57,14 +58,22 @@
   }
 
   function fileOf(address) {
-    const found = /\/audio\/(\d+)/.exec(address || "");
-    return found ? found[1] : "";
+    const found = /\/audio\/(\d+)|\/files\/(\d+)\/audio/.exec(address || "");
+    return found ? found[1] || found[2] : "";
+  }
+
+  // Where a button's recording reports its place.
+  function saveAddress(button) {
+    if (button.dataset.saveTo) return button.dataset.saveTo;
+    return button.dataset.episode ? "/listening/" + button.dataset.episode : "";
   }
 
   // Where to start: the button's resume point, or a newer one remembered here.
   function startingPlace(button) {
     let place = { file: button.dataset.resumeFile || "", at: Number(button.dataset.resumeAt || 0) };
-    const mine = places[button.dataset.episode];
+    // (A button that starts somewhere on purpose, like an audiobook's
+    // chapter, doesn't pick up a place instead.)
+    const mine = "fromHere" in button.dataset ? null : places[saveAddress(button)];
     if (mine && mine.when > Number(button.dataset.listened || 0)) {
       place = { file: mine.file, at: Math.max(0, mine.at - REWIND) };
     }
@@ -85,14 +94,14 @@
     body.append("file", file);
     body.append("at", at.toFixed(1));
     if (finished) body.append("finished", "1");
-    fetch("/listening/" + episode, { method: "POST", body: body, keepalive: true })
+    fetch(episode, { method: "POST", body: body, keepalive: true })
       .catch(function () { /* offline: the next save tries again */ });
   }
 
   function load(button) {
     if (episode && audio.currentTime > 0 && !audio.ended) save(false);   // the one being left
     current = button.dataset.src;
-    episode = button.dataset.episode || "";
+    episode = saveAddress(button);
     queue = words(button.dataset.queue);
     if (!queue.length) queue = [current];
     numbers = words(button.dataset.numbers);

@@ -7,6 +7,8 @@
     {{ picture(b.art_hash, b.title) }}
     <span class="tile-name">{{ b.title }}</span>
     <span class="muted small">{{ b.author }}</span>
+    {% if row.finished %}<span class="tile-genres small">✓ Finished</span>
+    {% elif row.progress and row.progress.percent is not none %}<span class="tile-genres small">{{ row.progress.percent }}% heard</span>{% endif %}
   </a>
 </li>
 {% endfor %}

@@ -1,17 +1,49 @@
 {% extends layout %}
 {% block title %}Audiobooks · Airwave Archive{% endblock %}
 {% block content %}
-{# Audiobooks' home page: the books added most recently. #}
+{# Audiobooks' home page: Continue listening, Recently added, Finished. #}
 <div class="home">
 <h1 class="visually-hidden">Audiobooks</h1>
+{% from "_art.html" import picture %}
+{% if unfinished %}
+<section class="continue" aria-labelledby="continue-heading">
+  <h2 id="continue-heading">Continue listening</h2>
+  <ul class="continue-list">
+    {% for row in unfinished %}
+    {% set book, done = row.book, row.progress %}
+    <li class="continue-item">
+      <form class="continue-remove" method="post" action="/audiobooks/listening/{{ book.id }}/dismiss">
+        <button type="submit" aria-label="Remove {{ book.title }} from Continue listening"
+                title="Remove from Continue listening (your place is kept)">×</button>
+      </form>
+      {{ picture(book.art_hash, book.title, "small") }}
+      <div class="continue-text">
+        <a class="title" href="/audiobooks/books/{{ book.id }}">{{ book.title }}</a>
+        <div class="muted small">{{ done.chapter.title }}</div>
+        {% if done.percent is not none %}<div class="progress-bar" role="img" aria-label="{{ done.percent }}% heard"><span style="width: {{ done.percent }}%"></span></div>{% endif %}
+        <div class="muted small">{{ done | time_left }}</div>
+      </div>
+      {% with chapters = row.chapters, resume = row.resume, listened = row.listened, start = 0, big = false %}{% include "_book_play.html" %}{% endwith %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% if recent %}
 <section class="shelf-section" aria-labelledby="recent-books-heading">
   <h2 id="recent-books-heading"><a href="/audiobooks/books">Recently added <span aria-hidden="true">›</span></a></h2>
   <ul class="shelf">{% with books = recent %}{% include "_book_tiles.html" %}{% endwith %}</ul>
 </section>
-{% elif mobile %}
+{% endif %}
+{% if done %}
+<section class="shelf-section" aria-labelledby="finished-books-heading">
+  <h2 id="finished-books-heading">Finished</h2>
+  <ul class="shelf">{% with books = done %}{% include "_book_tiles.html" %}{% endwith %}</ul>
+</section>
+{% endif %}
+{% if not recent and mobile %}
 <div class="notice">No audiobooks yet.</div>
-{% else %}
+{% elif not recent %}
 {% include "_books_empty.html" %}
 {% endif %}
 </div>

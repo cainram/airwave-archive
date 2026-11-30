@@ -1836,6 +1836,15 @@ Each step is something to see and try on its own, on a branch with a
      whole book or from any chapter.
    - **2b:** keeping your place across a book's chapters; Continue
      listening; finished books.
+     *Built, 2026-11-30.* `book_listening` (database version 32): a file
+     and a time, as for radio. The player reports to
+     `/audiobooks/listening/<book>` (a button's `data-save-to`). The
+     book's Play button resumes anywhere in it; a chapter's button
+     (`data-from-here`) starts at that chapter. Chapters before yours are
+     ticked as heard. Audiobooks' home: Continue listening (four books,
+     × to take one off), Recently added, Finished. Hearing the last
+     chapter to its end finishes the book; "Mark as not finished" starts
+     it again.
    - **2c:** Authors, Series and reader pages; editing a book's details
      and chapter titles; uploading a cover.
    - **2d:** (later, owner's choice) playback speed.

@@ -12,8 +12,21 @@
     {% if book.narrator %}<p class="muted">Read by {{ book.narrator }}</p>{% endif %}
     {% if book.series %}<p class="muted">{% if book.series_number %}Book {{ book.series_number }} of {% endif %}<em>{{ book.series }}</em></p>{% endif %}
     <p class="muted small">{{ seconds | duration }} · {{ chapters | length }} chapter{{ "" if chapters | length == 1 else "s" }}</p>
+    {% if progress %}
+    <p class="book-progress small"><span class="muted">In</span> {{ progress.chapter.title }}
+      <span class="muted">· {{ progress | time_left }}</span></p>
+    {% if progress.percent is not none %}<div class="progress-bar" role="img" aria-label="{{ progress.percent }}% heard"><span style="width: {{ progress.percent }}%"></span></div>{% endif %}
+    {% elif finished %}
+    <p class="book-progress small"><span class="badge">✓ Finished</span></p>
+    {% endif %}
     {% if chapters %}
-    <div class="book-play">{% with start = 0, big = true %}{% include "_book_play.html" %}{% endwith %}</div>
+    <div class="book-play form-buttons">
+      {% with start = 0, big = true %}{% include "_book_play.html" %}{% endwith %}
+      <form method="post" action="/audiobooks/books/{{ book.id }}/finished">
+        <input type="hidden" name="finished" value="{{ '0' if finished else '1' }}">
+        <button class="button" type="submit">{{ "Mark as not finished" if finished else "Mark as finished" }}</button>
+      </form>
+    </div>
     {% endif %}
   </div>
 </section>
@@ -23,10 +36,14 @@
 {% if chapters %}
 <h2>Chapters</h2>
 <ol class="chapters">
+  {% set here = progress.chapter.position if progress else none %}
   {% for c in chapters %}
-  <li class="chapter">
+  {% set heard = finished or (here is not none and c.position < here) %}
+  <li class="chapter{% if heard %} is-heard{% endif %}{% if c.position == here %} is-here{% endif %}">
     {% with start = loop.index0, big = false %}{% include "_book_play.html" %}{% endwith %}
-    <span class="chapter-title">{{ c.title }}</span>
+    <span class="chapter-title">{{ c.title }}
+      {%- if c.position == here %} <span class="badge parts">You're here</span>{% endif %}</span>
+    {% if heard %}<span class="chapter-heard" title="Heard"><span aria-hidden="true">✓</span><span class="visually-hidden">heard</span></span>{% endif %}
     <span class="muted small">{{ c.file.duration_seconds | duration }}</span>
   </li>
   {% endfor %}

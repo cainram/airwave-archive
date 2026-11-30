@@ -885,3 +885,9 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 .book-files .chapter-title { font-weight: 600; }
 .book-series { display: flex; flex-wrap: wrap; gap: 12px; }
 .book-series > div { display: flex; flex-direction: column; }
+/* A book's chapters you've heard, and where you are. */
+.chapter.is-heard .chapter-title { color: var(--muted); }
+.chapter.is-here { background: var(--tint); }
+.chapter-heard { color: var(--accent); }
+.book-progress { margin-top: 8px; }
+.book-details .progress-bar { max-width: 280px; }

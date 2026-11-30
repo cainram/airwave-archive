@@ -336,3 +336,96 @@ def test_a_book_on_a_phone(client):
     with Session(client.engine) as session:
         book = session.scalar(select(Book))
     assert "02 - A Strange World" in client.get(f"/audiobooks/books/{book.id}", headers=PHONE).text
+
+
+# ----------------------------------------------------------------- listening
+
+def a_book(client):
+    """At the Earth's Core in the folder: (book id, its files' ids in order)."""
+    librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core",
+             chapters=("00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World"))
+    client.get("/audiobooks/books")
+    with Session(client.engine) as session:
+        book = session.scalar(select(Book))
+        return book.id, [c.file_id for c in book.chapters]
+
+
+def report(client, book, file, at, finished=False):
+    data = {"file": str(file), "at": str(at)}
+    if finished:
+        data["finished"] = "1"
+    return client.post(f"/audiobooks/listening/{book}", data=data)
+
+
+def big_button(page):
+    return page.split('class="play-button button primary"')[1].split("</button>")[0]
+
+
+def test_your_place_in_a_book_is_kept(client):
+    book, files = a_book(client)
+    page = client.get(f"/audiobooks/books/{book}").text
+    assert f'data-save-to="/audiobooks/listening/{book}"' in big_button(page)
+    assert "data-resume-file" not in big_button(page) and "▶ Play" in big_button(page)
+    assert report(client, book, files[1], 0.6).status_code == 204
+    page = client.get(f"/audiobooks/books/{book}").text
+    big = big_button(page)
+    assert f'data-resume-file="{files[1]}"' in big and 'data-resume-at="0.0"' in big
+    assert "▶ Resume" in big
+    # The resuming button's queue is the whole book, so it can find the chapter.
+    assert len(re.search(r'data-queue="([^"]+)"', big).group(1).split()) == 3
+    assert "<span class=\"muted\">In</span> 01 - Toward the Eternal Fires" in page
+    assert "You&#39;re here" in page or "You're here" in page
+    # Chapters before it count as heard; a chapter's own button starts there.
+    assert page.count('class="chapter is-heard"') == 1
+    third = page.split('aria-label="Play from 02 - A Strange World"')[1].split("</button>")[0]
+    assert "data-from-here" in third and "data-resume-file" not in third
+
+
+def test_continue_listening_and_finishing(client):
+    book, files = a_book(client)
+    assert "Continue listening" not in client.get("/audiobooks").text
+    report(client, book, files[2], 0.5)
+    home = client.get("/audiobooks").text
+    assert "Continue listening" in home and "02 - A Strange World" in home
+    assert f'action="/audiobooks/listening/{book}/dismiss"' in home
+    # Hearing the end finishes it.
+    report(client, book, files[2], 0, finished=True)
+    home = client.get("/audiobooks").text
+    assert "Continue listening" not in home
+    assert "Finished</h2>" in home and "✓ Finished" in home
+    page = client.get(f"/audiobooks/books/{book}").text
+    assert "Mark as not finished" in page and page.count('class="chapter is-heard"') == 3
+    # Not finished: from the beginning again.
+    client.post(f"/audiobooks/books/{book}/finished", data={"finished": "0"})
+    page = client.get(f"/audiobooks/books/{book}").text
+    assert "Mark as finished" in page and "✓ Finished" not in page and "▶ Play" in big_button(page)
+    client.post(f"/audiobooks/books/{book}/finished", data={"finished": "1"})
+    assert "✓ Finished" in client.get(f"/audiobooks/books/{book}").text
+
+
+def test_dismissing_keeps_the_place(client):
+    book, files = a_book(client)
+    report(client, book, files[1], 30)
+    client.post(f"/audiobooks/listening/{book}/dismiss")
+    assert "Continue listening" not in client.get("/audiobooks").text
+    assert 'data-resume-at="27.0"' in big_button(client.get(f"/audiobooks/books/{book}").text)
+    report(client, book, files[1], 45)                   # listening again brings it back
+    assert "Continue listening" in client.get("/audiobooks").text
+
+
+def test_odd_reports(client):
+    book, files = a_book(client)
+    assert report(client, book, "x", 3).status_code == 400
+    assert report(client, 999, files[0], 3).status_code == 404
+    report(client, book, 99999, 3)                       # not this book's file: ignored
+    with Session(client.engine) as session:
+        assert session.scalar(select(Book)).listening.file_id is None
+    # The very start of the book isn't "started".
+    report(client, book, files[0], 4)
+    assert "Continue listening" not in client.get("/audiobooks").text
+
+
+def test_a_book_and_radio_keep_separate_places(client):
+    book, files = a_book(client)
+    report(client, book, files[1], 30)
+    assert "Continue listening" not in client.get("/radio").text
