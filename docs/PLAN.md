@@ -9,8 +9,8 @@ radio, and anything else that went out over the air.
 Today it handles radio only. **Audiobooks and podcasts are planned to join
 it, in this same project, not as forks** (owner's decision, 2026-11-27,
 replacing the 2026-11-19 idea of a separate fork for podcasts), as equals:
-"three different pieces of software, one codebase", and a server can be
-set up for any one or more of them (2026-11-30). See
+"three different pieces of software, one codebase", and any of them can
+be put first in Settings (2026-11-30). See
 "Next — Three kinds of media in one project" in section 9. That's
 different from the app's own **podcast feeds** (Phase 12), which let
 podcast apps play your recordings: those are a key feature.
@@ -1655,20 +1655,21 @@ building, the inbox, safety tools) should benefit all three.
   them fixes all three. Getting there means carefully reorganising
   today's code into a **shared core** plus **one part per kind**,
   planned before it's done (see "Shared and separate" below).
-- **Which kinds a server handles: tick boxes in Settings** (owner,
-  2026-11-30). Settings lists Radio, Audiobooks and Podcasts with a tick
-  box each. **A new install has only Radio ticked** (the owner's own
-  use), but nothing about radio is special after that: a person can
-  untick Radio and run the app as an audiobook archive, a podcast
-  archiver, or both. At least one kind stays ticked.
-  - **Unticking hides a kind, never deletes it** (owner, 2026-11-30).
-    Its files stay on the disk and its details in the database, and it
-    all comes back when ticked again. Its feeds stop answering while
-    it's hidden (to decide when built: or keep them working). Settings
-    says so next to the boxes.
-  - This replaces "no setting for a main kind" (2026-11-27): the tick
-    boxes say which kinds exist on this server. There's still no
-    setting for which one opens first (see the drop-down).
+- **All three kinds are always available; Settings puts them in order**
+  (owner, 2026-11-30). Nothing is ever turned off or hidden: Settings
+  lists Radio, Audiobooks and Podcasts, and the person moves them up or
+  down. The order decides **which kind a new browser opens on** (the
+  first) and **the order of the drop-down**. **A new install has Radio
+  first** (the owner's own use), but nothing about radio is special
+  after that: moving Audiobooks or Podcasts to the top makes the app an
+  audiobook archive or a podcast archiver first.
+  - This replaces two earlier ideas: "no setting for a main kind"
+    (2026-11-27), and tick boxes to turn kinds on and off (briefly
+    planned on 2026-11-30, dropped the same day: turning a kind off
+    raised questions, such as whether its feeds keep working, that an
+    order doesn't).
+  - Settings also links to each kind's home page, so every kind can be
+    reached from one place.
 - **A distinct experience for each kind. No blended library** (for
   now; the owner may revisit this). Each kind has its own home page,
   browsing, detail pages and words (radio: series, episodes, air dates;
@@ -1677,19 +1678,21 @@ building, the inbox, safety tools) should benefit all three.
   search stay within one kind.
 - **Elegant and clean.** The owner disliked AudioBookshelf's "libraries"
   drop-down, which makes each library a separate world. Tabs across the
-  top were also turned down as too obtrusive. Someone with one kind
-  ticked sees a plain app for that kind, with no sign of the others.
+  top were also turned down as too obtrusive.
 - **Moving between the kinds: a drop-down** (owner's choice,
   2026-11-27). In the top bar, just left of the dark-mode switch, it
-  shows the kind you're in ("Radio ▾") and lists the ticked kinds.
-  - It **only appears when more than one kind is ticked** (revised
-    2026-11-30: before, it was "when more than one kind has media"). A
-    ticked kind with nothing in it yet opens on a home page that
+  shows the kind you're in ("Radio ▾") and lists all three, in the
+  order set in Settings.
+  - It's **always shown** (owner, 2026-11-30, for now). Earlier it was
+    to appear only when more than one kind had media. A setting to hide
+    it while only one kind is used was discussed and set aside: the
+    owner will decide once more kinds are in use and other people have
+    tried it. A kind with nothing in it yet opens on a home page that
     explains how to add some.
-  - At most three fixed choices, named for what they are.
+  - Three fixed choices, named for what they are.
   - The app opens on the kind **last used in that browser**, remembered
-    like the dark-mode choice. A new browser opens on the first ticked
-    kind (Radio, Audiobooks, Podcasts, in that order).
+    like the dark-mode choice. A new browser opens on the first kind in
+    the Settings order.
   - On the phone: the same drop-down in the same place is the first
     idea to try (the phone's top bar has room, with no Settings cog),
     using the browser's own drop-down so an iPhone shows its usual
@@ -1707,10 +1710,7 @@ building, the inbox, safety tools) should benefit all three.
     Chapter 02…" files.
   - Signs of radio: air dates in file names (`1947-03-12`), and the
     series names and episode patterns the app already recognizes.
-  - **A book when Audiobooks isn't ticked** (owner, 2026-11-30): a
-    gentle note in the inbox ("This looks like an audiobook. Turn on
-    Audiobooks in Settings?"); otherwise it's treated as radio.
-  - Only the kinds that are ticked are offered.
+  - Every kind is always offered, since none is ever turned off.
 - **Podcasts: subscribe, download, and import old archives** (owner,
   2026-11-30).
   - Mostly added as **RSS subscriptions** that the app downloads. This
@@ -1780,10 +1780,10 @@ pages and choices on top.
 #### The order (owner, 2026-11-30: audiobooks second, podcasts third)
 Each step is something to see and try on its own, on a branch with a
 "how to try it" checklist, as usual.
-1. **Kinds and the drop-down.** The tick boxes in Settings, the
-   drop-down, and a home page for each ticked kind (empty, explaining how
-   to add things, for audiobooks and podcasts). Radio unticked hides
-   radio. Nothing else about radio changes, and its tests prove it.
+1. **Kinds and the drop-down.** The order of the kinds in Settings, the
+   drop-down, and a home page for each kind (empty, explaining how to
+   add things, for audiobooks and podcasts). Nothing else about radio
+   changes, and its tests prove it.
 2. **The audiobook library.** Books and their chapters, author and
    narrator pages, book series, playing and remembering your place, on
    the desktop and the phone. Books are filed from the inbox by hand
@@ -1810,7 +1810,8 @@ Radio's own open items (messy tags above) shouldn't stall meanwhile.
 
 Still to decide:
 - How the kind drop-down works on the phone (see above).
-- Whether a hidden kind's feeds keep working.
+- Later, with more kinds in use and other people's feedback: whether
+  the drop-down should hide while only one kind is used.
 
 ### Later ideas (not committed)
 - Multiple library folders, playlists / "collections", backups of the
