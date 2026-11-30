@@ -5,7 +5,9 @@
 // swaps, so it keeps playing while you move between pages.
 //
 // An episode made of several files has a `data-queue` (the files' web
-// addresses, in order): when one part ends, the next one starts.
+// addresses, in order): when one part ends, the next one starts. An
+// audiobook plays its chapters the same way, with their names in
+// `data-labels` (a JSON list) shown under the title.
 //
 // Continue listening: while an episode plays, its place is sent to the app
 // every few seconds and when paused (`/listening/<episode>`). Its Play
@@ -30,6 +32,7 @@
   let current = null; // the Play button's recording (first in its queue)
   let queue = [];      // web addresses still to play, in order
   let numbers = [];    // their part numbers
+  let labels = [];     // or their names (an audiobook's chapters), shown instead
   let index = 0;       // which one is playing
   let parts = 0;       // how many parts the episode has (0 = just one file)
   let info = {};       // title, link, subtitle of what's playing
@@ -93,6 +96,7 @@
     queue = words(button.dataset.queue);
     if (!queue.length) queue = [current];
     numbers = words(button.dataset.numbers);
+    try { labels = JSON.parse(button.dataset.labels || "[]"); } catch (e) { labels = []; }
     parts = Number(button.dataset.parts || 0);
     info = {
       title: button.dataset.title,
@@ -114,7 +118,9 @@
     index = i;
     audio.src = queue[i];
     let sub = info.subtitle;
-    if (parts > 1) {
+    if (labels[i]) {
+      sub = sub ? labels[i] + " · " + sub : labels[i];
+    } else if (parts > 1) {
       const part = "Part " + (numbers[i] || i + 1) + " of " + parts;
       sub = sub ? part + " · " + sub : part;
     }
@@ -267,6 +273,7 @@
     const path = window.location.pathname;
     document.querySelectorAll("#menu a, .settings-cog").forEach(function (link) {
       const here = link.dataset.paths.split(" ").some(function (start) {
+        if (start.endsWith("=")) return path === start.slice(0, -1);   // just that address
         return path === start || (start !== "/" && path.startsWith(start));
       });
       if (here) link.setAttribute("aria-current", "page");

@@ -28,6 +28,7 @@ the first part's details.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -187,6 +188,16 @@ def guess_details(path: Path, found: dict | None = None) -> dict:
     return details
 
 
+BOOK_TAGS = ("title", "artist", "album", "track", "genre")
+
+
+def tags_of(path: Path) -> str:
+    """A file's main tags, as JSON (for spotting an audiobook's files,
+    which share an album). "{}" when it has none, so it isn't read again."""
+    tags = read_audio(path).tags
+    return json.dumps({name: tags[name] for name in BOOK_TAGS if tags.get(name)}, sort_keys=True)
+
+
 def with_airwave(details: dict, values: dict) -> dict:
     """``details`` updated with Airwave details (which win where known)."""
     main, extra = airwave_details(values)
@@ -225,11 +236,14 @@ def _sync_inbox(session: Session, folder: Path) -> list[InboxItem]:
         if row is None:
             found = convert.probe(path) if convert.needs_converting(name) else None
             details = guess_details(path, found)
-            row = InboxItem(name=name, size_bytes=path.stat().st_size, added_at=utcnow(), **details)
+            row = InboxItem(name=name, size_bytes=path.stat().st_size, added_at=utcnow(),
+                            tags_json=tags_of(path), **details)
             if convert.needs_converting(name) and convert.available():
                 row.convert_json = convert.plan_for(name, found).to_json()
             session.add(row)
         else:
+            if row.tags_json is None:          # waiting since before tags were kept
+                row.tags_json = tags_of(path)
             if row.episode_number is None:
                 # Waiting since before episode numbers were read from names
                 # like "Series - 01 - Title". Only a blank number is filled

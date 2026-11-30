@@ -17,6 +17,8 @@ Tables:
 - ``feeds``: podcast feeds (RSS) the owner made, for podcast apps.
 - ``feed_items``: the episodes in each hand-picked feed.
 - ``scan_runs``: one row per scan, recording what changed.
+- ``books``, ``book_files``, ``book_chapters``: audiobooks (in their own
+  folder, separate from the radio library; see app/audiobooks.py).
 """
 
 from __future__ import annotations
@@ -62,7 +64,8 @@ DB_FILENAME = "airwave.db"
 #  22: Phase 10b, renaming and organizing files (rename_batches, renamed tables)
 #  23: genres for each series (series_genres table)
 #  30: skipping a rolling feed's first episodes (feeds.roll_skip, feed_skips table)
-SCHEMA_VERSION = 30
+#  31: audiobooks (books, book_files, book_chapters tables; inbox_items.tags_json)
+SCHEMA_VERSION = 31
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -302,6 +305,13 @@ class InboxItem(Base):
     convert_status: Mapped[str | None]
     convert_progress: Mapped[float | None]   # 0 to 1, while converting
     convert_error: Mapped[str | None]
+    # The file's own main tags (title, artist, album, track...), as JSON:
+    # files of one audiobook share an album (app/audiobooks.py).
+    tags_json: Mapped[str | None]
+
+    @property
+    def tags(self) -> dict:
+        return json.loads(self.tags_json) if self.tags_json else {}
 
     @property
     def extra(self) -> dict:
@@ -310,6 +320,72 @@ class InboxItem(Base):
     @extra.setter
     def extra(self, value: dict) -> None:
         self.extra_json = json.dumps(value, sort_keys=True) if value else None
+
+
+class Book(Base):
+    """An audiobook: one folder in the audiobooks folder, holding its audio
+    files. Its details come from the folder's place (Author/Title, or
+    Author/Series/N - Title) or were typed when it was filed."""
+
+    __tablename__ = "books"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    folder: Mapped[str] = mapped_column(unique=True)   # relative to the audiobooks folder
+    title: Mapped[str]
+    author: Mapped[str | None]
+    narrator: Mapped[str | None]
+    series: Mapped[str | None]
+    series_number: Mapped[str | None]   # text: "2", "2.5"
+    description: Mapped[str | None]
+    art_hash: Mapped[str | None]        # its cover (from the folder or the files)
+    created_at: Mapped[datetime]   # UTC
+    updated_at: Mapped[datetime]   # UTC
+
+    files: Mapped[list[BookFile]] = relationship(
+        back_populates="book", cascade="all, delete-orphan", order_by="BookFile.name")
+    chapters: Mapped[list[BookChapter]] = relationship(
+        back_populates="book", cascade="all, delete-orphan", order_by="BookChapter.position")
+
+
+class BookFile(Base):
+    """One audio file of an audiobook (in the book's folder)."""
+
+    __tablename__ = "book_files"
+    __table_args__ = (UniqueConstraint("book_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str]
+    size_bytes: Mapped[int]
+    mtime_ns: Mapped[int]
+    duration_seconds: Mapped[float | None]
+    bitrate: Mapped[int | None]
+    tag_title: Mapped[str | None]
+    tag_artist: Mapped[str | None]
+    tag_album: Mapped[str | None]
+    tag_track: Mapped[str | None]
+    art_hash: Mapped[str | None]
+    missing: Mapped[bool] = mapped_column(default=False)
+
+    book: Mapped[Book] = relationship(back_populates="files")
+
+
+class BookChapter(Base):
+    """A chapter: a whole file (LibriVox: one file per chapter), or later a
+    stretch of one (an M4B file with chapters inside)."""
+
+    __tablename__ = "book_chapters"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int]                # 1, 2, 3... in listening order
+    title: Mapped[str]
+    file_id: Mapped[int] = mapped_column(ForeignKey("book_files.id", ondelete="CASCADE"), index=True)
+    start_seconds: Mapped[float] = mapped_column(default=0.0)
+    end_seconds: Mapped[float | None]    # None: to the end of the file
+
+    book: Mapped[Book] = relationship(back_populates="chapters")
+    file: Mapped[BookFile] = relationship(lazy="joined")
 
 
 class Feed(Base):
@@ -604,6 +680,11 @@ def _migrate(conn) -> None:
     # Version 25: where a series' "About" text came from.
     if "source" not in _columns(conn, "series_about"):
         conn.exec_driver_sql("ALTER TABLE series_about ADD COLUMN source VARCHAR")
+    # Version 31: an inbox file's own tags (the books tables are made by
+    # create_all). Files already waiting are read again by the next look
+    # at the inbox.
+    if "tags_json" not in _columns(conn, "inbox_items"):
+        conn.exec_driver_sql("ALTER TABLE inbox_items ADD COLUMN tags_json VARCHAR")
     # Version 20: converting inbox files.
     inbox_columns = _columns(conn, "inbox_items")
     for column, kind in (("convert_status", "VARCHAR"), ("convert_progress", "FLOAT"),

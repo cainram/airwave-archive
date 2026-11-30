@@ -1,0 +1,67 @@
+{% extends layout %}
+{% block title %}File as an audiobook · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="/inbox">← Back to the inbox</a></nav>
+<h1>File as an audiobook</h1>
+{% if problem %}<div class="notice error" role="alert">{{ problem }}</div>{% endif %}
+{% if not folder_ready %}
+<div class="notice warning"><strong>The audiobooks folder isn't set up yet,</strong> so books can't be filed.
+  See “Audiobooks” in the install guide (<code>docs/INSTALL.md</code>).</div>
+{% endif %}
+<p class="muted">Check the book's details, and tick the files that are its chapters. They'll move from the
+  inbox into the book's own folder in your audiobooks. Nothing there is ever replaced.</p>
+
+<form class="edit-form" method="post" action="/inbox/book">
+  <input type="hidden" name="album" value="{{ album }}">
+  {% macro field(name, label, hint=none, optional=false) %}
+  <label for="{{ name }}">{{ label }}{% if optional %} <span class="muted">(optional)</span>{% endif %}</label>
+  <input id="{{ name }}" name="{{ name }}" type="text" value="{{ values[name] or '' }}" maxlength="200"
+         {% if errors[name] %}aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+  {% if errors[name] %}<p id="{{ name }}-error" class="field-error">{{ errors[name] }}</p>{% endif %}
+  {% if hint %}<p class="muted small">{{ hint }}</p>{% endif %}
+  {% endmacro %}
+  {{ field("title", "Title") }}
+  {{ field("author", "Author", "Empty: “Unknown author”. For a book by several, “Various”.") }}
+  {{ field("narrator", "Read by", "Often not in the files: LibriVox books name their readers on the book's page at librivox.org.", true) }}
+  <div class="book-series">
+    <div>{{ field("series", "Series", "Most books aren't in one.", true) }}</div>
+    <div>{{ field("series_number", "Book number in the series", none, true) }}</div>
+  </div>
+  <label for="description">Description <span class="muted">(optional)</span></label>
+  <textarea id="description" name="description" rows="3" maxlength="4000">{{ values.description or '' }}</textarea>
+
+  <h2>Chapters ({{ chosen | length }}{% if seconds %}, {{ seconds | duration }}{% endif %})</h2>
+  {% if errors.ids %}<p class="field-error">{{ errors.ids }}</p>{% endif %}
+  {% if chosen %}
+  <p class="muted small">In the order they'll play: by track number, else the number each title starts with,
+    else the file names.</p>
+  <ul class="book-files">
+    {% for f in chosen %}
+    <li><label><input type="checkbox" name="ids" value="{{ f.id }}" checked>
+      <span class="chapter-title">{{ f.title }}</span>
+      <span class="muted small">{{ f.name }} · {{ f.item.duration_seconds | duration }}</span></label>
+      {% if not f.playable %}<p class="field-error">Can't go into a book yet: untick it.</p>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if rest %}
+  <details class="picked-list"{% if not chosen %} open{% endif %}>
+    <summary>{{ "Other files" if chosen else "Files" }} waiting in the inbox ({{ rest | length }})</summary>
+    <ul class="book-files">
+      {% for f in rest %}
+      <li><label><input type="checkbox" name="ids" value="{{ f.id }}">
+        <span class="chapter-title">{{ f.title }}</span>
+        <span class="muted small">{{ f.name }} · {{ f.item.duration_seconds | duration }}</span></label></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+
+  <p class="muted small">It goes into the folder <strong>{{ folder }}</strong>.
+    <button class="button small-button" type="submit" name="refresh" value="1">Update the list</button></p>
+  <div class="form-buttons">
+    <button class="button primary" type="submit"{% if not folder_ready %} disabled{% endif %}>Add to audiobooks</button>
+    <a class="button" href="/inbox">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends layout %}
+{% block title %}Books · Airwave Archive{% endblock %}
+{% block content %}
+<section class="summary">
+  <div>
+    <h1>Books</h1>
+    {% if books %}<p class="muted">{{ books | length }} book{{ "" if books | length == 1 else "s" }}
+      · {{ books | sum(attribute="seconds") | duration }} of listening</p>{% endif %}
+  </div>
+  {% if not mobile %}
+  <div class="actions">
+    <form method="post" action="/audiobooks/rescan">
+      <button class="button" type="submit" title="Look through the audiobooks folder again">Rescan</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+{% if scanned is not none %}<div class="notice success" role="status">Rescanned the audiobooks folder{% if scanned %}:
+  {{ scanned }} new book{{ "" if scanned == 1 else "s" }}{% endif %}.</div>{% endif %}
+{% if books %}
+<ul class="tiles">{% include "_book_tiles.html" %}</ul>
+{% elif mobile %}
+<div class="notice">No audiobooks yet.</div>
+{% else %}
+{% include "_books_empty.html" %}
+{% endif %}
+{% endblock %}

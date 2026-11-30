@@ -18,12 +18,13 @@ operating system (about 32 GB) plus your recordings and room to grow. See
 ## Step 1 — Create the app's folders
 
 The app keeps everything in `/srv/airwave`: your recordings (`library`),
-uploads waiting for review (`inbox`), and its own information (`data`).
+your audiobooks (`audiobooks`), uploads waiting for review (`inbox`), and
+its own information (`data`).
 
 1. Create the folders:
 
    ```bash
-   sudo mkdir -p /srv/airwave/library /srv/airwave/inbox /srv/airwave/data
+   sudo mkdir -p /srv/airwave/library /srv/airwave/audiobooks /srv/airwave/inbox /srv/airwave/data
    ```
 
 2. Make them yours:
@@ -150,6 +151,29 @@ episodes arrive with all their details) or any zip of recordings. An
 uploaded zip is unpacked straight away; a zip copied into the inbox folder
 by hand gets an **Unpack** button (faster for very big zips). Unpacking
 needs free disk space for the recordings, as well as the zip itself.
+
+### Audiobooks
+
+Choose **Audiobooks** in the drop-down at the top. Books live in
+`/srv/airwave/audiobooks/`, apart from the radio library, one folder per
+book: `Author/Title/`, or `Author/Series/1 - Title/` for a book in a series.
+
+- **From the inbox:** upload a book's files (or its zip, as LibriVox gives
+  them). Files that share an album are offered as a book: choose **File as
+  an audiobook…**, check the details, and they move into the book's folder.
+- **A collection you already have** (laid out that way, as AudioBookshelf
+  does): copy it into the folder, or change the left side of the
+  `/srv/airwave/audiobooks` line in `compose.yaml` to point at it. Then
+  press **Rescan** on the Books page.
+
+**Updating from a version before audiobooks?** Make the folder first, so
+it's yours rather than Docker's:
+
+```bash
+mkdir -p /srv/airwave/audiobooks
+sudo chown 1000:1000 /srv/airwave/audiobooks
+docker compose up -d --build
+```
 
 ## Back up the data folder
 

@@ -222,6 +222,9 @@ These come from the plan and should not be changed without the owner's OK:
 - `app/settings.py`: the owner's settings (the Settings page, behind the
   cog in the top bar): for now, your time zone, the starting choice for
   new feeds
+- `app/audiobooks.py`: audiobooks, in their own folder (`/audiobooks`):
+  the folder layout (Author/Title, Author/Series/N - Title), scanning it,
+  chapter order, and filing a book from the inbox (files sharing an album)
 - `app/kinds.py`: the three kinds of media (radio, audiobooks, podcasts):
   their order (set in Settings), which kind a page belongs to (by its
   address), and which kind "/" opens on (the browser's last, in a cookie)

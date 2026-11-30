@@ -21,6 +21,8 @@ def client(tmp_path, monkeypatch):
     import app.main as main
     make_mp3(tmp_path / "library" / "Suspense" / "a.mp3")
     monkeypatch.setattr(main, "LIBRARY_DIR", tmp_path / "library")
+    (tmp_path / "audiobooks").mkdir()
+    monkeypatch.setattr(main, "AUDIOBOOKS_DIR", tmp_path / "audiobooks")
     monkeypatch.setattr(main, "_engine", make_engine(tmp_path / "data" / "airwave.db"))
     client = TestClient(main.app)
     client.engine = main._engine
@@ -54,10 +56,10 @@ def test_a_new_install_opens_on_radio(client):
 
 def test_each_kind_has_its_own_home_and_menu(client):
     books = client.get("/audiobooks").text
-    assert "<h1>Audiobooks</h1>" in books and "Audiobooks are on their way." in books
+    assert "No audiobooks yet." in books
     assert switch(books)[0] == "Audiobooks"
-    assert menu(books) == ["Home", "Feeds", "Inbox"]
-    assert 'href="/audiobooks" data-paths="/ /audiobooks" aria-current="page">Home' in books
+    assert menu(books) == ["Home", "Books", "Feeds", "Inbox"]
+    assert 'href="/audiobooks" data-paths="/ /audiobooks=" aria-current="page">Home' in books
     assert re.search(r'id="search-box"[^>]* hidden', books)     # nothing to search yet
     shows = client.get("/podcasts").text
     assert "Podcasts are on their way." in shows and switch(shows)[0] == "Podcasts"
@@ -70,10 +72,10 @@ def test_the_app_opens_on_the_kind_used_last(client):
     client.get("/audiobooks")
     assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
     front = client.get("/").text
-    assert "Audiobooks are on their way." in front and switch(front)[0] == "Audiobooks"
+    assert "No audiobooks yet." in front and switch(front)[0] == "Audiobooks"
     # Shared pages stay in the kind you came from.
     assert switch(client.get("/feeds").text)[0] == "Audiobooks"
-    assert menu(client.get("/inbox").text) == ["Home", "Feeds", "Inbox"]
+    assert menu(client.get("/inbox").text) == ["Home", "Books", "Feeds", "Inbox"]
     assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
     # A radio page takes you back to radio.
     client.get("/series")
@@ -144,7 +146,7 @@ def test_moving_between_kinds_inside_the_app(client):
 def test_on_a_phone(client):
     page = client.get("/audiobooks", headers=PHONE).text
     assert switch(page)[0] == "Audiobooks"
-    assert menu(page) == ["Home", "Feeds"]
+    assert menu(page) == ["Home", "Books", "Feeds"]
     assert 'href="/settings"' not in page          # no Settings on the phone
     assert "Use a computer" in client.get("/settings", headers=PHONE).text
 

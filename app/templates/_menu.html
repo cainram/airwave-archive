@@ -1,13 +1,14 @@
 {# The menu in the top bar. The Inbox link carries a red number while
    recordings are waiting there. Sent with every page (see _partial.html), so the
    current section stays highlighted as you move around. `data-paths` lists
-   the addresses that belong to each section (player.js uses it too). #}
+   the addresses that belong to each section (player.js uses it too): an
+   address and everything under it, or (ending in "=") just that address. #}
 {% set here = request.url.path %}
 <nav id="menu" class="menu"{% if oob %} hx-swap-oob="true"{% endif %}>
   {# Each kind of media has its own menu; Feeds and the Inbox are shared.
      The mobile version leaves out Calendar and Inbox. #}
   {% if kind == "audiobooks" %}
-    {% set items = [("/audiobooks", "Home", "/ /audiobooks"), ("/feeds", "Feeds", "/feeds"), ("/inbox", "Inbox", "/inbox")] %}
+    {% set items = [("/audiobooks", "Home", "/ /audiobooks="), ("/audiobooks/books", "Books", "/audiobooks/books"), ("/feeds", "Feeds", "/feeds"), ("/inbox", "Inbox", "/inbox")] %}
   {% elif kind == "podcasts" %}
     {% set items = [("/podcasts", "Home", "/ /podcasts"), ("/feeds", "Feeds", "/feeds"), ("/inbox", "Inbox", "/inbox")] %}
   {% else %}
@@ -16,7 +17,8 @@
   {% for href, label, paths in items if not (mobile and href in ("/calendar", "/inbox")) %}
   {% set ns = namespace(current=false) %}
   {% for path in paths.split() %}
-    {% if here == path or (path != "/" and here.startswith(path)) %}{% set ns.current = true %}{% endif %}
+    {% if path.endswith("=") %}{% if here == path[:-1] %}{% set ns.current = true %}{% endif %}
+    {% elif here == path or (path != "/" and here.startswith(path)) %}{% set ns.current = true %}{% endif %}
   {% endfor %}
   <a href="{{ href }}" data-paths="{{ paths }}"{% if ns.current %} aria-current="page"{% endif %}>{{ label }}
     {%- if href == "/inbox" and inbox_waiting %}<span class="menu-count"><span class="visually-hidden">, </span>{{ inbox_waiting if inbox_waiting < 100 else "99+" }}<span class="visually-hidden"> waiting</span></span>{% endif %}</a>

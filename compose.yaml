@@ -12,6 +12,7 @@ services:
       AIRWAVE_LIBRARY: /library
       AIRWAVE_DATA: /data
       AIRWAVE_INBOX: /inbox
+      AIRWAVE_AUDIOBOOKS: /audiobooks
     volumes:
       # Your recordings folder. It's writable so that files you approve in
       # the inbox can be added to it, recordings you choose to delete
@@ -27,3 +28,8 @@ services:
       # The inbox: uploads wait here until you add them to the library
       # or reject them.
       - /srv/airwave/inbox:/inbox
+      # Audiobooks, kept apart from the radio library: one folder per book
+      # (Author/Title, or Author/Series/1 - Title). Writable, so books filed
+      # from the inbox can be moved in. Change the left side to use an
+      # audiobook collection you already have.
+      - /srv/airwave/audiobooks:/audiobooks

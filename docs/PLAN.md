@@ -1802,7 +1802,50 @@ Each step is something to see and try on its own, on a branch with a
    ("This is an audiobook"). Built first for books as one file per
    chapter (as LibriVox gives them), but with a chapter stored as
    "its own file, or a stretch of time inside one file", so M4B fits
-   later without a redesign.
+   later without a redesign. Owner's decisions (2026-11-30):
+   - **Books live in their own folder,** `/srv/airwave/audiobooks`
+     (`/audiobooks` in the container), next to the radio library, so the
+     two never mix, and an existing collection (from AudioBookshelf, say)
+     can be pointed at as it is.
+   - **Folders: `Author/Title/`**, or `Author/Series/N - Title/` for a
+     book in a series (AudioBookshelf's layout). No series is the usual
+     case. A folder that directly holds audio files is a book; one folder
+     between it and the author is its series, and a number at the start
+     of its name ("1 - ", "Book 1 - ") its place in the series. Books the
+     app files itself keep their details in the database; the folders
+     are only tidy. "Various" for anthologies, "Unknown author" when none
+     is known.
+   - **The menu:** Home · Books · Authors · Series · Feeds · Inbox (each
+     added when it's built).
+   - **Playback speed: later** (it'll be in the shared player, for radio
+     too).
+   - What a real LibriVox book showed (*At the Earth's Core*, 16 MP3s):
+     only three tags, title (the chapter, "01 - Toward the Eternal
+     Fires"), artist (the author) and album (the book). No reader, genre,
+     cover, description or track number. Names like
+     `earthscore_01_burroughs_64kb.mp3`. So the reader is typed by hand
+     when filing (LibriVox's site has it), the album is the key to
+     gathering a book's files, and chapter order comes from the numbers.
+
+   Built in four pieces, each tried on a trial copy:
+   - **2a:** the audiobooks folder and its scan; in the inbox, waiting
+     files that share an album are offered as a book ("File as an
+     audiobook…"), with a form to check the title, author, reader and
+     series, which moves them into the book's folder; the Books page
+     (cover tiles) and a book's page (details and chapters), playing the
+     whole book or from any chapter.
+   - **2b:** keeping your place across a book's chapters; Continue
+     listening; finished books.
+   - **2c:** Authors, Series and reader pages; editing a book's details
+     and chapter titles; uploading a cover.
+   - **2d:** (later, owner's choice) playback speed.
+
+   How it's stored (2a): new tables `books` (one per book folder, with
+   its details), `book_files` (its audio files) and `book_chapters` (a
+   file, or later a stretch of one: `start_seconds`, `end_seconds`).
+   They're separate from radio's `episodes` and `audio_files`, so nothing
+   about books can show up in radio's pages; what's shared is code
+   (reading tags, pictures, moving files, the player), not tables.
 3. **Guessing the kind in the inbox**, tuned on the owner's real
    LibriVox and M4B books rather than made-up test files.
 4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions

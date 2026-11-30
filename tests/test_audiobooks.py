@@ -1,0 +1,338 @@
+"""Tests for audiobooks: the folder layout, scanning, the Books and book
+pages, and filing a book from the inbox. Run with:  pytest"""
+
+import io
+import json
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from mutagen.id3 import ID3, TALB, TIT2, TPE1, TRCK
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import audiobooks
+from app.db import Book, BookFile, InboxItem, make_engine
+from test_export import make_mp3
+
+PHONE = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148"}
+
+
+def tagged_mp3(path, title=None, artist=None, album=None, track=None, frames=40):
+    make_mp3(path, frames)
+    tags = ID3()
+    for frame, value in ((TIT2, title), (TPE1, artist), (TALB, album), (TRCK, track)):
+        if value:
+            tags.add(frame(encoding=3, text=value))
+    tags.save(path)
+
+
+def librivox(folder, chapters=("00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World")):
+    """A LibriVox book as it comes: only title, artist and album tags."""
+    for n, title in enumerate(chapters):
+        tagged_mp3(folder / f"earthscore_{n:02d}_burroughs_64kb.mp3", title=title,
+                   artist="Edgar Rice Burroughs", album="At the Earth's Core")
+
+
+def cover(path, colour="red"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = io.BytesIO()
+    Image.new("RGB", (40, 40), colour).save(data, "JPEG")
+    path.write_bytes(data.getvalue())
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    import app.main as main
+    for name in ("library", "inbox", "audiobooks"):
+        (tmp_path / name).mkdir()
+    make_mp3(tmp_path / "library" / "Suspense" / "a.mp3")
+    monkeypatch.setattr(main, "LIBRARY_DIR", tmp_path / "library")
+    monkeypatch.setattr(main, "INBOX_DIR", tmp_path / "inbox")
+    monkeypatch.setattr(main, "AUDIOBOOKS_DIR", tmp_path / "audiobooks")
+    monkeypatch.setattr(main, "_engine", make_engine(tmp_path / "data" / "airwave.db"))
+    audiobooks.scan_soon()
+    client = TestClient(main.app)
+    client.engine = main._engine
+    client.books = tmp_path / "audiobooks"
+    client.inbox = tmp_path / "inbox"
+    return client
+
+
+def books(client):
+    with Session(client.engine) as session:
+        return {b.folder: (b.title, b.author, b.series, b.series_number, b.narrator,
+                           [c.title for c in b.chapters])
+                for b in session.scalars(select(Book))}
+
+
+def book_id(client, folder):
+    with Session(client.engine) as session:
+        return session.scalar(select(Book.id).where(Book.folder == folder))
+
+
+# ------------------------------------------------------------ folder names
+
+def test_what_a_folder_says():
+    assert audiobooks.from_folder("Jane Austen/Pride and Prejudice") == {
+        "author": "Jane Austen", "series": None, "series_number": None, "title": "Pride and Prejudice"}
+    assert audiobooks.from_folder("Arthur Conan Doyle/Sherlock Holmes/2 - The Sign of Four") == {
+        "author": "Arthur Conan Doyle", "series": "Sherlock Holmes", "series_number": "2",
+        "title": "The Sign of Four"}
+    assert audiobooks.from_folder("Doyle/Holmes/Book 1 - A Study in Scarlet")["series_number"] == "1"
+    assert audiobooks.from_folder("Doyle/Holmes/A Study in Scarlet")["series_number"] is None
+    # A number with no series isn't a place in one: "1984" is a title.
+    assert audiobooks.from_folder("George Orwell/1984")["title"] == "1984"
+    assert audiobooks.from_folder("Treasure Island") == {
+        "author": None, "series": None, "series_number": None, "title": "Treasure Island"}
+    # Deeper folders: the last three count.
+    assert audiobooks.from_folder("Fiction/Doyle/Holmes/3 - Hound")["author"] == "Doyle"
+
+
+def test_where_a_book_goes():
+    assert audiobooks.folder_for("Jane Austen", "Pride and Prejudice") == "Jane Austen/Pride and Prejudice"
+    assert audiobooks.folder_for("Doyle", "The Sign of Four", "Sherlock Holmes", "2") == \
+        "Doyle/Sherlock Holmes/2 - The Sign of Four"
+    assert audiobooks.folder_for(None, "Beowulf") == "Unknown author/Beowulf"
+    assert audiobooks.folder_for("A/B", "What? Now: 1") == "A_B/What_ Now_ 1"
+
+
+class F:
+    def __init__(self, name, title=None, track=None):
+        self.name, self.tag_title, self.tag_track = name, title, track
+
+
+def test_chapter_order():
+    by_track = [F("b.mp3", "Two", "2/3"), F("a.mp3", "Three", "3"), F("c.mp3", "One", "1")]
+    assert [f.tag_title for f in audiobooks.in_order(by_track)] == ["One", "Two", "Three"]
+    by_title = [F("x.mp3", "10 - End"), F("y.mp3", "00 - Prologue"), F("z.mp3", "2 - Middle")]
+    assert [f.tag_title for f in audiobooks.in_order(by_title)] == ["00 - Prologue", "2 - Middle", "10 - End"]
+    # Not every title has a number: by name, counting numbers as numbers.
+    by_name = [F("Chapter 10.mp3", "Ten"), F("Chapter 9.mp3"), F("Chapter 1.mp3", "1 - One")]
+    assert [f.name for f in audiobooks.in_order(by_name)] == ["Chapter 1.mp3", "Chapter 9.mp3", "Chapter 10.mp3"]
+    assert audiobooks.chapter_title(F("chapter_09_doyle.mp3")) == "chapter 09 doyle"
+    assert audiobooks.chapter_title(F("x.mp3", "Chapter 9")) == "Chapter 9"
+
+
+# ------------------------------------------------------------------ scanning
+
+def test_books_in_the_folder_are_found(client):
+    librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
+    tagged_mp3(client.books / "Doyle" / "Sherlock Holmes" / "2 - The Sign of Four" / "01.mp3", title="Ch 1")
+    cover(client.books / "Doyle" / "Sherlock Holmes" / "2 - The Sign of Four" / "cover.jpg")
+    tagged_mp3(client.books / "Treasure Island" / "1.mp3", artist="Robert Louis Stevenson")
+    make_mp3(client.books / "loose.mp3")                 # at the very top: not a book
+    page = client.get("/audiobooks/books").text
+    assert "3 books" in page
+    assert books(client) == {
+        "Edgar Rice Burroughs/At the Earth's Core": (
+            "At the Earth's Core", "Edgar Rice Burroughs", None, None, None,
+            ["00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World"]),
+        "Doyle/Sherlock Holmes/2 - The Sign of Four": (
+            "The Sign of Four", "Doyle", "Sherlock Holmes", "2", None, ["Ch 1"]),
+        "Treasure Island": ("Treasure Island", "Robert Louis Stevenson", None, None, None, ["1"]),
+    }
+    # Sorted by title, without "The".
+    titles = re.findall(r'<span class="tile-name">([^<]+)</span>', page)
+    assert titles == ["At the Earth&#39;s Core", "The Sign of Four", "Treasure Island"]
+    with Session(client.engine) as session:
+        holmes = session.scalar(select(Book).where(Book.series == "Sherlock Holmes"))
+        assert holmes.art_hash                                # cover.jpg
+    assert f'src="/art/{holmes.art_hash}.jpg"' in page
+
+
+def test_a_book_page(client):
+    librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
+    client.get("/audiobooks/books")
+    page = client.get(f"/audiobooks/books/{book_id(client, 'Edgar Rice Burroughs/At the Earth' + chr(39) + 's Core')}").text
+    assert "<h1>At the Earth&#39;s Core</h1>" in page
+    assert '<p class="book-author">Edgar Rice Burroughs</p>' in page
+    assert "3 chapters" in page
+    assert re.findall(r'<span class="chapter-title">([^<]+)</span>', page) == [
+        "00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World"]
+    # The big Play button plays every chapter, in order, naming each.
+    big = page.split('class="play-button button primary"')[1].split("</button>")[0]
+    queue = re.search(r'data-queue="([^"]+)"', big).group(1).split()
+    assert len(queue) == 3 and all(q.startswith("/audiobooks/files/") for q in queue)
+    labels = json.loads(re.search(r'data-labels="([^"]+)"', big).group(1).replace("&#34;", '"'))
+    assert labels == ["00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World"]
+    assert "data-episode" not in big                     # (no place-keeping yet: 2b)
+    # A chapter's button plays from that chapter on.
+    third = page.split('aria-label="Play from 02 - A Strange World"')[1].split("</button>")[0]
+    assert len(re.search(r'data-queue="([^"]+)"', third).group(1).split()) == 1
+    # Its file can be played.
+    sent = client.get(queue[0])
+    assert sent.status_code == 200 and sent.headers["content-type"] == "audio/mpeg"
+    assert client.get("/audiobooks/files/999/audio").status_code == 404
+    assert client.get("/audiobooks/books/999").status_code == 404
+
+
+def test_changes_in_the_folder(client):
+    folder = client.books / "Edgar Rice Burroughs" / "At the Earth's Core"
+    librivox(folder)
+    client.get("/audiobooks/books")
+    (folder / "earthscore_01_burroughs_64kb.mp3").unlink()
+    tagged_mp3(folder / "earthscore_03_burroughs_64kb.mp3", title="03 - A Change of Masters")
+    client.post("/audiobooks/rescan")
+    found = books(client)["Edgar Rice Burroughs/At the Earth's Core"][5]
+    assert found == ["00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World",
+                     "03 - A Change of Masters"]
+    page = client.get(f"/audiobooks/books/{book_id(client, 'Edgar Rice Burroughs/At the Earth' + chr(39) + 's Core')}").text
+    assert "01 - Toward" not in page.split("<h2>Chapters</h2>")[1]          # missing: not listed
+    assert "The file of 1\n  chapter can" in page
+    # A book whose folder has gone isn't listed.
+    for f in folder.iterdir():
+        f.unlink()
+    client.post("/audiobooks/rescan")
+    assert "No audiobooks yet." in client.get("/audiobooks/books").text
+
+
+def test_audiobooks_home(client):
+    assert "No audiobooks yet." in client.get("/audiobooks").text
+    librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
+    audiobooks.scan_soon()
+    home = client.get("/audiobooks").text
+    assert "Recently added" in home and "At the Earth&#39;s Core" in home
+
+
+def test_without_an_audiobooks_folder(client, monkeypatch, tmp_path):
+    import app.main as main
+    monkeypatch.setattr(main, "AUDIOBOOKS_DIR", tmp_path / "nowhere")
+    audiobooks.scan_soon()
+    assert "The audiobooks folder isn't set up yet." in client.get("/audiobooks/books").text
+
+
+def test_radio_doesnt_see_books(client):
+    librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
+    client.get("/audiobooks/books")
+    assert "Earth" not in client.get("/series").text
+    assert "Earth" not in client.get("/library").text
+
+
+# ----------------------------------------------------------- from the inbox
+
+def test_the_inbox_offers_a_book(client):
+    librivox(client.inbox)
+    # A radio series' files share an album that's just their series: not offered.
+    for n in (1, 2):
+        tagged_mp3(client.inbox / f"suspense{n}.mp3", title=f"Episode {n}", artist="Suspense", album="Suspense")
+    page = client.get("/inbox").text
+    assert "This looks like an audiobook" in page
+    offers = re.findall(r'<strong>([^<]+)</strong> · Edgar Rice Burroughs', page)
+    assert offers == ["At the Earth&#39;s Core"]
+    assert 'href="/inbox/book?album=At%20the%20Earth%27s%20Core"' in page
+    assert "Suspense</strong> ·" not in page
+
+
+def test_the_form(client):
+    librivox(client.inbox)
+    make_mp3(client.inbox / "other.mp3")
+    client.get("/inbox")
+    page = client.get("/inbox/book?album=At the Earth's Core").text
+    assert 'value="At the Earth&#39;s Core"' in page and 'value="Edgar Rice Burroughs"' in page
+    ticked = re.findall(r'name="ids" value="\d+" checked>\s*<span class="chapter-title">([^<]+)', page)
+    assert ticked == ["00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World"]
+    assert "Other files waiting in the inbox (1)" in page
+    assert "It goes into the folder <strong>Edgar Rice Burroughs/At the Earth&#39;s Core</strong>" in page
+    # On a phone, it's for a computer.
+    assert "Use a computer" in client.get("/inbox/book", headers=PHONE).text
+
+
+def ids_of(client):
+    with Session(client.engine) as session:
+        return {i.name: i.id for i in session.scalars(select(InboxItem))}
+
+
+def file_book(client, names=None, **values):
+    ids = ids_of(client)
+    data = {"title": "At the Earth's Core", "author": "Edgar Rice Burroughs", "narrator": "",
+            "series": "", "series_number": "", "description": "",
+            "album": "At the Earth's Core",
+            "ids": [ids[n] for n in (ids if names is None else names)]}
+    data.update(values)
+    return client.post("/inbox/book", data=data, follow_redirects=False)
+
+
+def test_filing_a_book(client):
+    librivox(client.inbox)
+    client.get("/inbox")
+    sent = file_book(client, narrator="Mark Nelson", series="Pellucidar", series_number="1",
+                     description="Down into the hollow earth.")
+    assert sent.status_code == 303
+    assert sent.headers["location"].endswith("?added=1")
+    folder = "Edgar Rice Burroughs/Pellucidar/1 - At the Earth's Core"
+    assert sorted(p.name for p in (client.books / folder).iterdir()) == [
+        "earthscore_00_burroughs_64kb.mp3", "earthscore_01_burroughs_64kb.mp3",
+        "earthscore_02_burroughs_64kb.mp3"]
+    assert not list(client.inbox.iterdir())
+    assert ids_of(client) == {}
+    assert books(client)[folder] == ("At the Earth's Core", "Edgar Rice Burroughs", "Pellucidar", "1",
+                                     "Mark Nelson", ["00 - Prologue", "01 - Toward the Eternal Fires",
+                                                     "02 - A Strange World"])
+    page = client.get(sent.headers["location"]).text
+    assert "Added to your audiobooks" in page and "Read by Mark Nelson" in page
+    assert "Book 1 of <em>Pellucidar</em>" in page and "Down into the hollow earth." in page
+    # A later scan keeps the typed details.
+    client.post("/audiobooks/rescan")
+    assert books(client)[folder][4] == "Mark Nelson"
+
+
+def test_filing_only_the_ticked_files(client):
+    librivox(client.inbox)
+    make_mp3(client.inbox / "other.mp3")
+    client.get("/inbox")
+    file_book(client, names=["earthscore_00_burroughs_64kb.mp3", "earthscore_01_burroughs_64kb.mp3"])
+    assert sorted(ids_of(client)) == ["earthscore_02_burroughs_64kb.mp3", "other.mp3"]
+
+
+def test_mistakes_in_the_form(client):
+    librivox(client.inbox)
+    client.get("/inbox")
+    sent = file_book(client, title="  ")
+    assert sent.status_code == 400 and "Give the book a title." in sent.text
+    sent = file_book(client, series_number="two", series="Pellucidar")
+    assert "A number, like 2 or 2.5." in sent.text
+    sent = file_book(client, series_number="2")
+    assert "Give the series&#39; name too" in sent.text
+    sent = file_book(client, names=[])
+    assert "Tick the files that belong to this book." in sent.text
+    assert len(ids_of(client)) == 3                      # nothing moved
+    assert not any(client.books.iterdir())
+
+
+def test_a_folder_already_taken(client):
+    librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
+    librivox(client.inbox)
+    client.get("/inbox")
+    sent = file_book(client)
+    assert sent.status_code == 400 and "There&#39;s already a book in the folder" in sent.text
+    assert len(ids_of(client)) == 3
+
+
+def test_update_the_list_doesnt_file(client):
+    librivox(client.inbox)
+    client.get("/inbox")
+    sent = file_book(client, author="E. R. Burroughs", refresh="1")
+    assert sent.status_code == 200
+    assert "It goes into the folder <strong>E. R. Burroughs/At the Earth&#39;s Core</strong>" in sent.text
+    assert len(ids_of(client)) == 3
+
+
+def test_files_waiting_from_before_get_their_tags(client):
+    librivox(client.inbox)
+    client.get("/inbox")
+    with Session(client.engine) as session:
+        for item in session.scalars(select(InboxItem)):
+            item.tags_json = None                     # as if waiting since version 30
+        session.commit()
+    assert "This looks like an audiobook" in client.get("/inbox").text
+
+
+def test_a_book_on_a_phone(client):
+    librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
+    page = client.get("/audiobooks/books", headers=PHONE).text
+    assert "At the Earth&#39;s Core" in page and "Rescan" not in page
+    with Session(client.engine) as session:
+        book = session.scalar(select(Book))
+    assert "02 - A Strange World" in client.get(f"/audiobooks/books/{book.id}", headers=PHONE).text
