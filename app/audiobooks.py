@@ -515,7 +515,7 @@ def _book_genre(item: InboxItem) -> bool:
     return (item.tags.get("genre") or "").strip().casefold() in BOOK_GENRES
 
 
-def waiting_books(items: list[InboxItem]) -> list[Waiting]:
+def waiting_books(items: list[InboxItem], said_radio: bool = False) -> list[Waiting]:
     """Waiting files that look like an audiobook: files sharing an album
     tag, or a book on its own (an M4B file, or a genre of "Audiobook").
     Only a guess: the owner says yes or no.
@@ -524,10 +524,12 @@ def waiting_books(items: list[InboxItem]) -> list[Waiting]:
     names, chapters sharing an album. Signs of radio: air dates (worked
     out from the files), which outweigh a shared album; an album that's
     just their series; files from an Airwave export. Files the owner said
-    are radio aren't guessed again, and nor are ones that need converting."""
+    are radio aren't guessed again (``said_radio``: only those, to offer
+    taking it back), and nor are ones that need converting."""
     groups: dict[str, list[InboxItem]] = defaultdict(list)
     for item in items:
-        if item.kind == "radio" or "uid" in item.extra or convert.needs_converting(item.name):
+        if (item.kind == "radio") != said_radio or "uid" in item.extra \
+                or convert.needs_converting(item.name):
             continue
         album = " ".join((item.tags.get("album") or "").split())
         single = item.name.lower().endswith(".m4b") or _book_genre(item)

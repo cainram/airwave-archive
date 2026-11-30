@@ -1198,6 +1198,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
         # Files that look like an audiobook are offered as a book, apart
         # from the radio recordings (until the owner says they're radio).
         books = audiobooks.waiting_books(items)
+        said_radio = audiobooks.waiting_books(items, said_radio=True)   # (to take it back)
         in_books = {i for b in books for i in b.ids}
         items = [item for item in items if item.id not in in_books]
         groups = inbox.suggested_groups(session, items)
@@ -1233,7 +1234,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
     shared = [(name, n) for name, n in names.most_common() if name and n > 1]
     return render(request, "inbox.html", {
         "rows": rows, "fields": INBOX_FIELDS, "errors": errors or {}, "books": books,
-        "book_files": len(in_books),
+        "book_files": len(in_books), "said_radio": said_radio,
         # Series names: when they differ, the page says so (one series is
         # usually added at a time) and offers the commonest for all.
         "series_names": names.most_common(), "series_guess": shared[0][0] if shared else (
@@ -1384,6 +1385,18 @@ async def inbox_not_a_book(request: Request):
             item.kind = "radio"
         session.commit()
     return go_to(request, "/inbox")
+
+
+@app.post("/inbox/a-book-after-all", response_class=HTMLResponse)
+async def inbox_a_book_after_all(request: Request):
+    """Taking back "No, it's radio": the files are offered as a book
+    again, starting with the filing form."""
+    form = await read_request_form(request)
+    with Session(get_engine()) as session:
+        for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(form_ids(form, "ids")))):
+            item.kind = None
+        session.commit()
+    return go_to(request, "/inbox/book?" + urlencode({"album": str(form.get("album", ""))}))
 
 
 @app.post("/inbox/series-all", response_class=HTMLResponse)

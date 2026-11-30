@@ -100,7 +100,19 @@
 {% if not zips and not books %}<div class="notice">The inbox is empty.</div>{% endif %}
 {% else %}
 <h2>{{ "Radio recordings" if books else "Waiting" }} ({{ rows | length }})</h2>
-<p class="muted small">Audiobook files among them? <a href="/inbox/book">File some as an audiobook…</a></p>
+{% for b in said_radio %}
+<div class="notice book-said-radio">
+  <p>You said <em>{{ b.album }}</em>{% if b.author %} ({{ b.author }}){% endif %} is radio: its {{ b.ids | length }}
+    file{{ "" if b.ids | length == 1 else "s" }} {{ "is" if b.ids | length == 1 else "are" }} below.</p>
+  <form method="post" action="/inbox/a-book-after-all">
+    <input type="hidden" name="album" value="{{ b.album }}">
+    {% for i in b.ids %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+    <button class="button" type="submit">It's a book after all…</button>
+  </form>
+</div>
+{% endfor %}
+<p class="book-by-hand"><span class="muted small">Audiobook files among these?</span>
+  <a class="button" href="/inbox/book">File some as an audiobook…</a></p>
 {% set addable = rows | length - duplicates - converting %}
 {% include "_converting.html" %}
 {% set stuck = converting - busy | length %}

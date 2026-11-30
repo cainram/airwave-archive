@@ -269,7 +269,15 @@ def test_no_its_radio(client):
     page = client.get("/inbox").text
     assert guesses(page) == [] and len(radio_cards(page)) == 3
     # It can still be filed as a book by hand.
-    assert 'href="/inbox/book"' in page
+    assert '<a class="button" href="/inbox/book">File some as an audiobook…</a>' in page
+    # Or taken back: it's a book after all.
+    assert "You said <em>At the Earth&#39;s Core</em> (Edgar Rice Burroughs) is radio" in page
+    sent = client.post("/inbox/a-book-after-all", data={"ids": ids, "album": "At the Earth's Core"},
+                       follow_redirects=False)
+    assert sent.headers["location"] == "/inbox/book?album=At+the+Earth%27s+Core"
+    assert len(cards(client.get(sent.headers["location"]).text)) == 3
+    page = client.get("/inbox").text
+    assert guesses(page) == [("At the Earth&#39;s Core", "Edgar Rice Burroughs")] and "You said" not in page
 
 
 def test_other_signs_of_a_book(client):
