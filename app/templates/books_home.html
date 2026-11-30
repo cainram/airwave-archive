@@ -1,0 +1,18 @@
+{% extends layout %}
+{% block title %}Audiobooks · Airwave Archive{% endblock %}
+{% block content %}
+{# Audiobooks' home page: the books added most recently. #}
+<div class="home">
+<h1 class="visually-hidden">Audiobooks</h1>
+{% if recent %}
+<section class="shelf-section" aria-labelledby="recent-books-heading">
+  <h2 id="recent-books-heading"><a href="/audiobooks/books">Recently added <span aria-hidden="true">›</span></a></h2>
+  <ul class="shelf">{% with books = recent %}{% include "_book_tiles.html" %}{% endwith %}</ul>
+</section>
+{% elif mobile %}
+<div class="notice">No audiobooks yet.</div>
+{% else %}
+{% include "_books_empty.html" %}
+{% endif %}
+</div>
+{% endblock %}

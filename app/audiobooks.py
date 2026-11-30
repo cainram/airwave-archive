@@ -1,0 +1,390 @@
+"""Audiobooks: books in their own folder, separate from the radio library.
+
+The audiobooks folder is laid out the usual way (AudioBookshelf's too):
+
+    Author/Title/                 a book (no series: the usual case)
+    Author/Series/N - Title/      a book in a series, with its number
+
+A folder that directly holds audio files is a book. Its details come from
+where it sits; a book filed from the inbox keeps the details typed for it
+(the folders are only tidy). Each audio file is a chapter (as LibriVox
+books come), in the order of their track numbers, else the numbers their
+titles start with, else their names. Later, a chapter can also be a
+stretch of one file (an M4B book with chapters inside).
+
+Scanning reads only what's new or changed, so it's quick to repeat: the
+books pages scan at most every half a minute, and after a book is filed.
+
+In the inbox, waiting files that share an album tag are offered as a book
+(LibriVox: the album is the book, the artist the author, each title a
+chapter). The owner checks the details, then the files move into the
+book's folder.
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import convert
+from app.artwork import save_picture
+from app.db import Book, BookChapter, BookFile, InboxItem, utcnow
+from app.inbox import UNSAFE, item_path, move_into
+from app.scanner import AUDIO_EXTENSIONS, find_audio_files, read_audio
+
+UNKNOWN_AUTHOR = "Unknown author"
+MAX_DETAIL = 200
+MAX_DESCRIPTION = 4000
+MAX_FOLDER_NAME = 120
+# "1 - Title", "Book 2 - Title", "2.5. Title": a book's place in its series.
+SERIES_NUMBER = re.compile(r"^(?:book\s*)?(\d+(?:\.\d+)?)\s*[-–—.:]\s*(\S.*)$", re.IGNORECASE)
+NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
+LEADING_NUMBER = re.compile(r"^\s*(\d+)")
+SCAN_EVERY = 30          # seconds between automatic scans
+LOCK = threading.RLock()
+_last_scan = 0.0
+
+
+# --------------------------------------------------------- folders and names
+
+def from_folder(folder: str) -> dict:
+    """What a book folder's place says: author, series and its number,
+    title. ``Author/Title``, ``Author/Series/N - Title``; a book right at
+    the top has only its title."""
+    parts = [p for p in folder.split("/") if p]
+    details = {"author": None, "series": None, "series_number": None, "title": parts[-1]}
+    if len(parts) >= 2:
+        details["author"] = parts[-2] if len(parts) == 2 else parts[-3]
+    if len(parts) >= 3:
+        details["series"] = parts[-2]
+        found = SERIES_NUMBER.match(parts[-1])
+        if found:
+            details["series_number"], details["title"] = found.group(1), found.group(2).strip()
+    return details
+
+
+def safe_folder_name(text: str | None, fallback: str) -> str:
+    name = UNSAFE.sub("_", text or "").strip().strip(".").strip()
+    return name[:MAX_FOLDER_NAME].strip() or fallback
+
+
+def folder_for(author: str | None, title: str, series: str | None = None,
+               series_number: str | None = None) -> str:
+    """Where a book goes: ``Author/Title``, or ``Author/Series/N - Title``."""
+    parts = [safe_folder_name(author, UNKNOWN_AUTHOR)]
+    book = safe_folder_name(title, "Untitled")
+    if series:
+        parts.append(safe_folder_name(series, "Series"))
+        if series_number:
+            book = safe_folder_name(f"{series_number} - {title}", book)
+    return "/".join([*parts, book])
+
+
+def _natural(name: str) -> list:
+    """'Chapter 10' after 'Chapter 9'."""
+    return [int(piece) if piece.isdigit() else piece.lower() for piece in re.split(r"(\d+)", name)]
+
+
+def _track(text: str | None) -> int | None:
+    found = LEADING_NUMBER.match(text or "")
+    return int(found.group(1)) if found else None
+
+
+def in_order(files: list) -> list:
+    """A book's files in listening order: by track number if every file has
+    one, else by the number every title starts with ("01 - ..."), else by
+    name (numbers in names counted as numbers)."""
+    def name_key(f):
+        return _natural(f.name)
+    if files and all(_track(f.tag_track) is not None for f in files):
+        return sorted(files, key=lambda f: (_track(f.tag_track), name_key(f)))
+    if files and all(_track(f.tag_title) is not None for f in files):
+        return sorted(files, key=lambda f: (_track(f.tag_title), name_key(f)))
+    return sorted(files, key=name_key)
+
+
+def chapter_title(f) -> str:
+    """A chapter's title: the file's title tag, else its name."""
+    if f.tag_title:
+        return f.tag_title[:MAX_DETAIL]
+    return " ".join(Path(f.name).stem.replace("_", " ").split())[:MAX_DETAIL] or f.name
+
+
+def is_book_file(name: str) -> bool:
+    """Audio a browser can play (files that need converting are left out
+    for now)."""
+    return Path(name).suffix.lower() in AUDIO_EXTENSIONS
+
+
+# ------------------------------------------------------------------ scanning
+
+@dataclass
+class ScanResult:
+    books: int = 0        # books found new
+    files: int = 0        # files read (new or changed)
+    gone: int = 0         # files no longer there
+
+
+def _read_file(row: BookFile, path: Path, stat, art_dir: Path | None) -> None:
+    info = read_audio(path)
+    row.size_bytes, row.mtime_ns = stat.st_size, stat.st_mtime_ns
+    row.duration_seconds, row.bitrate = info.duration_seconds, info.bitrate
+    row.tag_title = info.tags.get("title")
+    row.tag_artist = info.tags.get("artist")
+    row.tag_album = info.tags.get("album")
+    row.tag_track = info.tags.get("track")
+    row.art_hash = save_picture(info.picture, art_dir) if art_dir is not None else None
+    row.missing = False
+
+
+def _sync_book(session: Session, book: Book, root: Path, entries: list, picture,
+               art_dir: Path | None, result: ScanResult, full: bool = False) -> None:
+    """Bring one book's files and chapters in step with its folder."""
+    rows = {f.name: f for f in book.files}
+    seen = set()
+    changed = False
+    for path, stat in entries:
+        seen.add(path.name)
+        row = rows.get(path.name)
+        if row is None:
+            row = BookFile(name=path.name, size_bytes=0, mtime_ns=0)
+            book.files.append(row)
+        elif (row.size_bytes, row.mtime_ns) == (stat.st_size, stat.st_mtime_ns) \
+                and not row.missing and not full:
+            continue
+        _read_file(row, path, stat, art_dir)
+        result.files += 1
+        changed = True
+    for name, row in rows.items():
+        if name not in seen and not row.missing:
+            row.missing = True
+            result.gone += 1
+            changed = True
+    if not changed and book.chapters:
+        return
+    session.flush()
+    # Chapters: one per file, in listening order. Titles already there
+    # are kept (they may have been typed).
+    by_file = {c.file_id: c for c in book.chapters}
+    for position, f in enumerate(in_order([f for f in book.files]), start=1):
+        chapter = by_file.get(f.id)
+        if chapter is None:
+            chapter = BookChapter(title=chapter_title(f), file_id=f.id, position=position)
+            book.chapters.append(chapter)
+        chapter.position = position
+    # The cover: a picture file in the folder (cover.jpg...), else one
+    # inside the first chapter's file.
+    cover = None
+    if picture is not None and art_dir is not None:
+        try:
+            cover = save_picture(picture[0].read_bytes(), art_dir)
+        except OSError:
+            cover = None
+    if cover is None:
+        first = next((f for f in in_order(list(book.files)) if f.art_hash and not f.missing), None)
+        cover = first.art_hash if first else None
+    book.art_hash = cover
+    book.updated_at = utcnow()
+
+
+def scan(session: Session, root: Path, art_dir: Path | None = None, full: bool = False,
+         only: str | None = None) -> ScanResult:
+    """Look through the audiobooks folder (or just the book folder
+    ``only``): new books get a row, new and changed files are read, files
+    no longer there are marked missing. ``full`` reads every file again."""
+    with LOCK:
+        result = ScanResult()
+        if not root.is_dir():
+            return result
+        start = root / only if only else root
+        pictures: dict = {}
+        found: dict[str, list] = defaultdict(list)
+        if start.is_dir():
+            for path, folder, stat in find_audio_files(start, pictures):
+                if is_book_file(path.name):
+                    found[_relative(only, folder)].append((path, stat))
+        pictures = {_relative(only, folder): picture for folder, picture in pictures.items()}
+        books = {b.folder: b for b in session.scalars(
+            select(Book).where(Book.folder == only) if only else select(Book))}
+        for folder, entries in sorted(found.items()):
+            if not folder:
+                continue            # loose files at the very top aren't a book
+            book = books.get(folder)
+            if book is None:
+                book = new_book(folder, entries)
+                session.add(book)
+                result.books += 1
+            _sync_book(session, book, root, entries, pictures.get(folder), art_dir, result, full)
+        for folder, book in books.items():
+            if folder not in found:
+                _sync_book(session, book, root, [], None, art_dir, result)
+        session.commit()
+        return result
+
+
+def _relative(only: str | None, folder: str) -> str:
+    if not only:
+        return folder
+    return f"{only}/{folder}" if folder else only
+
+
+def new_book(folder: str, entries: list) -> Book:
+    """A book found in the folder (not filed by the app): details from its
+    place, with the files' tags filling in an author it doesn't say."""
+    details = from_folder(folder)
+    if not details["author"] and entries:
+        tags = read_audio(entries[0][0]).tags
+        details["author"] = tags.get("artist")
+    now = utcnow()
+    return Book(folder=folder, title=details["title"][:MAX_DETAIL],
+                author=(details["author"] or UNKNOWN_AUTHOR)[:MAX_DETAIL],
+                series=details["series"], series_number=details["series_number"],
+                created_at=now, updated_at=now)
+
+
+def scan_if_due(session: Session, root: Path, art_dir: Path | None) -> None:
+    """Scan, unless the last scan was in the last half a minute."""
+    global _last_scan
+    if time.monotonic() - _last_scan < SCAN_EVERY:
+        return
+    _last_scan = time.monotonic()
+    scan(session, root, art_dir)
+
+
+def scan_soon() -> None:
+    """Let the next look scan straight away."""
+    global _last_scan
+    _last_scan = 0.0
+
+
+# --------------------------------------------------------- reading the books
+
+def length(book: Book) -> float:
+    return sum(f.duration_seconds or 0 for f in book.files if not f.missing)
+
+
+def playable(book: Book) -> list[BookChapter]:
+    """The chapters whose file is there, in order."""
+    return [c for c in book.chapters if not c.file.missing]
+
+
+def all_books(session: Session) -> list[Book]:
+    """Every book with something to play, by title."""
+    books = session.scalars(select(Book)).unique().all()
+    return sorted((b for b in books if any(not f.missing for f in b.files)),
+                  key=lambda b: (_sort_title(b.title), b.author or ""))
+
+
+def recently_added(session: Session, limit: int = 12) -> list[Book]:
+    books = [b for b in session.scalars(select(Book).order_by(Book.created_at.desc(), Book.id.desc()))
+             if any(not f.missing for f in b.files)]
+    return books[:limit]
+
+
+def _sort_title(title: str) -> list:
+    """Titles sort without "The", "A" or "An" at the start."""
+    words = title.split(" ", 1)
+    if len(words) == 2 and words[0].lower() in ("the", "a", "an"):
+        title = words[1]
+    return _natural(title)
+
+
+# ---------------------------------------------------------- from the inbox
+
+@dataclass
+class Waiting:
+    """Files in the inbox that look like one book: they share an album."""
+    album: str
+    author: str | None
+    ids: list[int]
+    seconds: float
+
+
+def waiting_books(items: list[InboxItem]) -> list[Waiting]:
+    """Waiting files that share an album tag, offered as a book. Not radio
+    files from an Airwave export, nor ones whose album is just their series
+    (a radio series, usually), nor ones that need converting. A single file
+    is offered only if it's an M4B (an audiobook format)."""
+    groups: dict[str, list[InboxItem]] = defaultdict(list)
+    for item in items:
+        album = " ".join((item.tags.get("album") or "").split())
+        if not album or "uid" in item.extra or convert.needs_converting(item.name):
+            continue
+        groups[album.casefold()].append(item)
+    found = []
+    for members in groups.values():
+        album = " ".join(members[0].tags["album"].split())
+        if len(members) == 1 and not members[0].name.lower().endswith(".m4b"):
+            continue
+        if all((m.series or "").casefold() == album.casefold() for m in members):
+            continue
+        artists = Counter(m.tags.get("artist") for m in members if m.tags.get("artist"))
+        found.append(Waiting(album=album, author=artists.most_common(1)[0][0] if artists else None,
+                             ids=[m.id for m in members],
+                             seconds=sum(m.duration_seconds or 0 for m in members)))
+    return sorted(found, key=lambda w: w.album.casefold())
+
+
+def read_form(form) -> tuple[dict, dict]:
+    """The details typed for a book being filed, and what's wrong with them."""
+    def text(name, limit=MAX_DETAIL):
+        return " ".join(str(form.get(name, "")).split())[:limit] or None
+    values = {"title": text("title"), "author": text("author"), "narrator": text("narrator"),
+              "series": text("series"), "series_number": text("series_number"),
+              "description": (str(form.get("description", "")).strip()[:MAX_DESCRIPTION] or None)}
+    errors = {}
+    if not values["title"]:
+        errors["title"] = "Give the book a title."
+    if values["series_number"] and not NUMBER.match(values["series_number"]):
+        errors["series_number"] = "A number, like 2 or 2.5."
+    elif values["series_number"] and not values["series"]:
+        errors["series_number"] = "Give the series' name too, or leave this empty."
+    return values, errors
+
+
+class BookFolderTaken(Exception):
+    """A book is already in the folder this one would go into."""
+
+
+class CantFile(Exception):
+    """A file can't go into a book (it needs converting first)."""
+
+
+def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: list[InboxItem],
+                    values: dict, art_dir: Path | None = None) -> Book:
+    """Move waiting files into a new book's folder and add the book, with
+    the details the owner checked. Never replaces anything: a folder that
+    already has a book (or audio) in it is refused."""
+    author = values["author"] or UNKNOWN_AUTHOR
+    folder = folder_for(author, values["title"], values["series"], values["series_number"])
+    target = root / folder
+    if root.resolve() not in target.resolve().parents:
+        raise ValueError("That folder isn't inside the audiobooks folder")
+    if session.scalar(select(Book.id).where(Book.folder == folder)) is not None or (
+            target.is_dir() and any(is_book_file(p.name) for p in target.iterdir())):
+        raise BookFolderTaken(folder)
+    for item in items:
+        if convert.needs_converting(item.name) or not is_book_file(item.name):
+            raise CantFile(item.name)
+    sources = [(item, item_path(inbox_folder, item)) for item in items]
+    target.mkdir(parents=True, exist_ok=True)
+    for item, source in sources:
+        if source is not None:
+            move_into(source, target)
+        session.delete(item)
+    now = utcnow()
+    book = Book(folder=folder, title=values["title"], author=author,
+                narrator=values["narrator"], series=values["series"],
+                series_number=values["series_number"] if values["series"] else None,
+                description=values["description"], created_at=now, updated_at=now)
+    session.add(book)
+    session.flush()
+    scan(session, root, art_dir, only=folder)
+    return book

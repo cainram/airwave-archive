@@ -24,7 +24,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from app.db import (
-    DB_FILENAME, InboxItem, FIRST_PARTS, MANUAL, WITH_PARTS, AudioFile, Episode, Feed,
+    DB_FILENAME, InboxItem, FIRST_PARTS, MANUAL, WITH_PARTS, AudioFile, Book, BookFile, Episode, Feed,
     LibraryConversion, RenameBatch, ScanRun, make_engine, utcnow,
 )
 from app.episodes import (
@@ -34,7 +34,7 @@ from app.episodes import (
 )
 from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
-from app import (airdates, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
+from app import (airdates, audiobooks, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
                  joining, kinds, onthisday, rolling, settings,
                  inbox, listening, renaming, tagwriting, zipimport)
 from app.search import search, words_of
@@ -56,6 +56,8 @@ LIBRARY_DIR = Path(os.environ.get("AIRWAVE_LIBRARY", "/library"))
 DATA_DIR = Path(os.environ.get("AIRWAVE_DATA", "data"))
 # Where uploads wait before being added to the library. Inside Docker: /inbox.
 INBOX_DIR = Path(os.environ.get("AIRWAVE_INBOX", "inbox"))
+# Where audiobooks live, apart from the radio library. Inside Docker: /audiobooks.
+AUDIOBOOKS_DIR = Path(os.environ.get("AIRWAVE_AUDIOBOOKS", "/audiobooks"))
 
 PAGE_SIZE = 200  # files shown per page
 REVIEW_LIMIT = 100  # file-name guesses shown at a time
@@ -298,6 +300,7 @@ MANAGING_PAGES = {
     "series_about.html",
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
+    "book_file.html",
 }
 
 
@@ -657,14 +660,11 @@ def home(request: Request):
     """The front page: the home page of the kind of media this browser
     used last (or, in a new browser, the first in the Settings order)."""
     kind = landing_kind(request)
+    if kind == "audiobooks":
+        return audiobooks_home(request)
     if kind != "radio":
         return kind_home(request, kind)
     return radio_home(request)
-
-
-@app.get("/audiobooks", response_class=HTMLResponse)
-def audiobooks_home(request: Request):
-    return kind_home(request, "audiobooks")
 
 
 @app.get("/podcasts", response_class=HTMLResponse)
@@ -673,8 +673,8 @@ def podcasts_home(request: Request):
 
 
 def kind_home(request: Request, kind: str):
-    """The home page of audiobooks or podcasts. Not built yet: it says so,
-    and what will be here."""
+    """The home page of podcasts. Not built yet: it says so, and what will
+    be here."""
     return render(request, "kind_home.html", {"kind": kind, "here": kinds.KINDS[kind]})
 
 
@@ -810,6 +810,162 @@ def series_page(request: Request, name: str | None = None, page: int = 1):
     })
 
 
+# ------------------------------------------------------------------ audiobooks
+
+
+def books_scan(session: Session) -> None:
+    audiobooks.scan_if_due(session, AUDIOBOOKS_DIR, art_dir())
+
+
+def book_rows(books: list[Book]) -> list[dict]:
+    return [{"book": b, "seconds": audiobooks.length(b), "chapters": len(audiobooks.playable(b))}
+            for b in books]
+
+
+@app.get("/audiobooks", response_class=HTMLResponse)
+def audiobooks_home(request: Request):
+    """Audiobooks' home page: the books added most recently."""
+    with Session(get_engine()) as session:
+        books_scan(session)
+        recent = book_rows(audiobooks.recently_added(session))
+        session.expunge_all()
+    return render(request, "books_home.html", {"kind": "audiobooks", "recent": recent,
+                                               "folder_ready": AUDIOBOOKS_DIR.is_dir()})
+
+
+@app.get("/audiobooks/books", response_class=HTMLResponse)
+def books_page(request: Request, scanned: int | None = None):
+    """Every book, as cover tiles."""
+    with Session(get_engine()) as session:
+        books_scan(session)
+        books = book_rows(audiobooks.all_books(session))
+        session.expunge_all()
+    return render(request, "books.html", {"books": books, "scanned": scanned,
+                                          "folder_ready": AUDIOBOOKS_DIR.is_dir()})
+
+
+@app.post("/audiobooks/rescan", response_class=HTMLResponse)
+def books_rescan(request: Request):
+    """Look through the whole audiobooks folder again, reading every file."""
+    with Session(get_engine()) as session:
+        found = audiobooks.scan(session, AUDIOBOOKS_DIR, art_dir(), full=True)
+    return go_to(request, f"/audiobooks/books?scanned={found.books}")
+
+
+@app.get("/audiobooks/books/{book_id}", response_class=HTMLResponse)
+def book_page(request: Request, book_id: int, added: int | None = None):
+    """One book: its details and chapters."""
+    with Session(get_engine()) as session:
+        book = session.get(Book, book_id)
+        if book is None:
+            raise HTTPException(status_code=404, detail="No such book")
+        chapters = audiobooks.playable(book)
+        missing = len(book.chapters) - len(chapters)
+        seconds = audiobooks.length(book)
+        _ = book.files
+        session.expunge_all()
+    return render(request, "book.html", {"book": book, "chapters": chapters, "missing": missing,
+                                         "seconds": seconds, "added": added})
+
+
+@app.get("/audiobooks/files/{file_id}/audio")
+def book_audio(file_id: int):
+    """Stream one of a book's files (only ones the scan recorded, so
+    nothing outside the audiobooks folder is ever sent)."""
+    with Session(get_engine()) as session:
+        row = session.get(BookFile, file_id)
+        folder = row.book.folder if row else None
+        session.expunge_all()
+    if row is None:
+        raise HTTPException(status_code=404, detail="No such file")
+    path = AUDIOBOOKS_DIR / folder / row.name
+    if row.missing or not path.is_file():
+        raise HTTPException(status_code=404, detail="File is missing; try a rescan")
+    return FileResponse(path, media_type=AUDIO_TYPES.get(path.suffix.lower(), "application/octet-stream"))
+
+
+def render_book_form(request: Request, album: str | None, ticked: set[int] | None = None,
+                     values: dict | None = None, errors: dict | None = None, problem: str | None = None):
+    """The form for filing waiting files as an audiobook: the details (from
+    the files' tags until typed), and which files are its chapters."""
+    with Session(get_engine()) as session:
+        items = inbox.sync_inbox(session, INBOX_DIR)
+        offer = next((w for w in audiobooks.waiting_books(items)
+                      if album and w.album.casefold() == album.casefold()), None)
+        if ticked is None:
+            ticked = set(offer.ids) if offer else set()
+        if values is None:
+            values = {"title": offer.album if offer else "", "author": (offer.author if offer else "") or "",
+                      "narrator": "", "series": "", "series_number": "", "description": ""}
+        # Ticked files first, in the order they'll play; then the rest.
+        chosen = audiobooks.in_order([_InboxFile(i) for i in items if i.id in ticked])
+        rest = [_InboxFile(i) for i in items if i.id not in ticked]
+        session.expunge_all()
+    folder = audiobooks.folder_for(values.get("author") or audiobooks.UNKNOWN_AUTHOR,
+                                   values.get("title") or "Untitled", values.get("series"),
+                                   values.get("series_number"))
+    return render(request, "book_file.html", {
+        "album": album or "", "values": values, "errors": errors or {}, "problem": problem,
+        "chosen": chosen, "rest": rest, "ticked": ticked, "folder": folder,
+        "seconds": sum(f.item.duration_seconds or 0 for f in chosen),
+        "folder_ready": AUDIOBOOKS_DIR.is_dir(),
+    }, status_code=400 if errors or problem else 200)
+
+
+class _InboxFile:
+    """An inbox file seen as a book's file (for putting chapters in order)."""
+
+    def __init__(self, item: InboxItem):
+        tags = item.tags
+        self.item, self.id, self.name = item, item.id, item.name
+        self.tag_title, self.tag_track = tags.get("title"), tags.get("track")
+        self.title = audiobooks.chapter_title(self)
+        self.playable = audiobooks.is_book_file(item.name) and not convert.needs_converting(item.name)
+
+
+@app.get("/inbox/book", response_class=HTMLResponse)
+def inbox_book_form(request: Request, album: str = ""):
+    return render_book_form(request, album or None)
+
+
+@app.post("/inbox/book", response_class=HTMLResponse)
+async def inbox_file_book(request: Request):
+    """File the ticked inbox files as one audiobook."""
+    form = await read_request_form(request)
+    album = str(form.get("album", "")) or None
+    ids = {int(i) for i in form.getlist("ids") if str(i).isdigit()}
+    values, errors = audiobooks.read_form(form)
+    if not ids:
+        errors["ids"] = "Tick the files that belong to this book."
+    if form.get("refresh"):          # "Update" (the folder shown), not filing yet
+        return render_book_form(request, album, ids, values)
+    if errors:
+        return render_book_form(request, album, ids, values, errors)
+    try:
+        with Session(get_engine()) as session:
+            items = [i for i in session.scalars(select(InboxItem).where(InboxItem.id.in_(ids)))]
+            if not items:
+                return render_book_form(request, album, ids, values,
+                                        problem="Those files aren't in the inbox any more.")
+            book = audiobooks.file_from_inbox(session, INBOX_DIR, AUDIOBOOKS_DIR, items, values, art_dir())
+            session.commit()
+            book_id = book.id
+    except audiobooks.BookFolderTaken as taken:
+        return render_book_form(request, album, ids, values, problem=(
+            f"There's already a book in the folder “{taken}”. Change the title or author, "
+            "or put it in a series."))
+    except audiobooks.CantFile as odd:
+        return render_book_form(request, album, ids, values, problem=(
+            f"“{odd}” can't go into a book yet: only files a browser can play (MP3, M4A, M4B…). "
+            "Untick it."))
+    except OSError as error:
+        log.exception("Couldn't file a book")
+        return render_book_form(request, album, ids, values, problem=(
+            "The book couldn't be put in the audiobooks folder. Is the folder set up "
+            f"(see the install guide)? ({error.strerror or error})"))
+    return go_to(request, f"/audiobooks/books/{book_id}?added=1")
+
+
 # ------------------------------------------------------------------ inbox
 
 INBOX_FIELDS = {"series": "Series", "episode_number": "Ep.", "date": "Aired", "title": "Title"}
@@ -819,6 +975,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
     with Session(get_engine()) as session:
         items = inbox.sync_inbox(session, INBOX_DIR)
         groups = inbox.suggested_groups(session, items)
+        books = audiobooks.waiting_books(items)
         in_group = {i: (g, n) for g in groups for n, i in enumerate(g.file_ids, start=1)}
         by_id = {item.id: item for item in items}
         # A suggested group's files are listed together, in part order,
@@ -850,7 +1007,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
     names = Counter(" ".join(row["vals"]["series"].split()) for row in rows)
     shared = [(name, n) for name, n in names.most_common() if name and n > 1]
     return render(request, "inbox.html", {
-        "rows": rows, "fields": INBOX_FIELDS, "errors": errors or {},
+        "rows": rows, "fields": INBOX_FIELDS, "errors": errors or {}, "books": books,
         # Series names: when they differ, the page says so (one series is
         # usually added at a time) and offers the commonest for all.
         "series_names": names.most_common(), "series_guess": shared[0][0] if shared else (

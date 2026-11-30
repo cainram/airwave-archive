@@ -78,6 +78,25 @@
 {% if not rows %}
 {% if not zips %}<div class="notice">The inbox is empty.</div>{% endif %}
 {% else %}
+{# Files that share an album tag may be an audiobook's chapters. #}
+<section class="notice book-notice" aria-labelledby="books-waiting-heading">
+  <h2 id="books-waiting-heading" class="visually-hidden">Audiobooks</h2>
+  {% if books %}
+  <p>{{ "This looks like an audiobook" if books | length == 1 else "These look like audiobooks" }}: files that
+    share an album.</p>
+  <ul class="book-offers">
+    {% for b in books %}
+    <li class="book-offer">
+      <span><strong>{{ b.album }}</strong>{% if b.author %} · {{ b.author }}{% endif %}
+        <span class="muted small">· {{ b.ids | length }} file{{ "" if b.ids | length == 1 else "s" }}{% if b.seconds %} · {{ b.seconds | duration }}{% endif %}</span></span>
+      <a class="button" href="/inbox/book?album={{ b.album | urlencode }}">File as an audiobook…</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted small">Audiobook files here? <a href="/inbox/book">File some as an audiobook…</a></p>
+  {% endif %}
+</section>
 <h2>Waiting ({{ rows | length }})</h2>
 {% set addable = rows | length - duplicates - converting %}
 {% include "_converting.html" %}

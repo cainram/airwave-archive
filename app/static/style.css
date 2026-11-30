@@ -856,3 +856,32 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 .kind-moves { margin-left: auto; display: flex; gap: 6px; }
 .kind-moves .button:disabled { opacity: 0.35; cursor: default; }
 @media (pointer: coarse) { .kind-moves .button { min-width: 44px; min-height: 44px; } }
+
+/* Audiobooks: a book's page (cover beside its details, then chapters). */
+.book-head { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 16px; }
+.book-details { min-width: 0; }
+.book-details h1 { margin: 0 0 4px; overflow-wrap: break-word; }
+.book-details p { margin: 2px 0; }
+.book-author { font-size: 1.1rem; }
+.book-play { margin-top: 12px; }
+.book-description { max-width: 70ch; white-space: pre-line; }
+.chapters { list-style: none; padding: 0; margin: 0; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; }
+.chapter { display: flex; align-items: center; gap: 12px; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); }
+.chapter:last-child { border-bottom: none; }
+.chapter-title { flex: 1; min-width: 0; overflow-wrap: break-word; }
+@media (max-width: 600px) {
+  .book-head { flex-direction: column; }
+}
+/* Filing waiting files as a book. */
+.book-offers { list-style: none; padding: 0; margin: 8px 0 0; }
+.book-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 0; }
+.book-files { list-style: none; padding: 0; margin: 8px 0; max-height: 26rem; overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.book-files li { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.book-files li:last-child { border-bottom: none; }
+.book-files label { display: flex; gap: 10px; align-items: baseline; }
+.book-files .chapter-title { font-weight: 600; }
+.book-series { display: flex; flex-wrap: wrap; gap: 12px; }
+.book-series > div { display: flex; flex-direction: column; }

@@ -1,0 +1,12 @@
+{#- Books as cover tiles: title, then author. `books` are book_rows. -#}
+{% from "_art.html" import picture %}
+{% for row in books %}
+{% set b = row.book %}
+<li>
+  <a class="tile book-tile" href="/audiobooks/books/{{ b.id }}">
+    {{ picture(b.art_hash, b.title) }}
+    <span class="tile-name">{{ b.title }}</span>
+    <span class="muted small">{{ b.author }}</span>
+  </a>
+</li>
+{% endfor %}

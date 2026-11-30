@@ -1,0 +1,38 @@
+{% extends layout %}
+{% from "_art.html" import picture %}
+{% block title %}{{ book.title }} · Airwave Archive{% endblock %}
+{% block content %}
+{% if added %}<div class="notice success" role="status">Added to your audiobooks, in the folder
+  <strong>{{ book.folder }}</strong>.</div>{% endif %}
+<section class="book-head">
+  {{ picture(book.art_hash, book.title, "large") }}
+  <div class="book-details">
+    <h1>{{ book.title }}</h1>
+    <p class="book-author">{{ book.author }}</p>
+    {% if book.narrator %}<p class="muted">Read by {{ book.narrator }}</p>{% endif %}
+    {% if book.series %}<p class="muted">{% if book.series_number %}Book {{ book.series_number }} of {% endif %}<em>{{ book.series }}</em></p>{% endif %}
+    <p class="muted small">{{ seconds | duration }} · {{ chapters | length }} chapter{{ "" if chapters | length == 1 else "s" }}</p>
+    {% if chapters %}
+    <div class="book-play">{% with start = 0, big = true %}{% include "_book_play.html" %}{% endwith %}</div>
+    {% endif %}
+  </div>
+</section>
+{% if book.description %}<p class="book-description">{{ book.description }}</p>{% endif %}
+{% if missing %}<div class="notice warning" role="status">The file{{ "" if missing == 1 else "s" }} of {{ missing }}
+  chapter{{ "" if missing == 1 else "s" }} can't be found in the folder <strong>{{ book.folder }}</strong>.</div>{% endif %}
+{% if chapters %}
+<h2>Chapters</h2>
+<ol class="chapters">
+  {% for c in chapters %}
+  <li class="chapter">
+    {% with start = loop.index0, big = false %}{% include "_book_play.html" %}{% endwith %}
+    <span class="chapter-title">{{ c.title }}</span>
+    <span class="muted small">{{ c.file.duration_seconds | duration }}</span>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<div class="notice">This book has nothing to play: its files can't be found in the folder
+  <strong>{{ book.folder }}</strong>.</div>
+{% endif %}
+{% endblock %}
