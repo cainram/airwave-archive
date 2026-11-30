@@ -1,8 +1,10 @@
 {#
   Used instead of base.html when htmx asks for a page: only the title and
   the middle of the page are sent, and htmx swaps them in. The menu comes
-  too ("out of band"), so it shows the right section.
+  too ("out of band"), so it shows the right section, and so do the kind
+  drop-down and the search box, which change with the kind of media.
 #}
 <title>{% block title %}Airwave Archive{% endblock %}</title>
-{% with oob = true %}{% include "_menu.html" %}{% endwith %}
+{% with oob = true %}{% include "_menu.html" %}{% include "_kind_switch.html" %}{% include "_search_box.html" %}{% endwith %}
+<span hidden data-page-kind="{{ kind }}"></span>
 {% block content %}{% endblock %}

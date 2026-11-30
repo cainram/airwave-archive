@@ -1,0 +1,24 @@
+{% extends layout %}
+{% block title %}{{ here.label }} · Airwave Archive{% endblock %}
+{% block content %}
+{# The home page of audiobooks or podcasts, before they're built. #}
+<h1>{{ here.label }}</h1>
+{% if kind == "audiobooks" %}
+<div class="notice">
+  <p><strong>Audiobooks are on their way.</strong> This is where your books will be, by author,
+    narrator and series, each with its chapters, and with your place kept as you listen.</p>
+  <p class="muted small">Audiobook support is being built now. When it's ready, you'll add books
+    through the Inbox, as you add radio recordings today.</p>
+</div>
+{% else %}
+<div class="notice">
+  <p><strong>Podcasts are on their way.</strong> This is where your podcasts will be: shows you
+    subscribe to, which the app downloads for you, and shows you've already saved some other way.</p>
+  <p class="muted small">Podcast support comes after audiobooks.</p>
+</div>
+{% endif %}
+{% if not mobile %}
+<p class="muted small">Switch between radio, audiobooks and podcasts with the drop-down at the top.
+  The order it lists them in is set in <a href="/settings">Settings</a>.</p>
+{% endif %}
+{% endblock %}

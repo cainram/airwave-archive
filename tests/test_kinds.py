@@ -1,0 +1,162 @@
+"""Tests for the three kinds of media (radio, audiobooks, podcasts): the
+drop-down, the order in Settings, and opening on the kind used last.
+Run with:  pytest"""
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app import kinds
+from app.db import make_engine
+from test_export import make_mp3
+
+PHONE = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148"}
+HTMX = {"HX-Request": "true"}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    import app.main as main
+    make_mp3(tmp_path / "library" / "Suspense" / "a.mp3")
+    monkeypatch.setattr(main, "LIBRARY_DIR", tmp_path / "library")
+    monkeypatch.setattr(main, "_engine", make_engine(tmp_path / "data" / "airwave.db"))
+    client = TestClient(main.app)
+    client.engine = main._engine
+    return client
+
+
+def switch(page):
+    """The drop-down: (the kind it shows, the kinds it lists)."""
+    part = page.split('id="kind-switch"')[1].split("</details>")[0]
+    shown = re.search(r'aria-label="Kind of media: (\w+)"', part).group(1)
+    return shown, re.findall(r'<a href="[^"]+"[^>]*>(\w+)</a>', part)
+
+
+def menu(page):
+    nav = page.split('id="menu"')[1].split("</nav>")[0]
+    return re.findall(r'data-paths="[^"]*"[^>]*>([A-Za-z]+)', nav)
+
+
+def move(client, value):
+    return client.post("/settings/kinds", data={"move": value}, follow_redirects=False)
+
+
+def test_a_new_install_opens_on_radio(client):
+    page = client.get("/").text
+    assert switch(page) == ("Radio", ["Radio", "Audiobooks", "Podcasts"])
+    assert menu(page) == ["Home", "Series", "Calendar", "Feeds", "Inbox"]
+    assert '<h1 class="visually-hidden">Home</h1>' in page        # radio's home page
+    # The drop-down sits just left of the dark-mode switch.
+    assert page.index('id="kind-switch"') < page.index("theme-switch") < page.index("search-box")
+
+
+def test_each_kind_has_its_own_home_and_menu(client):
+    books = client.get("/audiobooks").text
+    assert "<h1>Audiobooks</h1>" in books and "Audiobooks are on their way." in books
+    assert switch(books)[0] == "Audiobooks"
+    assert menu(books) == ["Home", "Feeds", "Inbox"]
+    assert 'href="/audiobooks" data-paths="/ /audiobooks" aria-current="page">Home' in books
+    assert re.search(r'id="search-box"[^>]* hidden', books)     # nothing to search yet
+    shows = client.get("/podcasts").text
+    assert "Podcasts are on their way." in shows and switch(shows)[0] == "Podcasts"
+    radio = client.get("/radio").text
+    assert switch(radio)[0] == "Radio" and menu(radio)[1] == "Series"
+    assert not re.search(r'id="search-box"[^>]* hidden', radio)
+
+
+def test_the_app_opens_on_the_kind_used_last(client):
+    client.get("/audiobooks")
+    assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
+    front = client.get("/").text
+    assert "Audiobooks are on their way." in front and switch(front)[0] == "Audiobooks"
+    # Shared pages stay in the kind you came from.
+    assert switch(client.get("/feeds").text)[0] == "Audiobooks"
+    assert menu(client.get("/inbox").text) == ["Home", "Feeds", "Inbox"]
+    assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
+    # A radio page takes you back to radio.
+    client.get("/series")
+    assert client.cookies.get(kinds.KIND_COOKIE) == "radio"
+    assert switch(client.get("/").text)[0] == "Radio"
+
+
+def test_the_order_in_settings(client):
+    page = client.get("/settings").text
+    assert re.findall(r'<li id="kind-(\w+)">', page) == ["radio", "audiobooks", "podcasts"]
+    assert 'value="radio:up"\n                  aria-label="Move Radio up" disabled' in page
+    sent = move(client, "audiobooks:up")
+    assert sent.status_code == 303 and sent.headers["location"] == "/settings?saved=1#kind-audiobooks"
+    with Session(client.engine) as session:
+        assert kinds.order(session) == ["audiobooks", "radio", "podcasts"]
+    page = client.get("/settings?saved=1").text
+    assert re.findall(r'<li id="kind-(\w+)">', page) == ["audiobooks", "radio", "podcasts"]
+    assert switch(page)[1] == ["Audiobooks", "Radio", "Podcasts"]
+    move(client, "podcasts:up")
+    move(client, "podcasts:up")
+    with Session(client.engine) as session:
+        assert kinds.order(session) == ["podcasts", "audiobooks", "radio"]
+
+
+def test_a_new_browser_opens_on_the_first_kind(client):
+    move(client, "podcasts:up")
+    move(client, "podcasts:up")
+    client.cookies.clear()
+    front = client.get("/").text
+    assert "Podcasts are on their way." in front and switch(front)[0] == "Podcasts"
+    # The browser's own last kind still wins.
+    client.get("/radio")
+    assert switch(client.get("/").text)[0] == "Radio"
+
+
+def test_moves_that_cant_happen(client):
+    assert move(client, "radio:up").status_code == 303        # already first: nothing changes
+    move(client, "podcasts:down")
+    move(client, "jazz:up")
+    move(client, "")
+    with Session(client.engine) as session:
+        assert kinds.order(session) == kinds.DEFAULT_ORDER
+
+
+def test_an_odd_saved_order_still_has_all_three(client):
+    from app import settings
+    with Session(client.engine) as session:
+        settings.put(session, "kind_order", "podcasts,jazz,podcasts")
+        session.commit()
+        assert kinds.order(session) == ["podcasts", "radio", "audiobooks"]
+
+
+def test_an_odd_cookie_is_ignored(client):
+    client.cookies.set(kinds.KIND_COOKIE, "jazz")
+    assert switch(client.get("/").text)[0] == "Radio"
+
+
+def test_moving_between_kinds_inside_the_app(client):
+    """A click inside the app sends only the middle of the page, with the
+    menu, drop-down and search box "out of band", so they change too."""
+    part = client.get("/audiobooks", headers=HTMX).text
+    assert '<nav id="menu" class="menu" hx-swap-oob="true">' in part
+    assert re.search(r'<details id="kind-switch"[^>]*hx-swap-oob="true"', part)
+    assert re.search(r'<form id="search-box"[^>]* hidden hx-swap-oob="true"', part)
+    assert 'data-page-kind="audiobooks"' in part
+
+
+def test_on_a_phone(client):
+    page = client.get("/audiobooks", headers=PHONE).text
+    assert switch(page)[0] == "Audiobooks"
+    assert menu(page) == ["Home", "Feeds"]
+    assert 'href="/settings"' not in page          # no Settings on the phone
+    assert "Use a computer" in client.get("/settings", headers=PHONE).text
+
+
+def test_which_kind_a_page_belongs_to():
+    assert kinds.for_path("/") is None
+    assert kinds.for_path("/audiobooks") == "audiobooks"
+    assert kinds.for_path("/podcasts/12") == "podcasts"
+    assert kinds.for_path("/radio") == "radio"
+    assert kinds.for_path("/series/Suspense") == "radio"
+    assert kinds.for_path("/calendar") == "radio"
+    assert kinds.for_path("/feeds/3") is None
+    assert kinds.for_path("/inbox") is None
+    assert kinds.for_path("/settings") is None
+    assert kinds.for_path("/feedsy") == "radio"      # only whole names count

@@ -4,6 +4,31 @@
 <h1>Settings</h1>
 {% if saved %}<div class="notice success" role="status">Saved.</div>{% endif %}
 
+<section class="kind-order-section" aria-labelledby="kinds-heading">
+  <h2 id="kinds-heading">Radio, audiobooks and podcasts</h2>
+  <p class="muted small">All three are always here. Put them in the order you like: the first is where
+    a new browser opens (after that, each browser opens on the one you used last), and the drop-down
+    at the top lists them in this order.</p>
+  <form method="post" action="/settings/kinds">
+    <ol class="kind-order">
+      {% for item in kind_list %}
+      <li id="kind-{{ item.name }}">
+        <a href="{{ item.home }}">{{ item.label }}</a>
+        {% if loop.first %}<span class="muted small">opens first</span>{% endif %}
+        <span class="kind-moves">
+          <button class="button small-button" type="submit" name="move" value="{{ item.name }}:up"
+                  aria-label="Move {{ item.label }} up"{% if loop.first %} disabled{% endif %}>↑</button>
+          <button class="button small-button" type="submit" name="move" value="{{ item.name }}:down"
+                  aria-label="Move {{ item.label }} down"{% if loop.last %} disabled{% endif %}>↓</button>
+        </span>
+      </li>
+      {% endfor %}
+    </ol>
+  </form>
+</section>
+
+<h2>Podcast feeds</h2>
+
 <form class="edit-form" method="post" action="/settings">
   <label for="time_zone">Your time zone</label>
   <select id="time_zone" name="time_zone"

@@ -222,6 +222,9 @@ These come from the plan and should not be changed without the owner's OK:
 - `app/settings.py`: the owner's settings (the Settings page, behind the
   cog in the top bar): for now, your time zone, the starting choice for
   new feeds
+- `app/kinds.py`: the three kinds of media (radio, audiobooks, podcasts):
+  their order (set in Settings), which kind a page belongs to (by its
+  address), and which kind "/" opens on (the browser's last, in a cookie)
 - `app/onthisday.py`: the "On this day" feed (made by the app, always
   first on the Feeds page): the chosen series' anniversaries of the last
   7 days, when the day turns over, titles with the year first, and the

@@ -1784,6 +1784,18 @@ Each step is something to see and try on its own, on a branch with a
    drop-down, and a home page for each kind (empty, explaining how to
    add things, for audiobooks and podcasts). Nothing else about radio
    changes, and its tests prove it.
+   - *Built, 2026-11-30 (waiting for the owner to try it).* `app/kinds.py`.
+     Radio's home is also at `/radio`; `/audiobooks` and `/podcasts` say
+     what's coming. "/" opens on the kind this browser used last (a
+     cookie, `airwave-kind`), else the first in the order. Pages are
+     sorted into kinds by address: feeds, the inbox, Settings and search
+     are shared and stay in the kind you came from. Audiobooks and
+     podcasts have their own menu (Home, Feeds, Inbox), and the search box
+     is hidden there until they have something to search. The order is a
+     list with ↑ and ↓ buttons in Settings, saved at once (`kind_order` in
+     the settings table). The drop-down is the app's own action-menu
+     style, not the browser's, on the phone too: its links keep the player
+     playing with no tricks. To be judged on the iPhone.
 2. **The audiobook library.** Books and their chapters, author and
    narrator pages, book series, playing and remembering your place, on
    the desktop and the phone. Books are filed from the inbox by hand

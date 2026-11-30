@@ -35,7 +35,7 @@ from app.episodes import (
 from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
 from app import (airdates, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
-                 joining, onthisday, rolling, settings,
+                 joining, kinds, onthisday, rolling, settings,
                  inbox, listening, renaming, tagwriting, zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
@@ -261,6 +261,22 @@ def inbox_waiting() -> int:
         return 0
 
 
+def kind_order() -> list[str]:
+    """The kinds of media in the order set in Settings."""
+    try:
+        with Session(get_engine()) as session:
+            return kinds.order(session)
+    except Exception:          # never let the top bar stop a page from showing
+        log.exception("Couldn't read the order of the kinds")
+        return list(kinds.DEFAULT_ORDER)
+
+
+def landing_kind(request: Request) -> str:
+    """The kind "/" opens on: the one this browser used last, else the
+    first in the Settings order."""
+    return kinds.landing(kind_order(), request.cookies.get(kinds.KIND_COOKIE))
+
+
 # Mobile version (owner's choice, 2026-11-15): on a phone the app is for
 # listening, not for managing the library, so the tools that change the
 # library aren't shown. A phone is recognised by how its browser describes
@@ -308,6 +324,14 @@ def render(request: Request, template: str, context: dict, status_code: int = 20
     context["layout"] = "_partial.html" if from_htmx else "base.html"
     context.setdefault("inbox_waiting", inbox_waiting())
     context.setdefault("mobile", is_mobile(request))
+    # Which kind of media this page is in (radio, audiobooks, podcasts):
+    # it picks the menu and what the drop-down shows. A shared page (feeds,
+    # the inbox, Settings…) stays in the kind this browser used last.
+    order = kind_order()
+    remembered = request.cookies.get(kinds.KIND_COOKIE)
+    page_kind = context.get("kind") or kinds.for_path(request.url.path)
+    context["kind"] = page_kind or kinds.landing(order, remembered)
+    context["kind_list"] = [kinds.KINDS[name] for name in order]
     if context["mobile"] and template in MANAGING_PAGES:
         template, status_code = "desktop_only.html", 200
         from urllib.parse import urlsplit
@@ -315,6 +339,9 @@ def render(request: Request, template: str, context: dict, status_code: int = 20
         back = safe_back(came_from.path + (f"?{came_from.query}" if came_from.query else ""))
         context["back"] = back if came_from.path and came_from.path != request.url.path else "/"
     response = templates.TemplateResponse(request, template, context, status_code=status_code)
+    if page_kind and page_kind != remembered:
+        response.set_cookie(kinds.KIND_COOKIE, page_kind, max_age=kinds.COOKIE_YEARS * 365 * 24 * 3600,
+                            samesite="lax", httponly=True)
     # Tell browsers the full and partial versions are different pages (and
     # the mobile and desktop versions).
     response.headers["Vary"] = "HX-Request, HX-History-Restore-Request, User-Agent, Cookie"
@@ -627,7 +654,33 @@ def forget(request: Request, file_id: int):
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    """The home page: Continue listening, then rows of series (recently
+    """The front page: the home page of the kind of media this browser
+    used last (or, in a new browser, the first in the Settings order)."""
+    kind = landing_kind(request)
+    if kind != "radio":
+        return kind_home(request, kind)
+    return radio_home(request)
+
+
+@app.get("/audiobooks", response_class=HTMLResponse)
+def audiobooks_home(request: Request):
+    return kind_home(request, "audiobooks")
+
+
+@app.get("/podcasts", response_class=HTMLResponse)
+def podcasts_home(request: Request):
+    return kind_home(request, "podcasts")
+
+
+def kind_home(request: Request, kind: str):
+    """The home page of audiobooks or podcasts. Not built yet: it says so,
+    and what will be here."""
+    return render(request, "kind_home.html", {"kind": kind, "here": kinds.KINDS[kind]})
+
+
+@app.get("/radio", response_class=HTMLResponse)
+def radio_home(request: Request):
+    """Radio's home page: Continue listening, then rows of series (recently
     added, most played, then recently added in up to three genres). A
     row with nothing in it isn't shown."""
     last_scan_or_scan()
@@ -641,7 +694,7 @@ def home(request: Request):
         session.expunge_all()
     return render(request, "home.html", {"unfinished": unfinished, "recent": recent,
                                          "played": played, "by_genre": by_genre,
-                                         "anything": anything})
+                                         "anything": anything, "kind": "radio"})
 
 
 @app.get("/series", response_class=HTMLResponse)
@@ -1562,12 +1615,23 @@ def advanced_page(request: Request):
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, saved: bool = False):
-    """Settings (the cog in the top bar): your time zone, and the way to
-    the Advanced tools."""
+    """Settings (the cog in the top bar): the order of the kinds of media,
+    your time zone, and the way to the Advanced tools."""
     with Session(get_engine()) as session:
         values = {"time_zone": settings.time_zone(session)}
     return render(request, "settings.html", {"values": values, "errors": {}, "saved": saved,
                                              "time_zones": TIME_ZONES})
+
+
+@app.post("/settings/kinds", response_class=HTMLResponse)
+async def move_kind(request: Request):
+    """Move a kind of media up or down the order ("move" is "radio:up",
+    "podcasts:down" and so on). Saved straight away."""
+    name, _, way = str((await read_request_form(request)).get("move", "")).partition(":")
+    with Session(get_engine()) as session:
+        if kinds.move(session, name, up=way == "up"):
+            session.commit()
+    return go_to(request, f"/settings?saved=1#kind-{name}" if name in kinds.KINDS else "/settings")
 
 
 @app.post("/settings", response_class=HTMLResponse)
