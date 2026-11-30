@@ -1127,8 +1127,8 @@ def form_ids(form, name: str) -> list[int]:
 @app.post("/inbox/book", response_class=HTMLResponse)
 async def inbox_file_book(request: Request):
     """File the inbox files on the form as one audiobook, in the order of
-    their chapter numbers. "Leave out", "Add to the book" and "Put in
-    order" show the form again instead (nothing is filed or deleted)."""
+    their chapter numbers. "Leave out", "Add to the book" and "Update
+    Chapter Order" show the form again instead (nothing is filed or deleted)."""
     form = await read_request_form(request)
     album = str(form.get("album", "")) or None
     rows, chapter_errors = audiobooks.typed_chapters(form, form_ids(form, "ids"))
