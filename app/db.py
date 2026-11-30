@@ -68,7 +68,8 @@ DB_FILENAME = "airwave.db"
 #  30: skipping a rolling feed's first episodes (feeds.roll_skip, feed_skips table)
 #  31: audiobooks (books, book_files, book_chapters tables; inbox_items.tags_json)
 #  32: where you are in each audiobook (book_listening table)
-SCHEMA_VERSION = 32
+#  33: a cover uploaded for an audiobook (books.cover_hash)
+SCHEMA_VERSION = 33
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -341,6 +342,7 @@ class Book(Base):
     series_number: Mapped[str | None]   # text: "2", "2.5"
     description: Mapped[str | None]
     art_hash: Mapped[str | None]        # its cover (from the folder or the files)
+    cover_hash: Mapped[str | None]      # a cover the owner uploaded (used instead)
     created_at: Mapped[datetime]   # UTC
     updated_at: Mapped[datetime]   # UTC
 
@@ -350,6 +352,11 @@ class Book(Base):
         back_populates="book", cascade="all, delete-orphan", order_by="BookChapter.position")
     listening: Mapped[BookListening | None] = relationship(
         cascade="all, delete-orphan", uselist=False, lazy="joined")
+
+    @property
+    def cover(self) -> str | None:
+        """The picture to show: one the owner uploaded, else the book's own."""
+        return self.cover_hash or self.art_hash
 
 
 class BookFile(Base):
@@ -707,6 +714,9 @@ def _migrate(conn) -> None:
     # at the inbox.
     if "tags_json" not in _columns(conn, "inbox_items"):
         conn.exec_driver_sql("ALTER TABLE inbox_items ADD COLUMN tags_json VARCHAR")
+    # Version 33: a cover uploaded for a book.
+    if "cover_hash" not in _columns(conn, "books"):
+        conn.exec_driver_sql("ALTER TABLE books ADD COLUMN cover_hash VARCHAR")
     # Version 20: converting inbox files.
     inbox_columns = _columns(conn, "inbox_items")
     for column, kind in (("convert_status", "VARCHAR"), ("convert_progress", "FLOAT"),

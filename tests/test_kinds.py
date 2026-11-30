@@ -58,7 +58,7 @@ def test_each_kind_has_its_own_home_and_menu(client):
     books = client.get("/audiobooks").text
     assert "No audiobooks yet." in books
     assert switch(books)[0] == "Audiobooks"
-    assert menu(books) == ["Home", "Books", "Feeds", "Inbox"]
+    assert menu(books) == ["Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
     assert 'href="/audiobooks" data-paths="/ /audiobooks=" aria-current="page">Home' in books
     assert re.search(r'id="search-box"[^>]* hidden', books)     # nothing to search yet
     shows = client.get("/podcasts").text
@@ -75,7 +75,7 @@ def test_the_app_opens_on_the_kind_used_last(client):
     assert "No audiobooks yet." in front and switch(front)[0] == "Audiobooks"
     # Shared pages stay in the kind you came from.
     assert switch(client.get("/feeds").text)[0] == "Audiobooks"
-    assert menu(client.get("/inbox").text) == ["Home", "Books", "Feeds", "Inbox"]
+    assert menu(client.get("/inbox").text) == ["Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
     assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
     # A radio page takes you back to radio.
     client.get("/series")

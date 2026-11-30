@@ -1847,6 +1847,16 @@ Each step is something to see and try on its own, on a branch with a
      it again.
    - **2c:** Authors, Series and reader pages; editing a book's details
      and chapter titles; uploading a cover.
+     *Built, 2026-11-30.* Menu: Home · Books · Authors · Series · Feeds ·
+     Inbox (the phone keeps Home · Books · Feeds; a book's page links its
+     author, reader and series). An author's page shows their series
+     first, each in order, then their other books. Names match whatever
+     the capitals. "Edit details…" (in the book's ☰ Actions) changes the
+     details and chapter titles in the app only: the folder and files
+     stay as they are, and rescans keep what was typed; an empty chapter
+     title goes back to the file's. "Change cover…" uploads a picture
+     (kept in the data folder, `books.cover_hash`, database version 33),
+     used instead of the book's own.
    - **2d:** (later, owner's choice) playback speed.
 
    How it's stored (2a): new tables `books` (one per book folder, with

@@ -14,7 +14,7 @@
         {% if listened %}data-listened="{{ listened }}"{% endif %}
         {% if picks_up %}data-resume-file="{{ resume[0] }}" data-resume-at="{{ resume[1] | round(1) }}"{% endif %}
         {% if start > 0 %}data-from-here{% endif %}
-        {% if book.art_hash %}data-art="/art/{{ book.art_hash }}.jpg"{% endif %}
+        {% if book.cover %}data-art="/art/{{ book.cover }}.jpg"{% endif %}
         data-queue="{% for c in queue %}/audiobooks/files/{{ c.file_id }}/audio {% endfor %}"
         data-labels="{{ queue | map(attribute='title') | list | tojson | forceescape }}"
         data-title="{{ book.title }}" data-subtitle="{{ book.author or '' }}">

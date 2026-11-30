@@ -16,7 +16,7 @@
         <button type="submit" aria-label="Remove {{ book.title }} from Continue listening"
                 title="Remove from Continue listening (your place is kept)">×</button>
       </form>
-      {{ picture(book.art_hash, book.title, "small") }}
+      {{ picture(book.cover, book.title, "small") }}
       <div class="continue-text">
         <a class="title" href="/audiobooks/books/{{ book.id }}">{{ book.title }}</a>
         <div class="muted small">{{ done.chapter.title }}</div>

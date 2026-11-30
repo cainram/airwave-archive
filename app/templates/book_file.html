@@ -1,4 +1,5 @@
 {% extends layout %}
+{% from "_book_fields.html" import book_fields %}
 {% block title %}File as an audiobook · Airwave Archive{% endblock %}
 {% block content %}
 <nav class="back"><a class="button" href="/inbox">← Back to the inbox</a></nav>
@@ -13,22 +14,7 @@
 
 <form class="edit-form" method="post" action="/inbox/book">
   <input type="hidden" name="album" value="{{ album }}">
-  {% macro field(name, label, hint=none, optional=false) %}
-  <label for="{{ name }}">{{ label }}{% if optional %} <span class="muted">(optional)</span>{% endif %}</label>
-  <input id="{{ name }}" name="{{ name }}" type="text" value="{{ values[name] or '' }}" maxlength="200"
-         {% if errors[name] %}aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
-  {% if errors[name] %}<p id="{{ name }}-error" class="field-error">{{ errors[name] }}</p>{% endif %}
-  {% if hint %}<p class="muted small">{{ hint }}</p>{% endif %}
-  {% endmacro %}
-  {{ field("title", "Title") }}
-  {{ field("author", "Author", "Empty: “Unknown author”. For a book by several, “Various”.") }}
-  {{ field("narrator", "Read by", "Often not in the files: LibriVox books name their readers on the book's page at librivox.org.", true) }}
-  <div class="book-series">
-    <div>{{ field("series", "Series", "Most books aren't in one.", true) }}</div>
-    <div>{{ field("series_number", "Book number in the series", none, true) }}</div>
-  </div>
-  <label for="description">Description <span class="muted">(optional)</span></label>
-  <textarea id="description" name="description" rows="3" maxlength="4000">{{ values.description or '' }}</textarea>
+  {{ book_fields(values, errors) }}
 
   <h2>Chapters ({{ chosen | length }}{% if seconds %}, {{ seconds | duration }}{% endif %})</h2>
   {% if errors.ids %}<p class="field-error">{{ errors.ids }}</p>{% endif %}

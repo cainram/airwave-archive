@@ -15,6 +15,10 @@ stretch of one file (an M4B book with chapters inside).
 Where you are in each book is kept too (``book_listening``; see
 "listening" at the end).
 
+Books can be browsed by author, series and reader, and their details,
+chapter titles and cover changed. Those live only in the app: the files
+and folders stay as they are.
+
 Scanning reads only what's new or changed, so it's quick to repeat: the
 books pages scan at most every half a minute, and after a book is filed.
 
@@ -298,6 +302,124 @@ def _sort_title(title: str) -> list:
     if len(words) == 2 and words[0].lower() in ("the", "a", "an"):
         title = words[1]
     return _natural(title)
+
+
+# ------------------------------------------- by author, series and reader
+
+@dataclass
+class Group:
+    """Books that share an author, a series or a reader."""
+    name: str
+    books: list[Book]
+    seconds: float
+    author: str | None = None      # a series' author (the most usual one)
+
+    @property
+    def cover(self) -> str | None:
+        return next((b.cover for b in self.books if b.cover), None)
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    return (a or "").casefold() == (b or "").casefold()
+
+
+def series_order(books: list[Book]) -> list[Book]:
+    """A series' books by their number (books without one last), then title."""
+    def key(b):
+        try:
+            number = float(b.series_number)
+        except (TypeError, ValueError):
+            number = float("inf")
+        return (number, _sort_title(b.title))
+    return sorted(books, key=key)
+
+
+def _groups(books: list[Book], name_of) -> list[Group]:
+    found: dict[str, list[Book]] = defaultdict(list)
+    for b in books:
+        name = name_of(b)
+        if name:
+            found[name.casefold()].append(b)
+    groups = []
+    for members in found.values():
+        spelled = Counter(name_of(b) for b in members).most_common(1)[0][0]
+        authors = Counter(b.author for b in members if b.author)
+        groups.append(Group(spelled, members, sum(length(b) for b in members),
+                            authors.most_common(1)[0][0] if authors else None))
+    return sorted(groups, key=lambda g: _natural(g.name))
+
+
+def authors(session: Session) -> list[Group]:
+    """Every author, with their books (by title)."""
+    return _groups(all_books(session), lambda b: b.author)
+
+
+def series_list(session: Session) -> list[Group]:
+    """Every series, with its books in order."""
+    groups = _groups(all_books(session), lambda b: b.series)
+    for g in groups:
+        g.books = series_order(g.books)
+    return groups
+
+
+def readers(session: Session) -> list[Group]:
+    """Everyone who reads a book (as typed)."""
+    return _groups(all_books(session), lambda b: b.narrator)
+
+
+def by_author(session: Session, name: str) -> tuple[Group, list[Group], list[Book]] | None:
+    """One author: their series (each in order), then their other books."""
+    group = next((g for g in authors(session) if _same(g.name, name)), None)
+    if group is None:
+        return None
+    series = _groups(group.books, lambda b: b.series)
+    for g in series:
+        g.books = series_order(g.books)
+    return group, series, [b for b in group.books if not b.series]
+
+
+def in_series(session: Session, name: str) -> Group | None:
+    return next((g for g in series_list(session) if _same(g.name, name)), None)
+
+
+def read_by(session: Session, name: str) -> Group | None:
+    return next((g for g in readers(session) if _same(g.name, name)), None)
+
+
+# ------------------------------------------------------------------ editing
+
+def edit_details(book: Book, values: dict) -> None:
+    """Save a book's details (checked by ``read_form``). Only the app's
+    record changes: the folder and files stay as they are."""
+    book.title = values["title"]
+    book.author = values["author"] or UNKNOWN_AUTHOR
+    book.narrator = values["narrator"]
+    book.series = values["series"]
+    book.series_number = values["series_number"] if values["series"] else None
+    book.description = values["description"]
+    book.updated_at = utcnow()
+
+
+def rename_chapters(book: Book, titles: dict[int, str]) -> int:
+    """Give chapters new titles (by chapter id). An empty title goes back
+    to the file's own. Returns how many changed."""
+    changed = 0
+    for chapter in book.chapters:
+        if chapter.id not in titles:
+            continue
+        title = " ".join(titles[chapter.id].split())[:MAX_DETAIL] or chapter_title(chapter.file)
+        if title != chapter.title:
+            chapter.title = title
+            changed += 1
+    if changed:
+        book.updated_at = utcnow()
+    return changed
+
+
+def set_cover(book: Book, art_hash: str | None) -> None:
+    """Use an uploaded picture as the book's cover (None: back to its own)."""
+    book.cover_hash = art_hash
+    book.updated_at = utcnow()
 
 
 # ---------------------------------------------------------- from the inbox

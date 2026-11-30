@@ -883,6 +883,11 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 .book-files li:last-child { border-bottom: none; }
 .book-files label { display: flex; gap: 10px; align-items: baseline; }
 .book-files .chapter-title { font-weight: 600; }
+/* Editing a book's chapter titles: a box each, with its file's name. */
+.chapter-titles { padding-left: 2.2em; margin: 8px 0; }
+.chapter-titles li { margin: 6px 0; }
+.chapter-titles input { width: 100%; max-width: 40rem; display: block; }
+.book-details a { color: inherit; }
 .book-series { display: flex; flex-wrap: wrap; gap: 12px; }
 .book-series > div { display: flex; flex-direction: column; }
 /* A book's chapters you've heard, and where you are. */

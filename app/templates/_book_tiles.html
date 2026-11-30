@@ -1,12 +1,13 @@
-{#- Books as cover tiles: title, then author. `books` are book_rows. -#}
+{#- Books as cover tiles: title, then author. `books` are book_rows; with
+    `numbered`, each shows its number in its series. -#}
 {% from "_art.html" import picture %}
 {% for row in books %}
 {% set b = row.book %}
 <li>
   <a class="tile book-tile" href="/audiobooks/books/{{ b.id }}">
-    {{ picture(b.art_hash, b.title) }}
+    {{ picture(b.cover, b.title) }}
     <span class="tile-name">{{ b.title }}</span>
-    <span class="muted small">{{ b.author }}</span>
+    <span class="muted small">{% if numbered and b.series_number %}Book {{ b.series_number }} · {% endif %}{{ b.author }}</span>
     {% if row.finished %}<span class="tile-genres small">✓ Finished</span>
     {% elif row.progress and row.progress.percent is not none %}<span class="tile-genres small">{{ row.progress.percent }}% heard</span>{% endif %}
   </a>

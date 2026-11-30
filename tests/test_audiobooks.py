@@ -147,7 +147,7 @@ def test_a_book_page(client):
     client.get("/audiobooks/books")
     page = client.get(f"/audiobooks/books/{book_id(client, 'Edgar Rice Burroughs/At the Earth' + chr(39) + 's Core')}").text
     assert "<h1>At the Earth&#39;s Core</h1>" in page
-    assert '<p class="book-author">Edgar Rice Burroughs</p>' in page
+    assert '<p class="book-author"><a href="/audiobooks/authors?name=Edgar%20Rice%20Burroughs">Edgar Rice Burroughs</a></p>' in page
     assert "3 chapters" in page
     assert re.findall(r'<span class="chapter-title">([^<]+)</span>', page) == [
         "00 - Prologue", "01 - Toward the Eternal Fires", "02 - A Strange World"]
@@ -271,8 +271,8 @@ def test_filing_a_book(client):
                                      "Mark Nelson", ["00 - Prologue", "01 - Toward the Eternal Fires",
                                                      "02 - A Strange World"])
     page = client.get(sent.headers["location"]).text
-    assert "Added to your audiobooks" in page and "Read by Mark Nelson" in page
-    assert "Book 1 of <em>Pellucidar</em>" in page and "Down into the hollow earth." in page
+    assert "Added to your audiobooks" in page and 'Read by <a href="/audiobooks/readers?name=Mark%20Nelson">Mark Nelson</a>' in page
+    assert 'Book 1 of <a href="/audiobooks/series?name=Pellucidar"><em>Pellucidar</em></a>' in page and "Down into the hollow earth." in page
     # A later scan keeps the typed details.
     client.post("/audiobooks/rescan")
     assert books(client)[folder][4] == "Mark Nelson"

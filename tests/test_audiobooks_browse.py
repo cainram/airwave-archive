@@ -1,0 +1,185 @@
+"""Tests for audiobooks 2c: browsing by author, series and reader, editing
+a book's details and chapter titles, and uploading a cover.
+Run with:  pytest"""
+
+import io
+import re
+
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import audiobooks
+from app.db import Book
+from test_audiobooks import PHONE, book_id, books, client, cover, tagged_mp3  # noqa: F401
+
+DOYLE = "Arthur Conan Doyle"
+
+
+def shelf(client):
+    """Four books: two in a series (folders out of order), two not."""
+    for folder in (f"{DOYLE}/Sherlock Holmes/2 - The Sign of Four",
+                   f"{DOYLE}/Sherlock Holmes/1 - A Study in Scarlet",
+                   f"{DOYLE}/The Lost World", "Jane Austen/Emma"):
+        for n in (1, 2):
+            tagged_mp3(client.books / folder / f"{n:02d}.mp3", title=f"{n:02d} - Chapter {n}")
+    audiobooks.scan_soon()
+    client.get("/audiobooks/books")        # (scans them)
+
+
+def tiles(page):
+    return re.findall(r'<span class="tile-name">([^<]+)</span>', page)
+
+
+def picture(data_colour="blue"):
+    data = io.BytesIO()
+    Image.new("RGB", (40, 40), data_colour).save(data, "JPEG")
+    return data.getvalue()
+
+
+def test_authors_and_their_books(client):
+    shelf(client)
+    page = client.get("/audiobooks/authors").text
+    assert tiles(page) == [DOYLE, "Jane Austen"]
+    assert "3 books" in page and 'href="/audiobooks/authors?name=Arthur%20Conan%20Doyle"' in page
+    one = client.get("/audiobooks/authors", params={"name": DOYLE}).text
+    # Their series first (in order, numbered), then their other books.
+    assert one.index("Sherlock Holmes") < one.index("Other books")
+    assert tiles(one) == ["A Study in Scarlet", "The Sign of Four", "The Lost World"]
+    assert "Book 1 · Arthur Conan Doyle" in one
+    # Any capitals find them; an unknown name doesn't.
+    assert client.get("/audiobooks/authors", params={"name": "jane austen"}).status_code == 200
+    assert client.get("/audiobooks/authors", params={"name": "Nobody"}).status_code == 404
+    # An author with no series has no "Other books" heading.
+    assert "Other books" not in client.get("/audiobooks/authors", params={"name": "Jane Austen"}).text
+
+
+def test_series(client):
+    page = client.get("/audiobooks/series").text
+    assert "No series yet." in page
+    shelf(client)
+    page = client.get("/audiobooks/series").text
+    assert tiles(page) == ["Sherlock Holmes"] and "2 books" in page
+    one = client.get("/audiobooks/series", params={"name": "Sherlock Holmes"}).text
+    assert tiles(one) == ["A Study in Scarlet", "The Sign of Four"]
+    assert 'By <a href="/audiobooks/authors?name=Arthur%20Conan%20Doyle">' in one
+    assert '← All series' in one
+
+
+def test_the_menu(client):
+    page = client.get("/audiobooks/series").text
+    nav = page.split('id="menu"')[1].split("</nav>")[0]
+    assert re.findall(r'data-paths="[^"]*"[^>]*>([A-Za-z]+)', nav) == [
+        "Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
+    assert 'data-paths="/audiobooks/series" aria-current="page">Series' in nav
+    # A reader's page is under Authors.
+    shelf(client)
+    client.post(f"/audiobooks/books/{book_id(client, 'Jane Austen/Emma')}/edit",
+                data={"title": "Emma", "author": "Jane Austen", "narrator": "Moira Fogarty"})
+    reader = client.get("/audiobooks/readers", params={"name": "Moira Fogarty"}).text
+    assert 'aria-current="page">Authors' in reader
+
+
+def test_editing_a_books_details(client):
+    shelf(client)
+    folder = "Jane Austen/Emma"
+    number = book_id(client, folder)
+    form = client.get(f"/audiobooks/books/{number}/edit").text
+    assert 'value="Emma"' in form and "Jane Austen/Emma" in form
+    sent = client.post(f"/audiobooks/books/{number}/edit", follow_redirects=False, data={
+        "title": "Emma", "author": "Jane Austen", "narrator": "Moira Fogarty",
+        "series": "Austen Novels", "series_number": "4", "description": "Matchmaking."})
+    assert sent.status_code == 303 and sent.headers["location"] == f"/audiobooks/books/{number}?saved=1"
+    assert books(client)[folder][:5] == ("Emma", "Jane Austen", "Austen Novels", "4", "Moira Fogarty")
+    page = client.get(f"/audiobooks/books/{number}?saved=1").text
+    assert "Saved." in page and "Matchmaking." in page
+    assert 'Read by <a href="/audiobooks/readers?name=Moira%20Fogarty">' in page
+    assert 'href="/audiobooks/series?name=Austen%20Novels"' in page
+    assert tiles(client.get("/audiobooks/readers", params={"name": "moira fogarty"}).text) == ["Emma"]
+    assert tiles(client.get("/audiobooks/readers").text) == ["Moira Fogarty"]
+    # Nothing moved, and a full rescan keeps what was typed.
+    assert (client.books / folder / "01.mp3").is_file()
+    client.post("/audiobooks/rescan")
+    assert books(client)[folder][:5] == ("Emma", "Jane Austen", "Austen Novels", "4", "Moira Fogarty")
+    # Taking the series away takes its number too.
+    client.post(f"/audiobooks/books/{number}/edit", data={"title": "Emma", "author": ""})
+    assert books(client)[folder][:5] == ("Emma", "Unknown author", None, None, None)
+
+
+def test_mistakes_in_the_details(client):
+    shelf(client)
+    number = book_id(client, "Jane Austen/Emma")
+    sent = client.post(f"/audiobooks/books/{number}/edit",
+                       data={"title": " ", "author": "Someone Else", "series_number": "two"})
+    assert sent.status_code == 400
+    assert "Give the book a title." in sent.text and "A number, like 2 or 2.5." in sent.text
+    assert 'value="Someone Else"' in sent.text            # what was typed stays
+    assert books(client)["Jane Austen/Emma"][:2] == ("Emma", "Jane Austen")
+    assert client.get("/audiobooks/books/999/edit").status_code == 404
+
+
+def test_chapter_titles(client):
+    shelf(client)
+    folder = "Jane Austen/Emma"
+    number = book_id(client, folder)
+    with Session(client.engine) as session:
+        first, second = [c.id for c in session.get(Book, number).chapters]
+    client.post(f"/audiobooks/books/{number}/edit", data={
+        "title": "Emma", "author": "Jane Austen", f"chapter-{first}": "  Volume   One ",
+        f"chapter-{second}": "Volume Two"})
+    assert books(client)[folder][5] == ["Volume One", "Volume Two"]
+    client.post("/audiobooks/rescan")
+    assert books(client)[folder][5] == ["Volume One", "Volume Two"]
+    page = client.get(f"/audiobooks/books/{number}").text
+    assert "Volume One" in page and '&#34;Volume One&#34;' in page     # the player's chapter names too
+    # Empty: back to the title in the file.
+    client.post(f"/audiobooks/books/{number}/edit",
+                data={"title": "Emma", "author": "Jane Austen", f"chapter-{second}": ""})
+    assert books(client)[folder][5] == ["Volume One", "02 - Chapter 2"]
+
+
+def test_uploading_a_cover(client, tmp_path):
+    shelf(client)
+    cover(client.books / "Jane Austen/Emma/cover.jpg", "red")
+    client.post("/audiobooks/rescan")
+    number = book_id(client, "Jane Austen/Emma")
+    with Session(client.engine) as session:
+        own = session.get(Book, number).art_hash
+    assert own
+    page = client.get(f"/audiobooks/books/{number}/cover").text
+    assert "from the book's folder or its audio files" in page and "Remove my cover" not in page
+    sent = client.post(f"/audiobooks/books/{number}/cover", follow_redirects=False,
+                       files={"picture": ("emma.jpg", picture(), "image/jpeg")})
+    assert sent.status_code == 303
+    with Session(client.engine) as session:
+        book = session.get(Book, number)
+        uploaded = book.cover_hash
+        assert uploaded and uploaded != own and book.art_hash == own
+    assert f"/art/{uploaded}.jpg" in client.get(f"/audiobooks/books/{number}").text
+    assert f"/art/{uploaded}.jpg" in client.get("/audiobooks/books").text
+    assert client.get(f"/art/{uploaded}.jpg").status_code == 200
+    assert not list((client.books / "Jane Austen/Emma").glob("*.png"))
+    assert "Remove my cover" in client.get(f"/audiobooks/books/{number}/cover").text
+    # A rescan keeps it; removing it goes back to the book's own.
+    client.post("/audiobooks/rescan")
+    with Session(client.engine) as session:
+        assert session.get(Book, number).cover_hash == uploaded
+    client.post(f"/audiobooks/books/{number}/cover/remove")
+    with Session(client.engine) as session:
+        assert session.get(Book, number).cover == own
+    bad = client.post(f"/audiobooks/books/{number}/cover",
+                      files={"picture": ("notes.txt", b"not a picture", "text/plain")})
+    assert bad.status_code == 400 and "a picture the app can read" in bad.text
+
+
+def test_on_a_phone(client):
+    shelf(client)
+    number = book_id(client, "Jane Austen/Emma")
+    page = client.get(f"/audiobooks/books/{number}", headers=PHONE).text
+    assert "Edit details…" not in page
+    assert "Use a computer" in client.get(f"/audiobooks/books/{number}/edit", headers=PHONE).text
+    assert "Use a computer" in client.get(f"/audiobooks/books/{number}/cover", headers=PHONE).text
+    # Authors and series pages work on the phone (from a book's links),
+    # though they aren't in its menu.
+    authors = client.get("/audiobooks/authors", params={"name": "Jane Austen"}, headers=PHONE).text
+    assert tiles(authors) == ["Emma"] and ">Authors</a>" not in authors.split('id="menu"')[1].split("</nav>")[0]

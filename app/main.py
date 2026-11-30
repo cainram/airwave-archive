@@ -176,6 +176,16 @@ def series_url(name: str | None) -> str:
 templates.env.filters["series_url"] = series_url
 
 
+def book_list_url(start: str):
+    """The page of one audiobook author, series or reader, by name."""
+    return lambda name: f"/audiobooks/{start}?name={quote(name or '', safe='')}"
+
+
+templates.env.filters["author_url"] = book_list_url("authors")
+templates.env.filters["book_series_url"] = book_list_url("series")
+templates.env.filters["reader_url"] = book_list_url("readers")
+
+
 def genre_url(genre: str) -> str:
     """The page of a genre: its series as tiles."""
     return f"/genre?name={quote(genre, safe='')}"
@@ -300,7 +310,7 @@ MANAGING_PAGES = {
     "series_about.html",
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
-    "book_file.html",
+    "book_file.html", "book_edit.html", "book_cover.html",
 }
 
 
@@ -906,7 +916,7 @@ def books_rescan(request: Request):
 
 
 @app.get("/audiobooks/books/{book_id}", response_class=HTMLResponse)
-def book_page(request: Request, book_id: int, added: int | None = None):
+def book_page(request: Request, book_id: int, added: int | None = None, saved: int | None = None):
     """One book: its details and chapters."""
     with Session(get_engine()) as session:
         book = session.get(Book, book_id)
@@ -915,7 +925,7 @@ def book_page(request: Request, book_id: int, added: int | None = None):
         row = book_row(book)
         missing = len(book.chapters) - len(row["chapters"])
         session.expunge_all()
-    return render(request, "book.html", {**row, "missing": missing, "added": added})
+    return render(request, "book.html", {**row, "missing": missing, "added": added, "saved": saved})
 
 
 @app.get("/audiobooks/files/{file_id}/audio")
@@ -932,6 +942,130 @@ def book_audio(file_id: int):
     if row.missing or not path.is_file():
         raise HTTPException(status_code=404, detail="File is missing; try a rescan")
     return FileResponse(path, media_type=AUDIO_TYPES.get(path.suffix.lower(), "application/octet-stream"))
+
+
+def books_by(request: Request, what: str, name: str | None):
+    """Every author, series or reader (``what``), or one of them by name."""
+    with Session(get_engine()) as session:
+        books_scan(session)
+        if not name:
+            groups = {"authors": audiobooks.authors, "series": audiobooks.series_list,
+                      "readers": audiobooks.readers}[what](session)
+            session.expunge_all()
+            return render(request, "book_groups.html", {"what": what, "groups": groups})
+        context = {"what": what}
+        if what == "authors":
+            found = audiobooks.by_author(session, name)
+            if found:
+                group, series, others = found
+                context.update(group=group, others=book_rows(others),
+                               series=[{"name": s.name, "rows": book_rows(s.books)} for s in series])
+        else:
+            group = (audiobooks.in_series if what == "series" else audiobooks.read_by)(session, name)
+            if group:
+                context.update(group=group, rows=book_rows(group.books))
+        session.expunge_all()
+    if "group" not in context:
+        raise HTTPException(status_code=404, detail="No books by that name")
+    return render(request, "book_group.html", context)
+
+
+@app.get("/audiobooks/authors", response_class=HTMLResponse)
+def book_authors(request: Request, name: str = ""):
+    return books_by(request, "authors", name)
+
+
+@app.get("/audiobooks/series", response_class=HTMLResponse)
+def book_series(request: Request, name: str = ""):
+    return books_by(request, "series", name)
+
+
+@app.get("/audiobooks/readers", response_class=HTMLResponse)
+def book_readers(request: Request, name: str = ""):
+    return books_by(request, "readers", name)
+
+
+def book_or_404(session: Session, book_id: int) -> Book:
+    book = session.get(Book, book_id)
+    if book is None:
+        raise HTTPException(status_code=404, detail="No such book")
+    return book
+
+
+def render_book_edit(request: Request, book_id: int, values: dict | None = None,
+                     errors: dict | None = None, chapters: dict | None = None):
+    """The form for a book's details and chapter titles."""
+    with Session(get_engine()) as session:
+        book = book_or_404(session, book_id)
+        for chapter in book.chapters:
+            chapter.file   # (read now, for the page)
+        if values is None:
+            values = {name: getattr(book, name) or "" for name in
+                      ("title", "author", "narrator", "series", "series_number", "description")}
+        session.expunge_all()
+    return render(request, "book_edit.html", {"book": book, "values": values, "errors": errors or {},
+                                              "chapters": chapters or {}},
+                  status_code=400 if errors else 200)
+
+
+@app.get("/audiobooks/books/{book_id}/edit", response_class=HTMLResponse)
+def book_edit_page(request: Request, book_id: int):
+    return render_book_edit(request, book_id)
+
+
+@app.post("/audiobooks/books/{book_id}/edit", response_class=HTMLResponse)
+async def book_edit(request: Request, book_id: int):
+    """Save a book's details and chapter titles (only in the app)."""
+    form = await read_request_form(request)
+    values, errors = audiobooks.read_form(form)
+    titles = {int(key[8:]): str(value) for key, value in form.items()
+              if key.startswith("chapter-") and key[8:].isdigit()}
+    if errors:
+        return render_book_edit(request, book_id, values, errors, titles)
+    with Session(get_engine()) as session:
+        book = book_or_404(session, book_id)
+        audiobooks.edit_details(book, values)
+        audiobooks.rename_chapters(book, titles)
+        session.commit()
+    return go_to(request, f"/audiobooks/books/{book_id}?saved=1")
+
+
+@app.get("/audiobooks/books/{book_id}/cover", response_class=HTMLResponse)
+def book_cover_page(request: Request, book_id: int, error: str | None = None):
+    """Upload a cover for a book, or remove one."""
+    with Session(get_engine()) as session:
+        book = book_or_404(session, book_id)
+        session.expunge_all()
+    return render(request, "book_cover.html", {"book": book, "error": error},
+                  status_code=400 if error else 200)
+
+
+@app.post("/audiobooks/books/{book_id}/cover", response_class=HTMLResponse)
+async def upload_book_cover(request: Request, book_id: int):
+    with Session(get_engine()) as session:
+        book_or_404(session, book_id)
+    upload = (await read_request_form(request)).get("picture")
+    data = await upload.read(MAX_PICTURE_BYTES + 1) if hasattr(upload, "read") else b""
+    if not data:
+        error = "Please choose a picture first."
+    elif len(data) > MAX_PICTURE_BYTES:
+        error = f"That picture is too big (the limit is {MAX_PICTURE_BYTES // 1_000_000} MB)."
+    elif (art_hash := save_picture(data, upload_dir())) is None:
+        error = "That file isn't a picture the app can read. Try a JPEG, PNG or WebP picture."
+    else:
+        with Session(get_engine()) as session:
+            audiobooks.set_cover(book_or_404(session, book_id), art_hash)
+            session.commit()
+        return go_to(request, f"/audiobooks/books/{book_id}")
+    return book_cover_page(request, book_id, error)
+
+
+@app.post("/audiobooks/books/{book_id}/cover/remove")
+def remove_book_cover(request: Request, book_id: int):
+    with Session(get_engine()) as session:
+        audiobooks.set_cover(book_or_404(session, book_id), None)
+        session.commit()
+    return go_to(request, f"/audiobooks/books/{book_id}")
 
 
 def render_book_form(request: Request, album: str | None, ticked: set[int] | None = None,
