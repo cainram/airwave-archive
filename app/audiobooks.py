@@ -30,6 +30,7 @@ book's folder.
 
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -421,17 +422,30 @@ def set_chapters(book: Book, wanted: list[tuple[int, str]]) -> None:
 
 def typed_chapters(form, ids: list[int]) -> tuple[list[tuple[int, str, str]], dict]:
     """The chapters as typed on a form (``number-<id>``, ``title-<id>``
-    for each id): (id, number, title) in the order of their numbers, and
-    numbers that aren't numbers (by field name)."""
+    for each id, numbered 1, 2, 3... on the form): (id, number, title) in
+    their new order, and numbers that aren't numbers (by field name).
+
+    A number that was changed says where the chapter goes: typing 1 into
+    the second chapter makes it the first, and the old first becomes the
+    second (2.5 goes between 2 and 3). Chapters left alone keep their
+    order around the moved ones."""
     rows, errors = [], {}
-    for index, i in enumerate(dict.fromkeys(ids)):
+    for i in dict.fromkeys(ids):
         number = str(form.get(f"number-{i}", "")).strip()
         title = " ".join(str(form.get(f"title-{i}", "")).split())[:MAX_DETAIL]
         if not NUMBER.match(number):
             errors[f"number-{i}"] = "A number."
-        rows.append((index, i, number, title))
-    rows.sort(key=lambda r: (float(r[2]) if NUMBER.match(r[2]) else float(r[0] + 1), r[0]))
-    return [(i, number, title) for _, i, number, title in rows], errors
+        rows.append((i, number, title))
+    staying, moving = [], []
+    for place, row in enumerate(rows, start=1):
+        if NUMBER.match(row[1]) and float(row[1]) != place:
+            moving.append(row)
+        else:
+            staying.append(row)
+    for row in sorted(moving, key=lambda r: float(r[1])):
+        at = math.ceil(float(row[1])) - 1
+        staying.insert(min(max(at, 0), len(staying)), row)
+    return staying, errors
 
 
 def set_cover(book: Book, art_hash: str | None) -> None:

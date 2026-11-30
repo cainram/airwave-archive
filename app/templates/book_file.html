@@ -22,7 +22,7 @@
   {% if errors.ids %}<p class="field-error">{{ errors.ids }}</p>{% endif %}
   {% if chosen %}
   <p class="muted small">They play in the order of their numbers (at first: by track number, else the number
-    each title starts with, else the file names). Change a number and click “Put in order” to move a chapter.
+    each title starts with, else the file names). To move a chapter, type the place it should go (2.5: between 2 and 3) and click “Put in order”.
     “Leave out” keeps the file in the inbox.</p>
   {% for f, number, title in chosen %}
   {{ chapter_card(f.id, f.name, f.item.duration_seconds, number, title, errors, src="/inbox/" ~ f.id ~ "/audio",

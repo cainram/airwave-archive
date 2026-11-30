@@ -13,7 +13,7 @@
 
   {% if book.chapters %}
   <h2>Chapters</h2>
-  <p class="muted small">They play in the order of their numbers. Leave a title empty to go back to the
+  <p class="muted small">They play in the order of their numbers: to move a chapter, type the place it should go. Leave a title empty to go back to the
     title in its file.</p>
   {% for c in book.chapters %}
   {% set typed = chapters.get(c.id) %}

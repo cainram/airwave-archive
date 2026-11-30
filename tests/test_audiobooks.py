@@ -359,6 +359,17 @@ def test_putting_chapters_in_order(client):
     assert sent.status_code == 200
     assert cards(sent.text) == [("1", ""), ("2", ""), ("3", "Prologue")]   # renumbered
     assert len(ids_of(client)) == 3
+    # A number typed says where the chapter goes; the others make room.
+    second, third = "earthscore_01_burroughs_64kb.mp3", "earthscore_02_burroughs_64kb.mp3"
+    sent = file_book(client, refresh="1", **{f"number-{second}": "1", f"title-{second}": "B",
+                                             f"title-{first}": "A", f"title-{third}": "C"})
+    assert cards(sent.text) == [("1", "B"), ("2", "A"), ("3", "C")]
+    sent = file_book(client, refresh="1", **{f"number-{first}": "3", f"title-{first}": "A",
+                                             f"title-{second}": "B", f"title-{third}": "C"})
+    assert cards(sent.text) == [("1", "B"), ("2", "C"), ("3", "A")]
+    sent = file_book(client, refresh="1", **{f"number-{third}": "1.5", f"title-{first}": "A",
+                                             f"title-{second}": "B", f"title-{third}": "C"})
+    assert cards(sent.text) == [("1", "A"), ("2", "C"), ("3", "B")]
     sent = file_book(client, **{f"number-{first}": "two"})
     assert sent.status_code == 400 and "A number." in sent.text
     assert len(ids_of(client)) == 3
