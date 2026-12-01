@@ -46,10 +46,12 @@ browser on any device in your house.
 - **Collectors who add things methodically and curate them** (owner,
   2026-12-01). The everyday way in is one series (or one book) at a
   time: "Adding *The Lone Ranger* now. Here's the series picture, and a
-  description." Design for that, not for dumping tens of thousands of
-  unsorted, mixed files in at once, which wouldn't work technically and
-  nobody could sensibly review. The inbox is built around reviewing a
-  batch, not sorting a collection.
+  description." **Batches keep working** as they do now: someone who
+  knows what they're doing can upload several radio series at once,
+  and decide whether to sift through them before adding them to the
+  library. What the app needn't do is bend over backwards for tens of
+  thousands of unsorted, mixed files at once, which wouldn't work
+  technically and nobody could sensibly review.
 
 ### A personal project
 
@@ -1716,8 +1718,9 @@ building, the inbox, safety tools) should benefit all three.
     that look like another kind (a LibriVox book uploaded to Radio's
     inbox, say), one quiet line says so, with **one click to move them
     to the right inbox**. Never moved without that click, never a
-    question in the way otherwise. Mixed uploads are expected to be
-    rare (see "Who it's for": collectors add one thing at a time).
+    question in the way otherwise. Uploads mixing *kinds* are expected
+    to be rare; a batch of several radio series in Radio's inbox is
+    normal and keeps working as it does now (see "Who it's for").
   - *Replaces (2026-11-30, built as step 3 below):* one shared inbox
     that guessed radio or audiobook for every upload and asked ("Yes,
     it's a book…" / "No, it's radio"). Its clues are kept for the nudge:
