@@ -124,6 +124,11 @@ def test_chapter_numbers_come_off_titles():
         "One", "Two", "Three", "Four", "Five", "Six"]
     assert off(["1984", "Animal Farm"]) == ["1984", "Animal Farm"]       # not all numbered
     assert off(["Chapter 1", "Chapter 2"]) == ["Chapter 1", "Chapter 2"]  # nothing left: kept
+    # Two numbers (LibriVox's way): both come off. "Chapter N" comes off on its own.
+    assert off(["01 - Prologue & Introduction", "02 - Chapter 1: Stellara", "07 - Chapter 6: The Island"]) == [
+        "Prologue & Introduction", "Stellara", "The Island"]
+    assert off(["Prologue", "Chapter 1: Stellara", "Part 2: The Return"]) == [
+        "Prologue", "Stellara", "Part 2: The Return"]
     assert audiobooks.chapter_title(F("x.mp3", "Chapter 9")) == "Chapter 9"
 
 

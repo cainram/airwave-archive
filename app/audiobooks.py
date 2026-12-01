@@ -58,6 +58,7 @@ NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 LEADING_NUMBER = re.compile(r"^\s*(\d+)")
 # A chapter number at the start of a title: "01 - Kidnapped", "1. Kidnapped",
 # "Chapter 1: Kidnapped", "01 Kidnapped" (the rest is the title).
+CHAPTER_WORD = re.compile(r"^\s*(?:chapter|chap\.?|ch\.?)\s*\d+\s*(?:[-–—.:_)]+\s*|\s)(\S.*)$", re.IGNORECASE)
 NUMBERED_TITLE = re.compile(
     r"^\s*(?:(?:chapter|chap\.?|ch\.?|part|track)\s*)?\d+\s*(?:[-–—.:_)]+\s*|\s)(\S.*)$", re.IGNORECASE)
 SCAN_EVERY = 30          # seconds between automatic scans
@@ -133,11 +134,13 @@ def chapter_title(f) -> str:
 def without_numbers(titles: list[str]) -> list[str]:
     """Titles without the chapter numbers they start with ("01 - Kidnapped"
     -> "Kidnapped"): the app numbers chapters itself. Only when every title
-    has one, so a title that just starts with a number ("1984") is kept."""
+    has one, so a title that just starts with a number ("1984") is kept.
+    Then "Chapter 6:" comes off any title that still has it (as in LibriVox's
+    "07 - Chapter 6: The Island of Love", after "01 - Prologue")."""
     found = [NUMBERED_TITLE.match(t) for t in titles]
-    if not titles or not all(found):
-        return titles
-    return [m.group(1).strip() for m in found]
+    if titles and all(found):
+        titles = [m.group(1).strip() for m in found]
+    return [m.group(1).strip() if (m := CHAPTER_WORD.match(t)) else t for t in titles]
 
 
 def own_titles(files: list) -> dict:
