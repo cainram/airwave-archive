@@ -73,7 +73,8 @@ DB_FILENAME = "airwave.db"
 #  35: pictures uploaded for audiobook authors (author_pictures table)
 #  36: an inbox for each kind (inbox_items.kind: which one; files in inbox/<kind>)
 #  37: feeds of audiobooks (feeds.book_id)
-SCHEMA_VERSION = 37
+#  38: feeds of a book series, and of chosen books (feed_books table)
+SCHEMA_VERSION = 38
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -480,8 +481,10 @@ class Feed(Base):
     # UTC: when it was first published ("every N days" counts from that day).
     roll_since: Mapped[datetime | None]
     # A feed the app makes itself: "on_this_day" (app/onthisday.py: the
-    # anniversaries of the ticked series, FeedSeries), or "book" (an
-    # audiobook's chapters, app/bookfeeds.py). None: an ordinary radio one.
+    # anniversaries of the ticked series, FeedSeries), or an audiobook feed
+    # (app/bookfeeds.py): "book" (one book, book_id), "book_series" (every
+    # book of the series named in `series`) or "book_picks" (the books
+    # chosen for it, FeedBook). None: an ordinary radio one.
     kind: Mapped[str | None]
     # A book feed's book (None if the book has gone).
     book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"))
@@ -501,6 +504,19 @@ class FeedItem(Base):
     episode_id: Mapped[int] = mapped_column(
         ForeignKey("episodes.id", ondelete="CASCADE"), primary_key=True, index=True)
     added_at: Mapped[datetime]   # UTC: its date in podcast apps (never an air date)
+
+
+class FeedBook(Base):
+    """A book chosen for a feed of chosen books (app/bookfeeds.py). Removed
+    along with its feed or its book."""
+
+    __tablename__ = "feed_books"
+
+    feed_id: Mapped[int] = mapped_column(
+        ForeignKey("feeds.id", ondelete="CASCADE"), primary_key=True)
+    book_id: Mapped[int] = mapped_column(
+        ForeignKey("books.id", ondelete="CASCADE"), primary_key=True, index=True)
+    added_at: Mapped[datetime]   # UTC: its date in podcast apps
 
 
 class FeedRelease(Base):

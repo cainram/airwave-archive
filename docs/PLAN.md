@@ -1983,7 +1983,16 @@ Each step is something to see and try on its own, on a branch with a
    chapters list and chapter times in the notes stay, for other apps.
    **Next (owner, 2026-12-01):** a feed of a whole series (each book an
    episode, in order), and an overall feed, like "On this day", with the
-   books ticked for it. One feed per book stays too. Questions
+   books ticked for it. One feed per book stays too.
+   *Built the same day* (database version 38, `feed_books`): a series'
+   ☰ Actions → "Make a podcast feed" (kind `book_series`: every book of
+   it in series order, books added later too), and audiobooks' Feeds
+   page → "Make a feed of chosen books…" (kind `book_picks`, default name
+   "My audiobooks"; "Choose books…" changes them and the name). One
+   episode per book, each its own MP3 with chapters, made once per book
+   and shared by every feed it's in. Chosen books keep library order
+   (author, series, title); a book added later is dated then, so it shows
+   as new. Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters
    inside the file, group seasons as hoped, keep the place in a 20-hour

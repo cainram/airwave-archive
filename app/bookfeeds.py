@@ -1,8 +1,15 @@
-"""Podcast feeds of audiobooks: one book, one feed (step 4 in docs/PLAN.md).
+"""Podcast feeds of audiobooks (step 4 in docs/PLAN.md).
 
-A book feed is a Feed with ``kind == "book"`` and the book's id. Its one
-episode is the whole book: a single MP3 file with the chapters marked
-inside (owner's choice, 2026-12-01: one episode per chapter filled the
+Three kinds, each a Feed with its own ``kind``:
+
+- ``"book"``: one book (``book_id``);
+- ``"book_series"``: every book of a series (named in ``series``), in
+  series order: books added to the series later appear too;
+- ``"book_picks"``: the books chosen for it (FeedBook), like "On this
+  day" chooses its series (owner, 2026-12-01).
+
+Each book is one episode: the whole book, a single MP3 file with the
+chapters marked inside (owner's choice, 2026-12-01: one episode per chapter filled the
 Podcasts app's "latest" list, and it played chapters in odd orders).
 
 - **The book's file** is made by ffmpeg from the book's files, in chapter
@@ -50,7 +57,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app import convert
-from app.db import Book, Feed, utcnow
+from datetime import datetime, timedelta
+
+from app.db import Book, Feed, FeedBook, utcnow
 from app.feeds import ITUNES, _add, _html, _when, new_token
 from app.joining import chapters_text
 
@@ -59,11 +68,14 @@ log = logging.getLogger(__name__)
 PODCAST = "https://podcastindex.org/namespace/1.0"     # Podcasting 2.0
 ET.register_namespace("podcast", PODCAST)
 
-KIND = "book"
+KIND, SERIES_KIND, PICKS_KIND = "book", "book_series", "book_picks"
+KINDS = (KIND, SERIES_KIND, PICKS_KIND)
+PICKS_TITLE = "My audiobooks"
 
 
 def is_it(feed: Feed | None) -> bool:
-    return feed is not None and feed.kind == KIND
+    """Whether it's an audiobook feed (of any kind)."""
+    return feed is not None and feed.kind in KINDS
 
 
 def the_feed(session: Session, book: Book) -> Feed | None:
@@ -83,9 +95,112 @@ def make(session: Session, book: Book) -> Feed:
     return feed
 
 
+def the_series_feed(session: Session, series: str) -> Feed | None:
+    """The series' feed, if it has one."""
+    return next((f for f in session.scalars(select(Feed).where(Feed.kind == SERIES_KIND))
+                 if (f.series or "").casefold() == series.casefold()), None)
+
+
+def make_series(session: Session, series: str) -> Feed:
+    """The series' feed: a new draft, unless it has one already."""
+    feed = the_series_feed(session, series)
+    if feed is None:
+        now = utcnow()
+        feed = Feed(kind=SERIES_KIND, series=series, token=new_token(), title=series,
+                    created_at=now, updated_at=now)
+        session.add(feed)
+        session.flush()
+    return feed
+
+
+def make_picks(session: Session, title: str, book_ids: list[int]) -> Feed:
+    """A new feed of chosen books (a draft)."""
+    now = utcnow()
+    feed = Feed(kind=PICKS_KIND, token=new_token(), title=title or PICKS_TITLE,
+                created_at=now, updated_at=now)
+    session.add(feed)
+    session.flush()
+    set_picks(session, feed, book_ids, now)
+    return feed
+
+
+def set_picks(session: Session, feed: Feed, book_ids: list[int], now: datetime | None = None) -> None:
+    """The books chosen for the feed. Books already in it keep their date;
+    new ones are dated now (a second apart, in library order), so podcast
+    apps show them as new."""
+    now = now or utcnow()
+    have = {row.book_id: row for row in session.scalars(select(FeedBook).where(FeedBook.feed_id == feed.id))}
+    wanted = [b for b in library_order(session) if b.id in set(book_ids)]
+    for book_id, row in have.items():
+        if book_id not in {b.id for b in wanted}:
+            session.delete(row)
+    for n, book in enumerate(b for b in wanted if b.id not in have):
+        session.add(FeedBook(feed_id=feed.id, book_id=book.id, added_at=now + timedelta(seconds=n)))
+    feed.updated_at = now
+    session.flush()
+
+
+def library_order(session: Session) -> list[Book]:
+    """Every book: by author, then series (in order), then title."""
+    from app.audiobooks import series_order
+    books = list(session.scalars(select(Book)))
+    groups: dict[tuple, list[Book]] = {}
+    for b in books:
+        groups.setdefault(((b.author or "").casefold(), (b.series or "").casefold()), []).append(b)
+    found = []
+    for key in sorted(groups):
+        found += series_order(groups[key]) if key[1] else sorted(groups[key], key=lambda b: b.title.casefold())
+    return found
+
+
+@dataclass
+class Episode:
+    """One book in a feed."""
+    book: Book
+    number: int          # its place: Apple's episode number
+    added: datetime      # UTC: its date in podcast apps
+
+
+def episodes(session: Session, feed: Feed) -> list[Episode]:
+    """The feed's books, in order. Dates: books there when the feed was
+    made count as added then (a second apart, in order); later ones, when
+    they arrived (a series') or were chosen."""
+    if feed.kind == KIND:
+        book = session.get(Book, feed.book_id) if feed.book_id else None
+        books, dates = ([book] if book else []), {}
+    elif feed.kind == SERIES_KIND:
+        from app.audiobooks import in_series
+        group = in_series(session, feed.series or "")
+        books, dates = (group.books if group else []), {}
+        dates = {b.id: b.created_at for b in books if b.created_at > feed.created_at}
+    else:
+        rows = {r.book_id: r.added_at for r in session.scalars(select(FeedBook).where(FeedBook.feed_id == feed.id))}
+        books = [b for b in library_order(session) if b.id in rows]
+        dates = rows
+    return [Episode(b, n, dates.get(b.id) or feed.created_at + timedelta(seconds=n - 1))
+            for n, b in enumerate(books, start=1)]
+
+
 def all_feeds(session: Session) -> list[Feed]:
-    """Every book feed, newest first."""
-    return list(session.scalars(select(Feed).where(Feed.kind == KIND).order_by(Feed.created_at.desc())))
+    """Every audiobook feed, newest first."""
+    return list(session.scalars(select(Feed).where(Feed.kind.in_(KINDS)).order_by(Feed.created_at.desc())))
+
+
+def feed_title(session: Session, feed: Feed) -> str:
+    """A one-book feed is called after its book (as it is now)."""
+    if feed.kind == KIND and feed.book_id:
+        book = session.get(Book, feed.book_id)
+        if book:
+            return book.title
+    return feed.title
+
+
+def books_wanted(session: Session) -> set[int]:
+    """Every book some feed holds (their files are made and kept)."""
+    found: set[int] = set()
+    for feed in all_feeds(session):
+        found |= {e.book.id for e in episodes(session, feed)}
+    return found
 
 
 # Set by app/main.py: where the books' files are, where the made files go,
@@ -309,7 +424,7 @@ def tidy(session: Session) -> None:
     folder = made_folder()
     if not folder.is_dir():
         return
-    wanted = {feed.book_id for feed in session.scalars(select(Feed).where(Feed.kind == KIND))}
+    wanted = books_wanted(session)
     for path in folder.iterdir():
         if path.name.startswith(TEMPORARY):
             path.unlink(missing_ok=True)
@@ -324,8 +439,8 @@ def build_waiting(engine: Engine) -> bool:
     made (or tried), False if there's nothing to do."""
     with Session(engine) as session:
         todo = None
-        for feed in session.scalars(select(Feed).where(Feed.kind == KIND, Feed.book_id.is_not(None))):
-            book = session.get(Book, feed.book_id)
+        for book_id in sorted(books_wanted(session)):
+            book = session.get(Book, book_id)
             p = plan(book) if book else None
             if p is None or (made_folder() / p.name).is_file():
                 continue
@@ -405,15 +520,34 @@ def _clock(seconds: float) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
+def feed_picture(session: Session, feed: Feed, found: list[Episode]) -> str | None:
+    """The podcast's picture: an uploaded one, else its first book's cover."""
+    if feed.art_hash:
+        return feed.art_hash
+    return next((art for e in found if (art := picture(e.book))), None)
+
+
+def feed_description(session: Session, feed: Feed, found: list[Episode]) -> str:
+    if feed.description:
+        return feed.description
+    if feed.kind == KIND:
+        return description(found[0].book) if found else "This book is no longer in the library."
+    if feed.kind == SERIES_KIND:
+        authors = list(dict.fromkeys(e.book.author for e in found if e.book.author))
+        by = f", by {' and '.join(authors)}" if authors else ""
+        return f"The {feed.series} series{by}: one book per episode, in order. From Airwave Archive."
+    return "Audiobooks from Airwave Archive: one book per episode."
+
+
 def rss(session: Session, feed: Feed, base: str) -> bytes:
-    """The book's feed, as RSS (XML), like app/feeds.py's: one episode,
-    the whole book (once its file is made)."""
-    book = session.get(Book, feed.book_id) if feed.book_id else None
-    made = ready_file(book)
-    art = picture(book)
+    """The feed, as RSS (XML), like app/feeds.py's: one episode per book
+    (once its file is made), each with its chapters inside."""
+    found = episodes(session, feed)
+    art = feed_picture(session, feed, found)
     it = f"{{{ITUNES}}}"
-    title = book.title if book else feed.title
-    about = description(book) if book else "This book is no longer in the library."
+    title = feed_title(session, feed)
+    about = feed_description(session, feed, found)
+    authors = list(dict.fromkeys(e.book.author for e in found if e.book.author))
 
     root = ET.Element("rss", {"version": "2.0"})
     channel = _add(root, "channel")
@@ -423,10 +557,10 @@ def rss(session: Session, feed: Feed, base: str) -> bytes:
     _add(channel, "language", "en-us")
     _add(channel, "generator", "Airwave Archive")
     _add(channel, "lastBuildDate", _when(utcnow()))
-    _add(channel, it + "author", (book.author if book else None) or "Airwave Archive")
+    _add(channel, it + "author", feed.author or (authors[0] if len(authors) == 1 else "Airwave Archive"))
     _add(channel, it + "summary", about)
     _add(channel, it + "explicit", "false")
-    _add(channel, it + "type", "serial")
+    _add(channel, it + "type", "serial")    # listed and played in order
     _add(channel, it + "block", "Yes")      # never listed in Apple's directory
     if art:
         url = f"{base}/art/{art}.jpg"
@@ -436,7 +570,10 @@ def rss(session: Session, feed: Feed, base: str) -> bytes:
         _add(image, "title", title)
         _add(image, "link", f"{base}/audiobooks/feeds/{feed.id}")
 
-    if book is not None and made is not None:
+    for e in found:
+        book, made = e.book, ready_file(e.book)
+        if made is None:
+            continue        # (not made yet: it appears once it is)
         entry = _add(channel, "item")
         _add(entry, "title", book.title)
         lines = episode_lines(book)
@@ -446,11 +583,13 @@ def rss(session: Session, feed: Feed, base: str) -> bytes:
         _add(entry, "enclosure", url=f"{base}/feeds/{feed.token}/book/{made.stem}.mp3",
              length=str(made.stat().st_size), type="audio/mpeg")
         _add(entry, "guid", f"airwave-book-{book.id}", isPermaLink="false")
-        _add(entry, "pubDate", _when(feed.created_at))
+        _add(entry, "pubDate", _when(e.added))
         _add(entry, f"{{{PODCAST}}}chapters", url=f"{base}/feeds/{feed.token}/book/{made.stem}.json",
              type="application/json+chapters")
-        _add(entry, it + "episode", "1")
+        _add(entry, it + "episode", str(e.number))
         _add(entry, it + "episodeType", "full")
+        if (cover := picture(book)) and cover != art:
+            _add(entry, it + "image", href=f"{base}/art/{cover}.jpg")
         p = plan(book)
         if p is not None:
             _add(entry, it + "duration", str(round(p.seconds)))
@@ -459,11 +598,14 @@ def rss(session: Session, feed: Feed, base: str) -> bytes:
 
 
 def feed_file(session: Session, feed: Feed, stem: str) -> Path | None:
-    """The made file at this name, if it's this feed's book's."""
-    if feed.book_id is None or not stem.startswith(f"book-{feed.book_id}-"):
+    """The made file at this name, if it's one of this feed's books'."""
+    parts = stem.split("-")
+    if len(parts) != 3 or parts[0] != "book" or not parts[1].isdigit() or "/" in stem:
+        return None
+    if int(parts[1]) not in {e.book.id for e in episodes(session, feed)}:
         return None
     path = made_folder() / f"{stem}.mp3"
-    return path if "/" not in stem and path.is_file() else None
+    return path if path.is_file() else None
 
 
 _CHAPTERS: dict[tuple[str, float], dict] = {}

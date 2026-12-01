@@ -667,7 +667,9 @@ def test_a_feed_of_a_book(client):
     # The chapters, as they'll be marked inside the book's one file.
     assert re.findall(r'<td class="num">\d+</td><td>([^<]+)</td>', page) == [
         "Prologue", "Toward the Eternal Fires", "A Strange World"]
-    assert ("the book's file" in page or "ffmpeg isn't installed" in page) and re.search(r'name="published" value="1"\s+disabled', page)
+    # (The progress line replaces only itself, never the whole page.)
+    assert 'hx-target="this" hx-swap="outerHTML"' in page or "ffmpeg isn't installed" in page
+    assert ('id="book-feed-making"' in page or "ffmpeg isn't installed" in page) and re.search(r'name="published" value="1"\s+disabled', page)
     # Only one feed per book; the book links it now.
     again = client.post(f"/audiobooks/books/{book_id}/feed", follow_redirects=False)
     assert again.headers["location"] == f"/audiobooks/feeds/{feed_id}"
@@ -737,3 +739,97 @@ def test_making_a_books_file(client):
     listed = bookfeeds.chapters_json(made)["chapters"]
     assert [c["title"] for c in listed] == ["Prologue", "Toward the Eternal Fires", "A Strange World"]
     assert listed[0]["startTime"] == 0 and listed[1]["startTime"] == pytest.approx(p.chapters[1].start, abs=0.1)
+
+
+def two_in_a_series(client):
+    """Two books of a series (book 2 filed first), and one on its own."""
+    librivox(client.books / "Edgar Rice Burroughs" / "Pellucidar" / "2 - Pellucidar",
+             chapters=("01 - The Return", "02 - Lost"))
+    librivox(client.books / "Edgar Rice Burroughs" / "Pellucidar" / "1 - At the Earth's Core")
+    tagged_mp3(client.books / "Jane Austen" / "Emma" / "01.mp3", title="Chapter 1")
+    audiobooks.scan_soon()
+    client.get("/audiobooks/books")
+    with Session(client.engine) as session:
+        return {b.title: b.id for b in session.scalars(select(Book))}
+
+
+def made_up_files(client, feed_id):
+    """As if the builder had made every book's file (no ffmpeg needed)."""
+    from app import bookfeeds
+    from app.db import Feed
+    with Session(client.engine) as session:
+        feed = session.get(Feed, feed_id)
+        bookfeeds.made_folder().mkdir(parents=True, exist_ok=True)
+        for e in bookfeeds.episodes(session, feed):
+            (bookfeeds.made_folder() / bookfeeds.plan(e.book).name).write_bytes(b"mp3" * 10)
+        return feed.token
+
+
+def test_a_feed_of_a_series(client):
+    ids = two_in_a_series(client)
+    page = client.get("/audiobooks/series?name=Pellucidar").text
+    assert 'action="/audiobooks/series/feed"' in page and "Make a podcast feed" in page
+    sent = client.post("/audiobooks/series/feed", data={"name": "pellucidar"}, follow_redirects=False)
+    feed_id = int(re.search(r"/audiobooks/feeds/(\d+)\?made=1", sent.headers["location"])[1])
+    page = client.get(f"/audiobooks/feeds/{feed_id}").text
+    assert "Every book of the" in page
+    # One episode per book, in series order.
+    assert re.findall(r'<a class="title" href="/audiobooks/books/\d+">([^<]+)</a>', page) == [
+        "At the Earth&#39;s Core", "Pellucidar"]
+    assert f'href="/audiobooks/feeds/{feed_id}">Its podcast feed' in client.get("/audiobooks/series?name=Pellucidar").text
+    again = client.post("/audiobooks/series/feed", data={"name": "Pellucidar"}, follow_redirects=False)
+    assert again.headers["location"] == f"/audiobooks/feeds/{feed_id}"
+    token = made_up_files(client, feed_id)
+    client.post(f"/feeds/{feed_id}/publish", data={"published": "1"})
+    xml = client.get(f"/feeds/{token}/feed.xml").text
+    assert "<title>Pellucidar</title>" in xml
+    assert re.findall(r"<item>\s*<title>([^<]+)</title>", xml) == ["At the Earth's Core", "Pellucidar"]
+    assert re.findall(r"<itunes:episode>(\d+)</itunes:episode>", xml) == ["1", "2"]
+    for n, book_id in enumerate((ids["At the Earth's Core"], ids["Pellucidar"])):
+        assert f"airwave-book-{book_id}<" in xml
+    # Each book's file plays from the feed; a book outside it doesn't.
+    url = re.findall(r'enclosure url="http://testserver(/feeds/[^"]+)"', xml)[1]
+    assert client.get(url).status_code == 200
+    from app import bookfeeds
+    with Session(client.engine) as session:
+        emma = bookfeeds.plan(session.get(Book, ids["Emma"]))
+    (bookfeeds.made_folder() / emma.name).write_bytes(b"x")
+    assert client.get(f"/feeds/{token}/book/{emma.name}").status_code == 404
+    assert "Series: Pellucidar · 2 books" in client.get("/audiobooks/feeds").text
+
+
+def test_a_feed_of_chosen_books(client):
+    ids = two_in_a_series(client)
+    page = client.get("/audiobooks/feeds/new").text
+    assert page.count('name="ids"') == 3
+    assert "Tick at least one book." in client.post("/audiobooks/feeds/new", data={"title": "x"}).text
+    sent = client.post("/audiobooks/feeds/new", follow_redirects=False,
+                       data={"title": "", "ids": [ids["Emma"], ids["Pellucidar"]]})
+    feed_id = int(re.search(r"/audiobooks/feeds/(\d+)\?made=1", sent.headers["location"])[1])
+    page = client.get(f"/audiobooks/feeds/{feed_id}").text
+    assert "<h1>My audiobooks</h1>" in page and "Choose books…" in page
+    # In library order: by author (as written), then series, then title.
+    assert re.findall(r'<a class="title" href="/audiobooks/books/\d+">([^<]+)</a>', page) == ["Pellucidar", "Emma"]
+    token = made_up_files(client, feed_id)
+    client.post(f"/feeds/{feed_id}/publish", data={"published": "1"})
+    first = client.get(f"/feeds/{token}/feed.xml").text
+    assert re.findall(r"<item>\s*<title>([^<]+)</title>", first) == ["Pellucidar", "Emma"]
+    # Adding a book later: it's dated then (new in podcast apps); the others keep theirs.
+    dates = dict(re.findall(r"<title>([^<]+)</title>[\s\S]*?<pubDate>([^<]+)</pubDate>", first.split("<item>", 1)[1]))
+    picks = client.get(f"/audiobooks/feeds/{feed_id}/books").text
+    assert len(re.findall(r'name="ids" value="\d+" checked>', picks)) == 2
+    sent = client.post(f"/audiobooks/feeds/{feed_id}/books", follow_redirects=False,
+                       data={"title": "Bedtime", "ids": [ids["Emma"], ids["Pellucidar"], ids["At the Earth's Core"]]})
+    assert sent.headers["location"] == f"/audiobooks/feeds/{feed_id}?saved=1"
+    made_up_files(client, feed_id)
+    xml = client.get(f"/feeds/{token}/feed.xml").text
+    assert "<title>Bedtime</title>" in xml
+    assert re.findall(r"<item>\s*<title>([^<]+)</title>", xml) == ["At the Earth's Core", "Pellucidar", "Emma"]
+    later = dict(re.findall(r"<title>([^<]+)</title>[\s\S]*?<pubDate>([^<]+)</pubDate>", xml.split("<item>", 1)[1]))
+    assert later["Pellucidar"] == dates["Pellucidar"] and later["Emma"] == dates["Emma"]
+    # Taking one out.
+    client.post(f"/audiobooks/feeds/{feed_id}/books", data={"title": "Bedtime", "ids": [ids["Emma"]]})
+    assert re.findall(r"<item>\s*<title>([^<]+)</title>", client.get(f"/feeds/{token}/feed.xml").text) == ["Emma"]
+    # Deleting the feed leaves the books.
+    client.post(f"/feeds/{feed_id}/delete", data={"confirm": "yes"})
+    assert len(books(client)) == 3
