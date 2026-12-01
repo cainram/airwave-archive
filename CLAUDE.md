@@ -196,7 +196,8 @@ These come from the plan and should not be changed without the owner's OK:
 - `app/bulk.py`: editing many episodes at once, and renaming a series
 - `app/csvimport.py`: importing episode logs from CSV spreadsheets
   (reading, matching rows to episodes, preview, saving)
-- `app/inbox.py`: the upload inbox (saving uploads safely, listing what
+- `app/inbox.py`: the upload inboxes, one per kind (`inbox/radio`,
+  `inbox/audiobooks`; `InboxItem.kind`), sharing this code (saving uploads safely, listing what
   waits, guessing details, rejecting, adding approved files to the
   library next to their series; extra details from imports, spotting
   episodes already in the library by ID, rejoining parts)

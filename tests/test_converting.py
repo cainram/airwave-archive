@@ -23,11 +23,11 @@ WEBM = "The Lone Ranger 1941-01-01 - Hi-Yo Silver.webm"
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     import app.main as main
-    lib, box = tmp_path / "library", tmp_path / "inbox"
+    lib, box = tmp_path / "library", tmp_path / "inbox" / "radio"   # (radio's inbox)
     lib.mkdir()
-    box.mkdir()
+    box.mkdir(parents=True)
     monkeypatch.setattr(main, "LIBRARY_DIR", lib)
-    monkeypatch.setattr(main, "INBOX_DIR", box)
+    monkeypatch.setattr(main, "INBOX_DIR", box.parent)
     monkeypatch.setattr(main, "_engine", make_engine(tmp_path / "data" / "airwave.db"))
     client = TestClient(main.app)
     client.get("/")
@@ -83,14 +83,14 @@ def test_an_upload_is_queued_and_converted(client, pretend):
     data[key] = "Hi-Yo Silver, Away!"
     client.post("/inbox", data=data)
 
-    assert converting.convert_next(engine(), client.box) is True
+    assert converting.convert_next(engine(), client.box.parent) is True
     assert pretend == [WEBM]
     names = sorted(p.name for p in client.box.iterdir())
     assert names == ["The Lone Ranger 1941-01-01 - Hi-Yo Silver.mp3"]      # original deleted
     new = item(names[0])
     assert new.title == "Hi-Yo Silver, Away!" and new.series == "The Lone Ranger"   # details kept
     assert new.air_year == 1941 and new.convert_status is None and new.convert_json is None
-    assert converting.convert_next(engine(), client.box) is False         # nothing left
+    assert converting.convert_next(engine(), client.box.parent) is False         # nothing left
     # It's an ordinary waiting file now: it plays and can be added.
     page = client.get("/inbox").text
     assert "Converting 1 file" not in page and ">Add to library</button>" in page
@@ -129,7 +129,7 @@ def test_several_helpers_never_convert_the_same_file(client, pretend, monkeypatc
     monkeypatch.setattr(convert, "run", run)
 
     def helper():
-        while converting.convert_next(engine(), client.box):
+        while converting.convert_next(engine(), client.box.parent):
             pass
     helpers = [threading.Thread(target=helper) for _ in range(3)]
     for h in helpers:
@@ -154,8 +154,8 @@ def test_the_converting_box_updates_itself(client, pretend):
         row.convert_status, row.convert_progress = "converting", 0.42
         session.commit()
     assert 'value="42"' in client.get("/inbox/converting").text
-    converting.recover(engine(), client.box)          # (as after a restart)
-    converting.convert_next(engine(), client.box)
+    converting.recover(engine(), client.box.parent)          # (as after a restart)
+    converting.convert_next(engine(), client.box.parent)
     done = client.get("/inbox/converting").text
     assert "Converting finished" in done and 'form="inbox-form"' in done and "hx-get" not in done
 
@@ -167,7 +167,7 @@ def test_a_failure_keeps_the_original(client, pretend, monkeypatch):
     monkeypatch.setattr(convert, "run", broken)
     (client.box / WEBM).write_bytes(b"pretend")
     client.get("/inbox")
-    converting.convert_next(engine(), client.box)
+    converting.convert_next(engine(), client.box.parent)
     assert [p.name for p in client.box.iterdir()] == [WEBM]       # no half-made file left
     row = item(WEBM)
     assert row.convert_status == "failed" and "Invalid data" in row.convert_error
@@ -181,7 +181,7 @@ def test_a_new_file_that_fails_its_check(client, pretend, monkeypatch):
     monkeypatch.setattr(convert, "check", lambda plan, made: "The new file couldn't be opened.")
     (client.box / WEBM).write_bytes(b"pretend")
     client.get("/inbox")
-    converting.convert_next(engine(), client.box)
+    converting.convert_next(engine(), client.box.parent)
     assert [p.name for p in client.box.iterdir()] == [WEBM]
     assert item(WEBM).convert_error == "The new file couldn't be opened."
 
@@ -192,7 +192,7 @@ def test_cancelling(client, pretend):
     sent = client.post(f"/inbox/{item(WEBM).id}/convert/cancel", data=form(client), follow_redirects=False)
     assert sent.status_code == 303
     assert item(WEBM).convert_status == "cancelled"
-    assert converting.convert_next(engine(), client.box) is False and pretend == []
+    assert converting.convert_next(engine(), client.box.parent) is False and pretend == []
     page = client.get("/inbox").text
     assert "Converting cancelled" in page and "Try again" in page and "Converting 1 file" not in page
     assert item(WEBM).convert_status == "cancelled"               # a page visit doesn't requeue it
@@ -209,7 +209,7 @@ def test_cancelling_midway_stops_ffmpeg(client, pretend, monkeypatch):
     monkeypatch.setattr(convert, "run", slow)
     (client.box / WEBM).write_bytes(b"pretend")
     client.get("/inbox")
-    converting.convert_next(engine(), client.box)
+    converting.convert_next(engine(), client.box.parent)
     assert [p.name for p in client.box.iterdir()] == [WEBM]
     assert item(WEBM).convert_status == "cancelled"
 
@@ -218,7 +218,7 @@ def test_rejecting_while_waiting(client, pretend):
     (client.box / WEBM).write_bytes(b"pretend")
     client.get("/inbox")
     client.post(f"/inbox/{item(WEBM).id}/reject")
-    assert converting.convert_next(engine(), client.box) is False and list(client.box.iterdir()) == []
+    assert converting.convert_next(engine(), client.box.parent) is False and list(client.box.iterdir()) == []
 
 
 def test_after_a_restart(client, pretend):
@@ -228,7 +228,7 @@ def test_after_a_restart(client, pretend):
     with Session(engine()) as session:
         session.scalar(select(InboxItem)).convert_status = "converting"
         session.commit()
-    converting.recover(engine(), client.box)
+    converting.recover(engine(), client.box.parent)
     assert item(WEBM).convert_status == "waiting"
     assert not (client.box / ".converting-abc123.mp3").exists()
 
@@ -237,7 +237,7 @@ def test_a_name_thats_taken_gets_a_number(client, pretend):
     make_wav(client.box / "Show.mp3", 1)
     (client.box / "Show.webm").write_bytes(b"pretend")
     client.get("/inbox")
-    converting.convert_next(engine(), client.box)
+    converting.convert_next(engine(), client.box.parent)
     assert sorted(p.name for p in client.box.iterdir()) == ["Show (2).mp3", "Show.mp3"]
 
 
@@ -257,7 +257,7 @@ def test_really_converting(client, tmp_path, name, codec, becomes):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp_path / "tone.wav"),
                     "-metadata", "title=The Tone", *codec, str(client.box / name)], check=True)
     client.get("/inbox")
-    assert converting.convert_next(engine(), client.box) is True
+    assert converting.convert_next(engine(), client.box.parent) is True
     assert [p.name for p in client.box.iterdir()] == [becomes]
     new = item(becomes)
     assert 2.5 < new.duration_seconds < 3.5 and new.title == "The Tone"
@@ -304,7 +304,7 @@ def library_picture(client, name) -> str | None:
 def test_a_still_picture_becomes_the_artwork(client, tmp_path, name, picture, codecs, becomes, artwork):
     make_video(tmp_path, client.box / name, picture, *codecs)
     client.get("/inbox")
-    assert converting.convert_next(engine(), client.box) is True
+    assert converting.convert_next(engine(), client.box.parent) is True
     assert [p.name for p in client.box.iterdir()] == [becomes]       # no picture files left over
     new = item(becomes)
     assert 11 < new.duration_seconds < 13                            # the sound is all there

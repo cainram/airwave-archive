@@ -58,6 +58,7 @@ NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 LEADING_NUMBER = re.compile(r"^\s*(\d+)")
 # A chapter number at the start of a title: "01 - Kidnapped", "1. Kidnapped",
 # "Chapter 1: Kidnapped", "01 Kidnapped" (the rest is the title).
+CHAPTER_WORD = re.compile(r"^\s*(?:chapter|chap\.?|ch\.?)\s*\d+\s*(?:[-–—.:_)]+\s*|\s)(\S.*)$", re.IGNORECASE)
 NUMBERED_TITLE = re.compile(
     r"^\s*(?:(?:chapter|chap\.?|ch\.?|part|track)\s*)?\d+\s*(?:[-–—.:_)]+\s*|\s)(\S.*)$", re.IGNORECASE)
 SCAN_EVERY = 30          # seconds between automatic scans
@@ -133,11 +134,13 @@ def chapter_title(f) -> str:
 def without_numbers(titles: list[str]) -> list[str]:
     """Titles without the chapter numbers they start with ("01 - Kidnapped"
     -> "Kidnapped"): the app numbers chapters itself. Only when every title
-    has one, so a title that just starts with a number ("1984") is kept."""
+    has one, so a title that just starts with a number ("1984") is kept.
+    Then "Chapter 6:" comes off any title that still has it (as in LibriVox's
+    "07 - Chapter 6: The Island of Love", after "01 - Prologue")."""
     found = [NUMBERED_TITLE.match(t) for t in titles]
-    if not titles or not all(found):
-        return titles
-    return [m.group(1).strip() for m in found]
+    if titles and all(found):
+        titles = [m.group(1).strip() for m in found]
+    return [m.group(1).strip() if (m := CHAPTER_WORD.match(t)) else t for t in titles]
 
 
 def own_titles(files: list) -> dict:
@@ -534,33 +537,50 @@ def _book_genre(item: InboxItem) -> bool:
     return (item.tags.get("genre") or "").strip().casefold() in BOOK_GENRES
 
 
-def waiting_books(items: list[InboxItem], said_radio: bool = False) -> list[Waiting]:
-    """Waiting files that look like an audiobook: files sharing an album
-    tag, or a book on its own (an M4B file, or a genre of "Audiobook").
-    Only a guess: the owner says yes or no.
+def _book_name(item: InboxItem) -> str:
+    """The book a waiting file belongs to: its album, or (for a book in
+    one file, an M4B or one marked "Audiobook") its title or name."""
+    album = " ".join((item.tags.get("album") or "").split())
+    if not album and (item.name.lower().endswith(".m4b") or _book_genre(item)):
+        album = " ".join((item.tags.get("title") or Path(item.name).stem).split())
+    return album
+
+
+def _strong_book_sign(item: InboxItem) -> bool:
+    return (item.name.lower().endswith(".m4b") or _book_genre(item)
+            or bool(LIBRIVOX_NAME.match(item.name)))
+
+
+def _waiting(members: list[InboxItem], reasons: list[str]) -> Waiting:
+    first = members[0]
+    album = _book_name(first)
+    artists = Counter(m.tags.get("artist") for m in members if m.tags.get("artist"))
+    return Waiting(album=album, author=artists.most_common(1)[0][0] if artists else None,
+                   ids=[m.id for m in members],
+                   seconds=sum(m.duration_seconds or 0 for m in members), reasons=reasons)
+
+
+def waiting_books(items: list[InboxItem]) -> list[Waiting]:
+    """Files in radio's inbox that look like an audiobook (for the nudge
+    to move them to the Audiobooks inbox): files sharing an album tag, or
+    a book on its own (an M4B file, or a genre of "Audiobook"). Only a
+    guess: nothing moves without the owner's click.
 
     Signs of a book: M4B files, a genre of "Audiobook", LibriVox's file
     names, chapters sharing an album. Signs of radio: air dates (worked
     out from the files), which outweigh a shared album; an album that's
-    just their series; files from an Airwave export. Files the owner said
-    are radio aren't guessed again (``said_radio``: only those, to offer
-    taking it back), and nor are ones that need converting."""
+    just their series; files from an Airwave export. Files that need
+    converting aren't guessed."""
     groups: dict[str, list[InboxItem]] = defaultdict(list)
     for item in items:
-        if (item.kind == "radio") != said_radio or "uid" in item.extra \
-                or convert.needs_converting(item.name):
+        if "uid" in item.extra or convert.needs_converting(item.name):
             continue
-        album = " ".join((item.tags.get("album") or "").split())
-        single = item.name.lower().endswith(".m4b") or _book_genre(item)
-        if not album and single:      # a book in one file, without an album
-            album = " ".join((item.tags.get("title") or Path(item.name).stem).split())
+        album = _book_name(item)
         if album:
             groups[album.casefold()].append(item)
     found = []
     for members in groups.values():
-        first = members[0]
-        album = " ".join((first.tags.get("album") or first.tags.get("title")
-                          or Path(first.name).stem).split())
+        album = _book_name(members[0])
         m4b = all(m.name.lower().endswith(".m4b") for m in members)
         genre = all(_book_genre(m) for m in members)
         librivox = len(members) > 1 and all(LIBRIVOX_NAME.match(m.name) for m in members)
@@ -580,12 +600,34 @@ def waiting_books(items: list[InboxItem], said_radio: bool = False) -> list[Wait
         if m4b:
             reasons.append("M4B is an audiobook format")
         if genre:
-            reasons.append(f"the genre is “{first.tags['genre'].strip()}”")
-        artists = Counter(m.tags.get("artist") for m in members if m.tags.get("artist"))
-        found.append(Waiting(album=album, author=artists.most_common(1)[0][0] if artists else None,
-                             ids=[m.id for m in members],
-                             seconds=sum(m.duration_seconds or 0 for m in members), reasons=reasons))
+            reasons.append(f"the genre is “{members[0].tags['genre'].strip()}”")
+        found.append(_waiting(members, reasons))
     return sorted(found, key=lambda w: w.album.casefold())
+
+
+def inbox_books(items: list[InboxItem]) -> tuple[list[Waiting], list[InboxItem]]:
+    """The Audiobooks inbox's files as books: files sharing an album are
+    one book (and an M4B, or a file marked "Audiobook", is one on its
+    own). The rest (no album, or still converting) are listed on their
+    own, for "File some as an audiobook…"."""
+    groups: dict[str, list[InboxItem]] = defaultdict(list)
+    loose = []
+    for item in items:
+        album = "" if convert.needs_converting(item.name) else _book_name(item)
+        if album:
+            groups[album.casefold()].append(item)
+        else:
+            loose.append(item)
+    books = sorted((_waiting(members, []) for members in groups.values()),
+                   key=lambda w: w.album.casefold())
+    return books, loose
+
+
+def looks_like_radio(items: list[InboxItem]) -> list[InboxItem]:
+    """Files in the Audiobooks inbox that look like radio recordings (for
+    the nudge to move them to radio's inbox): ones with an air date, or
+    from an Airwave export, with nothing saying "book"."""
+    return [i for i in items if (i.air_year or "uid" in i.extra) and not _strong_book_sign(i)]
 
 
 def read_form(form) -> tuple[dict, dict]:

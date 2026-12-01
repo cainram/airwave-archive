@@ -45,8 +45,8 @@ def cover(path, colour="red"):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     import app.main as main
-    for name in ("library", "inbox", "audiobooks"):
-        (tmp_path / name).mkdir()
+    for name in ("library", "inbox/audiobooks", "inbox/radio", "audiobooks"):
+        (tmp_path / name).mkdir(parents=True)
     make_mp3(tmp_path / "library" / "Suspense" / "a.mp3")
     monkeypatch.setattr(main, "LIBRARY_DIR", tmp_path / "library")
     monkeypatch.setattr(main, "INBOX_DIR", tmp_path / "inbox")
@@ -56,7 +56,8 @@ def client(tmp_path, monkeypatch):
     client = TestClient(main.app)
     client.engine = main._engine
     client.books = tmp_path / "audiobooks"
-    client.inbox = tmp_path / "inbox"
+    client.inbox = tmp_path / "inbox" / "audiobooks"     # the Audiobooks inbox
+    client.radio_inbox = tmp_path / "inbox" / "radio"
     return client
 
 
@@ -123,6 +124,11 @@ def test_chapter_numbers_come_off_titles():
         "One", "Two", "Three", "Four", "Five", "Six"]
     assert off(["1984", "Animal Farm"]) == ["1984", "Animal Farm"]       # not all numbered
     assert off(["Chapter 1", "Chapter 2"]) == ["Chapter 1", "Chapter 2"]  # nothing left: kept
+    # Two numbers (LibriVox's way): both come off. "Chapter N" comes off on its own.
+    assert off(["01 - Prologue & Introduction", "02 - Chapter 1: Stellara", "07 - Chapter 6: The Island"]) == [
+        "Prologue & Introduction", "Stellara", "The Island"]
+    assert off(["Prologue", "Chapter 1: Stellara", "Part 2: The Return"]) == [
+        "Prologue", "Stellara", "Part 2: The Return"]
     assert audiobooks.chapter_title(F("x.mp3", "Chapter 9")) == "Chapter 9"
 
 
@@ -223,88 +229,119 @@ def test_radio_doesnt_see_books(client):
 
 # ----------------------------------------------------------- from the inbox
 
-def guesses(page):
-    """The books the inbox offers: (title, author) each."""
-    return re.findall(r'This looks like an audiobook:</strong> <em>([^<]+)</em>(?:, ([^\n<]+))?', page)
+def nudges(page):
+    """Radio's inbox's lines about files that look like an audiobook."""
+    return re.findall(r'<em>([^<]+)</em>(?: \(([^)]+)\))? looks like an audiobook', page)
 
 
 def radio_cards(page):
     return re.findall(r'aria-label="Listen to ([^"]+)"', page)
 
 
-def test_the_inbox_offers_a_book(client):
+def test_the_audiobooks_inbox(client):
     librivox(client.inbox)
-    # A radio series' files share an album that's just their series: not offered.
+    make_mp3(client.inbox / "loose.mp3")
+    page = client.get("/audiobooks/inbox").text
+    # The book is open straight away, as chapter cards.
+    assert '<h2 id="filing"><em>At the Earth&#39;s Core</em></h2>' in page
+    assert len(cards(page)) == 3 and "Update Chapter Order" in page
+    assert "Other files waiting in the inbox (1)" in page and "loose.mp3" in page
+    assert "Also waiting" not in page
+    # Another book waiting is listed, to open instead.
     for n in (1, 2):
-        tagged_mp3(client.inbox / f"suspense{n}.mp3", title=f"Episode {n}", artist="Suspense", album="Suspense")
-    page = client.get("/inbox").text
-    assert guesses(page) == [("At the Earth&#39;s Core", "Edgar Rice Burroughs")]
-    assert "Because the files share an album and their names are like LibriVox&#39;s." in page
-    assert 'href="/inbox/book?album=At%20the%20Earth%27s%20Core"' in page
-    # The book's files aren't among the radio recordings.
-    assert sorted(radio_cards(page)) == ["suspense1.mp3", "suspense2.mp3"]
-    assert "Radio recordings (2)" in page and "Add all 2 to library" in page
-
-
-def test_add_all_leaves_the_book(client):
-    librivox(client.inbox)
-    make_mp3(client.inbox / "Suspense 1947-03-12 The Hitchhiker.mp3")
-    client.get("/inbox")
-    client.post("/inbox/series-all", data={"series_all": "Suspense"})
-    client.post("/inbox/add-all", data={})
-    assert sorted(ids_of(client)) == ["earthscore_00_burroughs_64kb.mp3", "earthscore_01_burroughs_64kb.mp3",
-                                      "earthscore_02_burroughs_64kb.mp3"]
+        tagged_mp3(client.inbox / f"emma{n}.mp3", title=f"Chapter {n}", artist="Jane Austen", album="Emma")
+    page = client.get("/audiobooks/inbox").text
+    assert "Also waiting (1)" in page and 'href="/audiobooks/inbox?album=Emma"' in page
+    emma = client.get("/audiobooks/inbox?album=Emma").text
+    assert '<h2 id="filing"><em>Emma</em></h2>' in emma and len(cards(emma)) == 2
+    assert 'href="/audiobooks/inbox?album=At%20the%20Earth%27s%20Core"' in emma
+    for n in (1, 2):
+        (client.inbox / f"emma{n}.mp3").unlink()
+    page = client.get("/audiobooks/inbox").text
+    # Radio's inbox doesn't show them, and its menu count is its own.
+    radio = client.get("/inbox").text
+    assert "The inbox is empty." in radio and "earthscore" not in radio
+    assert '<span class="menu-count"><span class="visually-hidden">, </span>4<' in page
+    assert 'class="menu-count"' not in radio.split('id="menu"')[1].split("</nav>")[0]
+    # Rejecting a waiting book deletes its files from the inbox.
     with Session(client.engine) as session:
-        assert all(i.series != "Suspense" for i in session.scalars(select(InboxItem)))
+        ids = [i.id for i in session.scalars(select(InboxItem)) if i.name.startswith("earthscore")]
+    client.post("/audiobooks/inbox/reject", data={"ids": ids})
+    assert sorted(p.name for p in client.inbox.iterdir()) == ["loose.mp3"]
 
 
-def test_no_its_radio(client):
+def test_uploading_to_the_audiobooks_inbox(client):
+    import io
+    make_mp3(client.inbox.parent.parent / "tmp.mp3")
+    sent = client.post("/audiobooks/inbox/upload", follow_redirects=False, files=[
+        ("files", ("book.m4b", (client.inbox.parent.parent / "tmp.mp3").read_bytes(), "audio/mp4"))])
+    assert sent.status_code == 303 and sent.headers["location"].startswith("/audiobooks/inbox?uploaded=1")
+    assert [p.name for p in client.inbox.iterdir()] == ["book.m4b"]
+    assert not list(client.radio_inbox.iterdir())
+    # A name taken in radio's inbox isn't used in the Audiobooks one.
+    make_mp3(client.radio_inbox / "show.mp3")
+    client.post("/audiobooks/inbox/upload", files=[("files", ("show.mp3", b"x" * 500, "audio/mpeg"))])
+    assert sorted(p.name for p in client.inbox.iterdir()) == ["book.m4b", "show (2).mp3"]
+
+
+def test_the_nudge_in_radios_inbox(client):
+    librivox(client.radio_inbox)
+    # A radio series' files share an album that's just their series: no nudge.
+    for n in (1, 2):
+        tagged_mp3(client.radio_inbox / f"suspense{n}.mp3", title=f"Episode {n}", artist="Suspense",
+                   album="Suspense")
+    page = client.get("/inbox").text
+    assert nudges(page) == [("At the Earth&#39;s Core", "Edgar Rice Burroughs")]
+    # The files stay radio's (and are added like any others) until moved.
+    assert len(radio_cards(page)) == 5 and "Add all 5 to library" in page
+    ids = re.findall(r'name="to" value="audiobooks">\s*((?:<input type="hidden" name="ids" value="\d+">)+)', page)
+    ids = re.findall(r'value="(\d+)"', ids[0])
+    sent = client.post("/inbox/move", data={"to": "audiobooks", "ids": ids}, follow_redirects=False)
+    assert sent.headers["location"] == "/audiobooks/inbox?moved=3"
+    assert sorted(p.name for p in client.radio_inbox.iterdir()) == ["suspense1.mp3", "suspense2.mp3"]
+    assert len(list(client.inbox.iterdir())) == 3
+    assert "Moved 3 files here from radio's inbox." in client.get(sent.headers["location"]).text
+    assert nudges(client.get("/inbox").text) == []
+
+
+def test_the_nudge_in_the_audiobooks_inbox(client):
+    make_mp3(client.inbox / "Suspense 1947-03-12 The Hitchhiker.mp3")
     librivox(client.inbox)
-    page = client.get("/inbox").text
-    ids = re.findall(r'name="ids" value="(\d+)"', page)
-    assert len(ids) == 3 and radio_cards(page) == []
-    assert "The inbox is empty." not in page and "Clear the inbox" in page
-    sent = client.post("/inbox/radio", data={"ids": ids}, follow_redirects=False)
-    assert sent.status_code == 303
-    page = client.get("/inbox").text
-    assert guesses(page) == [] and len(radio_cards(page)) == 3
-    # It can still be filed as a book by hand.
-    assert '<a class="button" href="/inbox/book">File some as an audiobook…</a>' in page
-    # Or taken back: it's a book after all.
-    assert "You said <em>At the Earth&#39;s Core</em> (Edgar Rice Burroughs) is radio" in page
-    sent = client.post("/inbox/a-book-after-all", data={"ids": ids, "album": "At the Earth's Core"},
-                       follow_redirects=False)
-    assert sent.headers["location"] == "/inbox/book?album=At+the+Earth%27s+Core"
-    assert len(cards(client.get(sent.headers["location"]).text)) == 3
-    page = client.get("/inbox").text
-    assert guesses(page) == [("At the Earth&#39;s Core", "Edgar Rice Burroughs")] and "You said" not in page
+    page = client.get("/audiobooks/inbox").text
+    assert "1 file looks like radio" in page
+    item = re.search(r'name="to" value="radio">\s*<input type="hidden" name="ids" value="(\d+)">', page).group(1)
+    sent = client.post("/inbox/move", data={"to": "radio", "ids": [item]}, follow_redirects=False)
+    assert sent.headers["location"] == "/inbox?moved=1"
+    assert [p.name for p in client.radio_inbox.iterdir()] == ["Suspense 1947-03-12 The Hitchhiker.mp3"]
+    assert "Moved 1 file here from the Audiobooks inbox." in client.get("/inbox?moved=1").text
 
 
 def test_other_signs_of_a_book(client):
+    box = client.radio_inbox
     # One M4B file is a book (named after its title tag, or its file).
-    make_mp3(client.inbox / "Pride and Prejudice.m4b")
+    make_mp3(box / "Pride and Prejudice.m4b")
     # So is one with an "Audiobook" genre.
-    tagged_mp3(client.inbox / "emma.mp3", title="Emma", artist="Jane Austen", genre="Audiobook")
+    tagged_mp3(box / "emma.mp3", title="Emma", artist="Jane Austen", genre="Audiobook")
     # Files sharing an album, but dated like radio: not a book.
     for day in (12, 19):
-        tagged_mp3(client.inbox / f"Lux Radio Theatre 1947-03-{day}.mp3", album="Lux Classics")
+        tagged_mp3(box / f"Lux Radio Theatre 1947-03-{day}.mp3", album="Lux Classics")
     # Unless something says "book" anyway.
     for n in (1, 2):
-        tagged_mp3(client.inbox / f"Chapter 1947-0{n}-01.mp3", album="Dated Book", genre="Audiobook")
+        tagged_mp3(box / f"Chapter 1947-0{n}-01.mp3", album="Dated Book", genre="Audiobook")
     page = client.get("/inbox").text
-    assert guesses(page) == [("Dated Book", ""), ("Emma", "Jane Austen"), ("Pride and Prejudice", "")]
-    assert "M4B is an audiobook format" in page and "the genre is “Audiobook”" in page
-    assert len(radio_cards(page)) == 2
-    # And the filing form finds a book named after its file.
-    form = client.get("/inbox/book?album=Pride and Prejudice").text
-    assert 'value="Pride and Prejudice"' in form and "Pride and Prejudice.m4b" in form
+    assert nudges(page) == [("Dated Book", ""), ("Emma", "Jane Austen"), ("Pride and Prejudice", "")]
+    # In the Audiobooks inbox, the filing form finds a book named after its file.
+    make_mp3(client.inbox / "Persuasion.m4b")
+    client.get("/audiobooks/inbox")
+    form = client.get("/audiobooks/inbox?album=Persuasion").text
+    assert 'value="Persuasion"' in form and "Persuasion.m4b" in form
 
 
 def test_the_form(client):
     librivox(client.inbox)
     make_mp3(client.inbox / "other.mp3")
-    client.get("/inbox")
-    page = client.get("/inbox/book?album=At the Earth's Core").text
+    client.get("/audiobooks/inbox")
+    page = client.get("/audiobooks/inbox").text
     assert 'value="At the Earth&#39;s Core"' in page and 'value="Edgar Rice Burroughs"' in page
     assert cards(page) == [("1", "Prologue"), ("2", "Toward the Eternal Fires"),
                            ("3", "A Strange World")]
@@ -313,7 +350,10 @@ def test_the_form(client):
     assert page.index('name="refresh" value="1" tabindex="-1"') < page.index(">Leave out<")
     assert "It goes into the folder <strong>Edgar Rice Burroughs/At the Earth&#39;s Core</strong>" in page
     # On a phone, it's for a computer.
-    assert "Use a computer" in client.get("/inbox/book", headers=PHONE).text
+    assert "Use a computer" in client.get("/audiobooks/inbox", headers=PHONE).text
+    # The form's old address leads to the inbox.
+    old = client.get("/audiobooks/inbox/book?album=At the Earth's Core", follow_redirects=False)
+    assert old.headers["location"] == "/audiobooks/inbox?album=At%20the%20Earth%27s%20Core"
 
 
 def cards(page):
@@ -340,12 +380,12 @@ def file_book(client, names=None, **values):
         data[f"number-{ids[name]}"] = values.pop(f"number-{name}", str(n))
         data[f"title-{ids[name]}"] = values.pop(f"title-{name}", "")
     data.update(values)
-    return client.post("/inbox/book", data=data, follow_redirects=False)
+    return client.post("/audiobooks/inbox/book", data=data, follow_redirects=False)
 
 
 def test_filing_a_book(client):
     librivox(client.inbox)
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     sent = file_book(client, narrator="Mark Nelson", series="Pellucidar", series_number="1",
                      description="Down into the hollow earth.")
     assert sent.status_code == 303
@@ -370,14 +410,14 @@ def test_filing_a_book(client):
 def test_filing_only_the_ticked_files(client):
     librivox(client.inbox)
     make_mp3(client.inbox / "other.mp3")
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     file_book(client, names=["earthscore_00_burroughs_64kb.mp3", "earthscore_01_burroughs_64kb.mp3"])
     assert sorted(ids_of(client)) == ["earthscore_02_burroughs_64kb.mp3", "other.mp3"]
 
 
 def test_mistakes_in_the_form(client):
     librivox(client.inbox)
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     sent = file_book(client, title="  ")
     assert sent.status_code == 400 and "Give the book a title." in sent.text
     sent = file_book(client, series_number="two", series="Pellucidar")
@@ -393,7 +433,7 @@ def test_mistakes_in_the_form(client):
 def test_a_folder_already_taken(client):
     librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
     librivox(client.inbox)
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     sent = file_book(client)
     assert sent.status_code == 400 and "There&#39;s already a book in the folder" in sent.text
     assert len(ids_of(client)) == 3
@@ -401,7 +441,7 @@ def test_a_folder_already_taken(client):
 
 def test_update_the_list_doesnt_file(client):
     librivox(client.inbox)
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     sent = file_book(client, author="E. R. Burroughs", refresh="1")
     assert sent.status_code == 200
     assert "It goes into the folder <strong>E. R. Burroughs/At the Earth&#39;s Core</strong>" in sent.text
@@ -412,7 +452,7 @@ def test_chapters_typed_on_the_form(client):
     """Like the inbox's cards: each chapter's number and title can be
     changed; the numbers set the order."""
     librivox(client.inbox)
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     first, last = "earthscore_00_burroughs_64kb.mp3", "earthscore_02_burroughs_64kb.mp3"
     sent = file_book(client, **{f"number-{first}": "4", f"title-{first}": "  Prologue  ",
                                 f"title-{last}": "Chapter Two"})
@@ -428,7 +468,7 @@ def test_chapters_typed_on_the_form(client):
 
 def test_putting_chapters_in_order(client):
     librivox(client.inbox)
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     first = "earthscore_00_burroughs_64kb.mp3"
     sent = file_book(client, refresh="1", **{f"number-{first}": "9", f"title-{first}": "Prologue"})
     assert sent.status_code == 200
@@ -452,7 +492,7 @@ def test_putting_chapters_in_order(client):
 
 def test_leaving_a_chapter_out(client):
     librivox(client.inbox)
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     ids = ids_of(client)
     middle = ids["earthscore_01_burroughs_64kb.mp3"]
     sent = file_book(client, leave=str(middle))
@@ -472,12 +512,12 @@ def test_leaving_a_chapter_out(client):
 
 def test_files_waiting_from_before_get_their_tags(client):
     librivox(client.inbox)
-    client.get("/inbox")
+    client.get("/audiobooks/inbox")
     with Session(client.engine) as session:
         for item in session.scalars(select(InboxItem)):
             item.tags_json = None                     # as if waiting since version 30
         session.commit()
-    assert "This looks like an audiobook" in client.get("/inbox").text
+    assert "<em>At the Earth&#39;s Core</em></h2>" in client.get("/audiobooks/inbox").text
 
 
 def test_a_book_on_a_phone(client):

@@ -219,7 +219,18 @@ _engine: Engine | None = None
 
 def _sync_inbox_folder(engine: Engine, folder: Path) -> None:
     with Session(engine) as session:
-        inbox.sync_inbox(session, folder)
+        for kind in inbox.INBOX_KINDS:
+            inbox.sync_inbox(session, folder, kind)
+
+
+@app.on_event("startup")
+def settle_old_inbox() -> None:
+    """Once there was one inbox: files left right in the inbox folder go
+    into radio's (each kind has its own now)."""
+    try:
+        inbox.settle_old_inbox(INBOX_DIR)
+    except OSError:
+        log.exception("Couldn't move the old inbox's files into radio's")
 
 
 @app.on_event("startup")
@@ -274,12 +285,14 @@ def get_engine() -> Engine:
     return _engine
 
 
-def inbox_waiting() -> int:
-    """How many recordings are waiting in the inbox (for the red number on
+def inbox_waiting(kind: str = "radio") -> int:
+    """How many files are waiting in a kind's inbox (for the red number on
     the menu's Inbox link)."""
+    if kind not in inbox.INBOX_KINDS:
+        return 0
     try:
         with Session(get_engine()) as session:
-            return session.scalar(select(func.count()).select_from(InboxItem)) or 0
+            return len(inbox.waiting(session, kind))
     except Exception:          # never let the menu stop a page from showing
         log.exception("Couldn't count the inbox")
         return 0
@@ -322,7 +335,7 @@ MANAGING_PAGES = {
     "series_about.html",
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
-    "book_file.html", "book_edit.html", "book_cover.html", "author_picture.html",
+    "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html",
 }
 
 
@@ -347,7 +360,6 @@ def render(request: Request, template: str, context: dict, status_code: int = 20
             return Response(headers={"HX-Redirect": target, "Vary": "HX-Request"})
         return Response(headers={"HX-Refresh": "true", "Vary": "HX-Request"})
     context["layout"] = "_partial.html" if from_htmx else "base.html"
-    context.setdefault("inbox_waiting", inbox_waiting())
     context.setdefault("mobile", is_mobile(request))
     # Which kind of media this page is in (radio, audiobooks, podcasts):
     # it picks the menu and what the drop-down shows. A shared page (feeds,
@@ -357,6 +369,7 @@ def render(request: Request, template: str, context: dict, status_code: int = 20
     page_kind = context.get("kind") or kinds.for_path(request.url.path)
     context["kind"] = page_kind or kinds.landing(order, remembered)
     context["kind_list"] = [kinds.KINDS[name] for name in order]
+    context.setdefault("inbox_waiting", inbox_waiting(context["kind"]))
     if context["mobile"] and template in MANAGING_PAGES:
         template, status_code = "desktop_only.html", 200
         from urllib.parse import urlsplit
@@ -1131,17 +1144,23 @@ def remove_book_cover(request: Request, book_id: int):
     return go_to(request, f"/audiobooks/books/{book_id}")
 
 
-def render_book_form(request: Request, album: str | None, rows: list[tuple[int, str, str]] | None = None,
-                     values: dict | None = None, errors: dict | None = None, problem: str | None = None):
-    """The form for filing waiting files as an audiobook: the details (from
-    the files' tags until typed), then a card for each chapter (its number
-    and title, as typed: ``rows`` of (file id, number, title)), like the
-    inbox's own cards. Other waiting files can be added to it."""
+def render_book_inbox(request: Request, album: str | None = None, rows: list[tuple[int, str, str]] | None = None,
+                      values: dict | None = None, errors: dict | None = None, problem: str | None = None,
+                      problems=(), **notices):
+    """The Audiobooks inbox. One waiting book is open as the filing form
+    (``album``, else the first): its details (from the files' tags until
+    typed), then a card for each chapter (its number and title, as typed:
+    ``rows`` of (file id, number, title)), like radio's inbox cards. Other
+    books waiting are listed to switch to; other files can be added to the
+    book. Files that look like radio recordings get a quiet line."""
     errors = errors or {}
     with Session(get_engine()) as session:
-        items = inbox.sync_inbox(session, INBOX_DIR)
-        offer = next((w for w in audiobooks.waiting_books(items)
-                      if album and w.album.casefold() == album.casefold()), None)
+        items = inbox.sync_inbox(session, INBOX_DIR, "audiobooks")
+        books, loose = audiobooks.inbox_books(items)
+        radio_like = audiobooks.looks_like_radio(items)
+        offer = next((w for w in books if album and w.album.casefold() == album.casefold()), None)
+        if offer is None and rows is None and books:
+            offer = books[0]
         files = {i.id: _InboxFile(i) for i in items}
         if rows is None:
             first = [files[i] for i in (offer.ids if offer else []) if i in files]
@@ -1160,12 +1179,17 @@ def render_book_form(request: Request, album: str | None, rows: list[tuple[int, 
     folder = audiobooks.folder_for(values.get("author") or audiobooks.UNKNOWN_AUTHOR,
                                    values.get("title") or "Untitled", values.get("series"),
                                    values.get("series_number"))
-    return render(request, "book_file.html", {
-        "album": album or "", "values": values, "errors": errors, "problem": problem,
+    album = offer.album if offer else (album or "")
+    return render(request, "book_inbox.html", {
+        "items": items, "books": books, "loose": loose, "radio_like": radio_like,
+        "others": [b for b in books if b.album.casefold() != album.casefold()],
+        "zips": zipimport.inbox_zips(inbox.folder_of(INBOX_DIR, "audiobooks")),
+        "problems": list(problems), "upload_accept": inbox.upload_accept(),
+        "album": album, "values": values, "errors": errors, "problem": problem,
         "chosen": chosen, "rest": rest, "folder": folder, "own": own,
         "seconds": sum(f.item.duration_seconds or 0 for f, _, _ in chosen),
-        "folder_ready": AUDIOBOOKS_DIR.is_dir(),
-    }, status_code=400 if errors or problem else 200)
+        "folder_ready": AUDIOBOOKS_DIR.is_dir(), **notices,
+    }, status_code=400 if errors or problem or problems else 200)
 
 
 class _InboxFile:
@@ -1179,16 +1203,17 @@ class _InboxFile:
         self.playable = audiobooks.is_book_file(item.name) and not convert.needs_converting(item.name)
 
 
-@app.get("/inbox/book", response_class=HTMLResponse)
-def inbox_book_form(request: Request, album: str = ""):
-    return render_book_form(request, album or None)
+@app.get("/audiobooks/inbox/book")
+def inbox_book_form(album: str = ""):
+    """(The old address of the filing form: it's on the inbox page now.)"""
+    return RedirectResponse(with_query("/audiobooks/inbox", album=quote(album, safe="")), status_code=303)
 
 
 def form_ids(form, name: str) -> list[int]:
     return [int(i) for i in form.getlist(name) if str(i).isdigit()]
 
 
-@app.post("/inbox/book", response_class=HTMLResponse)
+@app.post("/audiobooks/inbox/book", response_class=HTMLResponse)
 async def inbox_file_book(request: Request):
     """File the inbox files on the form as one audiobook, in the order of
     their chapter numbers. "Leave out", "Add to the book" and "Update
@@ -1201,40 +1226,63 @@ async def inbox_file_book(request: Request):
     if leave or add or form.get("refresh"):
         rows = [r for r in rows if r[0] not in leave]
         with Session(get_engine()) as session:
-            for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(add))):
+            for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(add),
+                                                                InboxItem.kind == "audiobooks")):
                 if item.id not in {r[0] for r in rows}:
                     rows.append((item.id, "", audiobooks.without_numbers([_InboxFile(item).title])[0]))
-        return render_book_form(request, album, rows, values, chapter_errors)
+        return render_book_inbox(request, album, rows, values, chapter_errors)
     errors.update(chapter_errors)
     if not rows:
         errors["ids"] = "Add at least one file to the book."
     if errors:
-        return render_book_form(request, album, rows, values, errors)
+        return render_book_inbox(request, album, rows, values, errors)
     try:
         with Session(get_engine()) as session:
             wanted = {r[0] for r in rows}
-            items = list(session.scalars(select(InboxItem).where(InboxItem.id.in_(wanted))))
+            items = list(session.scalars(select(InboxItem).where(InboxItem.id.in_(wanted),
+                                                                 InboxItem.kind == "audiobooks")))
             if len(items) != len(wanted):
-                return render_book_form(request, album, rows, values,
+                return render_book_inbox(request, album, rows, values,
                                         problem="Some of those files aren't in the inbox any more.")
             book = audiobooks.file_from_inbox(session, INBOX_DIR, AUDIOBOOKS_DIR, items, values, art_dir(),
                                               [(i, title) for i, _, title in rows])
             session.commit()
             book_id = book.id
     except audiobooks.BookFolderTaken as taken:
-        return render_book_form(request, album, rows, values, problem=(
+        return render_book_inbox(request, album, rows, values, problem=(
             f"There's already a book in the folder “{taken}”. Change the title or author, "
             "or put it in a series."))
     except audiobooks.CantFile as odd:
-        return render_book_form(request, album, rows, values, problem=(
+        return render_book_inbox(request, album, rows, values, problem=(
             f"“{odd}” can't go into a book yet: only files a browser can play (MP3, M4A, M4B…). "
             "Leave it out."))
     except OSError as error:
         log.exception("Couldn't file a book")
-        return render_book_form(request, album, rows, values, problem=(
+        return render_book_inbox(request, album, rows, values, problem=(
             "The book couldn't be put in the audiobooks folder. Is the folder set up "
             f"(see the install guide)? ({error.strerror or error})"))
     return go_to(request, f"/audiobooks/books/{book_id}?added=1")
+
+
+@app.get("/audiobooks/inbox", response_class=HTMLResponse)
+def book_inbox(request: Request, album: str = "", uploaded: int | None = None, skipped: int | None = None,
+               unpacked: int | None = None, with_details: int | None = None,
+               rejected: int | None = None, moved: int | None = None):
+    return render_book_inbox(request, album or None, uploaded=uploaded, skipped=skipped, unpacked=unpacked,
+                             with_details=with_details, rejected=rejected, moved=moved)
+
+
+@app.post("/audiobooks/inbox/reject", response_class=HTMLResponse)
+async def book_inbox_reject(request: Request):
+    """Delete a waiting book's files (or any files) from the Audiobooks
+    inbox. Nothing filed is touched."""
+    ids = form_ids(await read_request_form(request), "ids")
+    with Session(get_engine()) as session:
+        items = [i for i in inbox.waiting(session, "audiobooks") if i.id in ids]
+        for item in items:
+            inbox.reject(session, INBOX_DIR, item)
+        session.commit()
+    return go_to(request, f"/audiobooks/inbox?rejected={len(items)}")
 
 
 # ------------------------------------------------------------------ inbox
@@ -1244,13 +1292,10 @@ INBOX_FIELDS = {"series": "Series", "episode_number": "Ep.", "date": "Aired", "t
 
 def render_inbox(request: Request, typed=None, errors=None, problems=(), **notices):
     with Session(get_engine()) as session:
-        items = inbox.sync_inbox(session, INBOX_DIR)
-        # Files that look like an audiobook are offered as a book, apart
-        # from the radio recordings (until the owner says they're radio).
+        items = inbox.sync_inbox(session, INBOX_DIR, "radio")
+        # Files that look like an audiobook: a quiet line offers to move
+        # them to the Audiobooks inbox (they stay here until then).
         books = audiobooks.waiting_books(items)
-        said_radio = audiobooks.waiting_books(items, said_radio=True)   # (to take it back)
-        in_books = {i for b in books for i in b.ids}
-        items = [item for item in items if item.id not in in_books]
         groups = inbox.suggested_groups(session, items)
         in_group = {i: (g, n) for g in groups for n, i in enumerate(g.file_ids, start=1)}
         by_id = {item.id: item for item in items}
@@ -1284,7 +1329,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
     shared = [(name, n) for name, n in names.most_common() if name and n > 1]
     return render(request, "inbox.html", {
         "rows": rows, "fields": INBOX_FIELDS, "errors": errors or {}, "books": books,
-        "book_files": len(in_books), "said_radio": said_radio,
+
         # Series names: when they differ, the page says so (one series is
         # usually added at a time) and offers the commonest for all.
         "series_names": names.most_common(), "series_guess": shared[0][0] if shared else (
@@ -1293,7 +1338,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
         "converting": sum(1 for row in rows if row["convert"] and not row["have"]),
         "busy": [row["item"] for row in rows if row["item"].convert_status in converting.BUSY],
         "can_convert": convert.available(),
-        "zips": zipimport.inbox_zips(INBOX_DIR), "problems": list(problems),
+        "zips": zipimport.inbox_zips(inbox.folder_of(INBOX_DIR, "radio")), "problems": list(problems),
         "zone_names": TIME_ZONES, "inbox_dir": INBOX_DIR, "upload_accept": inbox.upload_accept(),
         **notices,
     }, status_code=400 if errors or problems else 200)
@@ -1306,7 +1351,7 @@ def inbox_page(request: Request, uploaded: int | None = None, skipped: int | Non
                skipped_have: int | None = None, unpacked: int | None = None,
                with_details: int | None = None, folder: list[str] = Query(default=[]),
                not_grouped: int | None = None, grouped: int | None = None,
-               series_all: int | None = None, series_name: str = ""):
+               series_all: int | None = None, series_name: str = "", moved: int | None = None):
     added_file = None
     if added is not None:
         with Session(get_engine()) as session:
@@ -1316,22 +1361,22 @@ def inbox_page(request: Request, uploaded: int | None = None, skipped: int | Non
                         rejected=rejected, added=added_file, added_all=added_all,
                         skipped_have=skipped_have, unpacked=unpacked,
                         with_details=with_details, folders=folder, not_grouped=not_grouped,
-                        grouped=grouped, series_all=series_all, series_name=series_name)
+                        grouped=grouped, series_all=series_all, series_name=series_name, moved=moved)
 
 
-@app.post("/inbox/upload", response_class=HTMLResponse)
-async def inbox_upload(request: Request):
-    """Save uploaded audio files into the inbox (never into the library).
-    Zips are unpacked into the inbox straight away."""
+async def receive_uploads(request: Request, kind: str):
+    """Save uploaded files into a kind's inbox (never into the library or
+    the audiobooks). Zips are unpacked into it straight away."""
     form = await read_request_form(request)
+    folder = inbox.folder_of(INBOX_DIR, kind)
     uploaded = skipped = unpacked = with_details = 0
     problems = []
     for upload in form.getlist("files"):
         filename = getattr(upload, "filename", "") or ""
         if zip_name := zipimport.safe_zip_name(filename):
-            saved = INBOX_DIR / inbox.save_upload(upload.file, INBOX_DIR, "." + zip_name)
+            saved = folder / inbox.save_upload(upload.file, folder, "." + zip_name)
             try:
-                result = unpack_zip(saved)
+                result = unpack_zip(saved, kind)
             except zipimport.ZipProblem as problem:
                 problems.append(str(problem).replace(saved.name, zip_name))
                 continue
@@ -1345,35 +1390,60 @@ async def inbox_upload(request: Request):
         if name is None:
             skipped += 1
             continue
-        inbox.save_upload(upload.file, INBOX_DIR, name)
+        inbox.save_upload(upload.file, folder, name)
         uploaded += 1
+    notices = {"uploaded": uploaded, "skipped": skipped, "unpacked": unpacked, "with_details": with_details}
     if problems:
-        return render_inbox(request, problems=problems, uploaded=uploaded, skipped=skipped,
-                            unpacked=unpacked, with_details=with_details)
-    return go_to(request, with_query("/inbox", uploaded=str(uploaded),
+        return render_kind_inbox(request, kind, problems=problems, **notices)
+    return go_to(request, with_query(inbox_url(kind), uploaded=str(uploaded),
                                      skipped=str(skipped) if skipped else "",
                                      unpacked=str(unpacked) if unpacked else "",
                                      with_details=str(with_details) if unpacked else ""))
 
 
-def unpack_zip(path: Path) -> zipimport.Unpacked:
+def render_kind_inbox(request: Request, kind: str, **notices):
+    if kind == "audiobooks":
+        return render_book_inbox(request, **notices)
+    return render_inbox(request, **notices)
+
+
+@app.post("/inbox/upload", response_class=HTMLResponse)
+async def inbox_upload(request: Request):
+    return await receive_uploads(request, "radio")
+
+
+@app.post("/audiobooks/inbox/upload", response_class=HTMLResponse)
+async def book_inbox_upload(request: Request):
+    return await receive_uploads(request, "audiobooks")
+
+
+def unpack_zip(path: Path, kind: str = "radio") -> zipimport.Unpacked:
     with Session(get_engine()) as session:
-        return zipimport.unpack(session, path, INBOX_DIR, upload_dir())
+        return zipimport.unpack(session, path, inbox.folder_of(INBOX_DIR, kind), upload_dir())
+
+
+async def unpack_waiting_zip(request: Request, kind: str):
+    """Unpack a zip that was copied into a kind's inbox folder."""
+    name = str((await read_request_form(request)).get("name", ""))
+    path = next((p for p in zipimport.inbox_zips(inbox.folder_of(INBOX_DIR, kind)) if p.name == name), None)
+    if path is None:
+        raise HTTPException(status_code=404, detail="That zip isn't in the inbox any more")
+    try:
+        result = unpack_zip(path, kind)
+    except zipimport.ZipProblem as problem:
+        return render_kind_inbox(request, kind, problems=[str(problem)])
+    return go_to(request, with_query(inbox_url(kind), uploaded=str(result.files), unpacked="1",
+                                     with_details=str(result.with_details)))
 
 
 @app.post("/inbox/unpack", response_class=HTMLResponse)
 async def inbox_unpack(request: Request):
-    """Unpack a zip that was copied into the inbox folder."""
-    name = str((await read_request_form(request)).get("name", ""))
-    path = next((p for p in zipimport.inbox_zips(INBOX_DIR) if p.name == name), None)
-    if path is None:
-        raise HTTPException(status_code=404, detail="That zip isn't in the inbox any more")
-    try:
-        result = unpack_zip(path)
-    except zipimport.ZipProblem as problem:
-        return render_inbox(request, problems=[str(problem)])
-    return go_to(request, with_query("/inbox", uploaded=str(result.files), unpacked="1",
-                                     with_details=str(result.with_details)))
+    return await unpack_waiting_zip(request, "radio")
+
+
+@app.post("/audiobooks/inbox/unpack", response_class=HTMLResponse)
+async def book_inbox_unpack(request: Request):
+    return await unpack_waiting_zip(request, "audiobooks")
 
 
 def save_inbox_details(form) -> tuple[dict, dict, int]:
@@ -1381,7 +1451,7 @@ def save_inbox_details(form) -> tuple[dict, dict, int]:
     errors, how many changed); if there are errors nothing is saved."""
     typed, errors, values = {}, {}, {}
     with Session(get_engine()) as session:
-        items = session.scalars(select(InboxItem)).all()
+        items = inbox.waiting(session, "radio")
         for item in items:
             if f"title-{item.id}" not in form:
                 continue
@@ -1418,35 +1488,23 @@ async def inbox_save(request: Request):
     return go_to(request, f"/inbox?saved={saved}")
 
 
-def radio_items(items: list[InboxItem]) -> list[InboxItem]:
-    """The waiting files that aren't offered as an audiobook (what "Add all"
-    and "Series for all" are for)."""
-    in_books = {i for b in audiobooks.waiting_books(items) for i in b.ids}
-    return [item for item in items if item.id not in in_books]
-
-
-@app.post("/inbox/radio", response_class=HTMLResponse)
-async def inbox_not_a_book(request: Request):
-    """"No, it's radio": files the app took for an audiobook go back
-    among the radio recordings, and aren't offered as a book again."""
-    ids = form_ids(await read_request_form(request), "ids")
-    with Session(get_engine()) as session:
-        for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(ids))):
-            item.kind = "radio"
-        session.commit()
-    return go_to(request, "/inbox")
-
-
-@app.post("/inbox/a-book-after-all", response_class=HTMLResponse)
-async def inbox_a_book_after_all(request: Request):
-    """Taking back "No, it's radio": the files are offered as a book
-    again, starting with the filing form."""
+@app.post("/inbox/move", response_class=HTMLResponse)
+async def inbox_move(request: Request):
+    """The nudge's "Move them to…": waiting files go to another kind's
+    inbox (radio's or the Audiobooks one), and you go there too."""
     form = await read_request_form(request)
+    kind = str(form.get("to", ""))
+    if kind not in inbox.INBOX_KINDS:
+        raise HTTPException(status_code=400, detail="Which inbox?")
     with Session(get_engine()) as session:
-        for item in session.scalars(select(InboxItem).where(InboxItem.id.in_(form_ids(form, "ids")))):
-            item.kind = None
-        session.commit()
-    return go_to(request, "/inbox/book?" + urlencode({"album": str(form.get("album", ""))}))
+        items = list(session.scalars(select(InboxItem).where(InboxItem.id.in_(form_ids(form, "ids")))))
+        moved = inbox.move_to(session, INBOX_DIR, items, kind)
+    return go_to(request, with_query(inbox_url(kind), moved=str(moved)))
+
+
+def inbox_url(kind: str) -> str:
+    """The page of a kind's inbox."""
+    return "/audiobooks/inbox" if kind == "audiobooks" else "/inbox"
 
 
 @app.post("/inbox/series-all", response_class=HTMLResponse)
@@ -1461,7 +1519,7 @@ async def inbox_series_all(request: Request):
     if not name:
         return render_inbox(request, problems=["Type the series name to use for all the files."])
     with Session(get_engine()) as session:
-        items = radio_items(session.scalars(select(InboxItem)).all())
+        items = inbox.waiting(session, "radio")
         for item in items:
             item.series = name
         session.commit()
@@ -1479,7 +1537,7 @@ async def inbox_add_all(request: Request):
     together = set(form.getlist("together"))
     with Session(get_engine()) as session:
         # Ticked suggested groups first: each goes in as one episode.
-        items = radio_items(session.scalars(select(InboxItem).order_by(InboxItem.name)).all())
+        items = inbox.waiting(session, "radio", order_by_name=True)
         for group in inbox.suggested_groups(session, items):
             if group.signature not in together:
                 continue
@@ -1491,7 +1549,7 @@ async def inbox_add_all(request: Request):
             if rows and rows[0].folder not in folders:
                 folders.append(rows[0].folder)
             session.commit()
-        for item in radio_items(session.scalars(select(InboxItem).order_by(InboxItem.name)).all()):
+        for item in inbox.waiting(session, "radio", order_by_name=True):
             try:
                 row = inbox.add_to_library(session, INBOX_DIR, LIBRARY_DIR, item, art_dir())
             except inbox.AlreadyHave:   # left in the inbox, marked
@@ -1522,8 +1580,8 @@ async def inbox_add(request: Request, item_id: int):
         return render_inbox(request, typed, errors)
     together = set(form.getlist("together"))
     with Session(get_engine()) as session:
-        item = inbox_item_or_404(session, item_id)
-        items = session.scalars(select(InboxItem)).all()
+        item = inbox_item_or_404(session, item_id, "radio")
+        items = inbox.waiting(session, "radio")
         group = next((g for g in inbox.suggested_groups(session, items)
                       if item_id in g.file_ids and g.signature in together), None)
         if group is not None:   # a ticked suggested group goes in as one episode
@@ -1561,7 +1619,7 @@ async def inbox_dismiss_group(request: Request):
         return render_inbox(request, typed, errors)
     sig = str(form.get("dismiss") or "")
     with Session(get_engine()) as session:
-        items = session.scalars(select(InboxItem)).all()
+        items = inbox.waiting(session, "radio")
         match = next((g for g in inbox.suggested_groups(session, items) if g.signature == sig), None)
         if match is not None:
             grouping.dismiss(session, sig, match.label)
@@ -1592,13 +1650,15 @@ async def inbox_convert_action(request: Request, item_id: int, action: str):
     with Session(get_engine()) as session:
         item = inbox_item_or_404(session, item_id)
         (converting.cancel if action == "cancel" else converting.retry)(item)
+        kind = inbox.kind_of(item)
         session.commit()
-    return go_to(request, "/inbox")
+    return go_to(request, inbox_url(kind))
 
 
-def inbox_item_or_404(session: Session, item_id: int) -> InboxItem:
+def inbox_item_or_404(session: Session, item_id: int, kind: str | None = None) -> InboxItem:
+    """A waiting file (in this kind's inbox, if ``kind`` is given)."""
     item = session.get(InboxItem, item_id)
-    if item is None:
+    if item is None or (kind is not None and inbox.kind_of(item) != kind):
         raise HTTPException(status_code=404, detail="That file isn't in the inbox any more")
     return item
 
@@ -1607,22 +1667,25 @@ def inbox_item_or_404(session: Session, item_id: int) -> InboxItem:
 def inbox_reject(request: Request, item_id: int):
     """Delete a file from the inbox. The library is never touched."""
     with Session(get_engine()) as session:
-        inbox.reject(session, INBOX_DIR, inbox_item_or_404(session, item_id))
+        item = inbox_item_or_404(session, item_id)
+        kind = inbox.kind_of(item)
+        inbox.reject(session, INBOX_DIR, item)
         session.commit()
-    return go_to(request, "/inbox?rejected=1")
+    return go_to(request, inbox_url(kind) + "?rejected=1")
 
 
 @app.post("/inbox/clear")
-def inbox_clear(request: Request):
-    """Delete every recording waiting in the inbox (say, when their tags
+def inbox_clear(request: Request, kind: str = "radio"):
+    """Delete every file waiting in a kind's inbox (say, when their tags
     need fixing in another program first). The library is never touched;
     zips waiting to be unpacked stay."""
+    kind = kind if kind in inbox.INBOX_KINDS else "radio"
     with Session(get_engine()) as session:
-        items = session.scalars(select(InboxItem)).all()
+        items = inbox.waiting(session, kind)
         for item in items:
             inbox.reject(session, INBOX_DIR, item)
         session.commit()
-    return go_to(request, f"/inbox?rejected={len(items)}")
+    return go_to(request, f"{inbox_url(kind)}?rejected={len(items)}")
 
 
 @app.post("/inbox/reject-duplicates")
@@ -1630,7 +1693,7 @@ def inbox_reject_duplicates(request: Request):
     """Delete every inbox file whose episode is already in the library."""
     rejected = 0
     with Session(get_engine()) as session:
-        for item in session.scalars(select(InboxItem)).all():
+        for item in inbox.waiting(session, "radio"):
             if inbox.already_have(session, item) is not None:
                 inbox.reject(session, INBOX_DIR, item)
                 rejected += 1

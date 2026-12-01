@@ -139,9 +139,10 @@ file; later scans only look at files that are new or have changed, so they
 are much faster.
 
 For a few files at a time, you can also upload them in the app: click
-**Inbox** in the menu. Uploads wait in `/srv/airwave/inbox/` (separate from
-the library) until you add or reject them. Files copied into that folder
-by hand show up there too. **Add to library** moves a file next to the
+**Inbox** in the menu. Uploads wait in `/srv/airwave/inbox/radio/`
+(separate from the library) until you add or reject them. Files copied into
+that folder by hand show up there too. (Audiobooks have an inbox of their
+own, in `/srv/airwave/inbox/audiobooks/`.) **Add to library** moves a file next to the
 other recordings of its series (or into a new folder named after the
 series, or `Unsorted` if it has none). A file with the same name is never
 replaced: a number is added instead.
@@ -158,9 +159,11 @@ Choose **Audiobooks** in the drop-down at the top. Books live in
 `/srv/airwave/audiobooks/`, apart from the radio library, one folder per
 book: `Author/Title/`, or `Author/Series/1 - Title/` for a book in a series.
 
-- **From the inbox:** upload a book's files (or its zip, as LibriVox gives
-  them). Files that share an album are offered as a book: choose **File as
-  an audiobook…**, check the details, and they move into the book's folder.
+- **From the Audiobooks inbox** (**Inbox** in the audiobooks menu): upload
+  a book's files (or its zip, as LibriVox gives them). Files that share an
+  album are one book. It opens right there as a card for each chapter:
+  check the details and the chapters (type a number to reorder them), then
+  **Add to audiobooks**, and they move into the book's folder.
 - **A collection you already have** (laid out that way, as AudioBookshelf
   does): copy it into the folder, or change the left side of the
   `/srv/airwave/audiobooks` line in `compose.yaml` to point at it. Then

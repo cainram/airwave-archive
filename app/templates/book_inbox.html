@@ -1,0 +1,145 @@
+{% extends layout %}
+{% from "_book_fields.html" import book_fields, chapter_card with context %}
+{% block title %}Inbox · Audiobooks · Airwave Archive{% endblock %}
+{% block content %}
+{#- The Audiobooks inbox: books waiting to be filed. Files that share an
+    album are one book; one book at a time is open below as chapter cards
+    to check, reorder and file. -#}
+<h1>Inbox</h1>
+
+{% for problem in problems %}<div class="notice error" role="alert">{{ problem }}</div>{% endfor %}
+{% if unpacked %}
+<div class="notice success" role="status">Unpacked {{ "the zip" if unpacked == 1 else unpacked ~ " zips" }}:
+  {{ uploaded }} file{{ "" if uploaded == 1 else "s" }} {{ "is" if uploaded == 1 else "are" }} waiting below.</div>
+{% elif uploaded is not none %}
+<div class="notice success" role="status">Uploaded {{ uploaded }} file{{ "" if uploaded == 1 else "s" }}.
+  {% if skipped %}{{ skipped }} {{ "wasn't an audio file" if skipped == 1 else "weren't audio files" }}, so
+  {{ "it was" if skipped == 1 else "they were" }} left out.{% endif %}</div>
+{% endif %}
+{% if moved %}<div class="notice success" role="status">Moved {{ moved }} file{{ "" if moved == 1 else "s" }} here from radio's inbox.</div>{% endif %}
+{% if rejected %}<div class="notice" role="status">{{ "The file was" if rejected == 1 else rejected ~ " files were" }} deleted from the inbox.</div>{% endif %}
+{% if not folder_ready %}
+<div class="notice warning"><strong>The audiobooks folder isn't set up yet,</strong> so books can't be filed.
+  See “Audiobooks” in the install guide (<code>docs/INSTALL.md</code>).</div>
+{% endif %}
+
+<p class="muted">New audiobooks wait here until you file them. Upload a book's files (or a zip of them): files
+  that share an album are one book. Filing a book moves its files into its own folder in your audiobooks.</p>
+
+<form class="upload-form inbox-upload" method="post" action="/audiobooks/inbox/upload"
+      enctype="multipart/form-data" data-upload-progress>
+  <label for="files">Upload an audiobook</label>
+  <input id="files" name="files" type="file" multiple required accept="{{ upload_accept }}">
+  <p class="muted small">Choose a book's audio files (MP3, M4A, M4B…), or a zip of them. Big files take a while:
+    keep this page open until the upload finishes.</p>
+  <label class="any-file small"><input type="checkbox" data-any-file="#files"> Let me choose any file
+    (if a file is greyed out in the window)</label>
+  <progress hidden max="100" value="0"></progress>
+  <div class="form-buttons">
+    <button class="button primary" type="submit">Upload</button>
+    {% if items %}<button class="button danger" type="submit" form="clear-inbox">Clear the inbox</button>{% endif %}
+  </div>
+</form>
+{% if items %}
+<form id="clear-inbox" method="post" action="/inbox/clear?kind=audiobooks" hidden
+      hx-confirm="Delete all {{ items | length }} file{{ '' if items | length == 1 else 's' }} waiting in the Audiobooks inbox? This can't be undone. Your audiobooks aren't affected."></form>
+{% endif %}
+
+{% if zips %}
+<h2>Zips to unpack ({{ zips | length }})</h2>
+<ul class="zip-list">
+  {% for z in zips %}
+  <li>
+    <span>{{ z.name }} <span class="muted small">{{ z.stat().st_size | size }}</span></span>
+    <form method="post" action="/audiobooks/inbox/unpack">
+      <input type="hidden" name="name" value="{{ z.name }}">
+      <button class="button primary" type="submit">Unpack</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if not items %}
+{% if not zips %}<div class="notice">The inbox is empty.</div>{% endif %}
+{% else %}
+{# The nudge: files that look like radio recordings. #}
+{% if radio_like %}
+<div class="notice kind-nudge">
+  <p>{{ radio_like | length }} file{{ " looks" if radio_like | length == 1 else "s look" }} like radio
+    (with air dates), not an audiobook.</p>
+  <form method="post" action="/inbox/move">
+    <input type="hidden" name="to" value="radio">
+    {% for i in radio_like %}<input type="hidden" name="ids" value="{{ i.id }}">{% endfor %}
+    <button class="button" type="submit">Move {{ "it" if radio_like | length == 1 else "them" }} to radio's inbox</button>
+  </form>
+</div>
+{% endif %}
+
+{% if others %}
+<h2>Also waiting ({{ others | length }})</h2>
+<ul class="book-files other-books">
+  {% for b in others %}
+  <li><span class="chapter-title"><em>{{ b.album }}</em>{% if b.author %}, {{ b.author }}{% endif %}</span>
+    <span class="muted small">{{ b.ids | length }} {{ "file" if b.ids | length == 1 else "chapters" }}{% if b.seconds %} · {{ b.seconds | duration }}{% endif %}</span>
+    <a class="button small-button" href="/audiobooks/inbox?album={{ b.album | urlencode }}">Open</a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<h2 id="filing">{% if album %}<em>{{ album }}</em>{% else %}File as an audiobook{% endif %}</h2>
+{% if problem %}<div class="notice error" role="alert">{{ problem }}</div>{% endif %}
+<p class="muted">Check the book's details and its chapters, then add it to your audiobooks. The files move
+  from the inbox into the book's own folder. Nothing there is ever replaced.</p>
+
+<form class="edit-form" method="post" action="/audiobooks/inbox/book">
+  {# (Enter in a box puts the chapters in order: it mustn't press a "Leave out".) #}
+  <button class="visually-hidden" type="submit" name="refresh" value="1" tabindex="-1" aria-hidden="true">Update Chapter Order</button>
+  <input type="hidden" name="album" value="{{ album }}">
+  {{ book_fields(values, errors) }}
+
+  <h3>Chapters ({{ chosen | length }}{% if seconds %}, {{ seconds | duration }}{% endif %})</h3>
+  {% if errors.ids %}<p class="field-error">{{ errors.ids }}</p>{% endif %}
+  {% if chosen %}
+  <p class="muted small">They play in the order of their numbers (at first: by track number, else the number
+    each title starts with, else the file names). Numbers at the start of the titles are left out: the app
+    numbers the chapters itself. To move a chapter, type the place it should go (2.5: between 2 and 3) and click “Update Chapter Order”.
+    “Leave out” keeps the file in the inbox.</p>
+  <p><button class="button" type="submit" name="refresh" value="1" formnovalidate>Update Chapter Order</button></p>
+  {% for f, number, title in chosen %}
+  {{ chapter_card(f.id, f.name, f.item.duration_seconds, number, title, errors, src="/inbox/" ~ f.id ~ "/audio",
+                  size=f.item.size_bytes, placeholder=own[f.id], leave=true,
+                  problem=none if f.playable else "Can't go into a book yet: leave it out.") }}
+  {% endfor %}
+  <p><button class="button" type="submit" name="refresh" value="1" formnovalidate>Update Chapter Order</button></p>
+  {% else %}
+  <p class="muted small">No chapters yet: add files from the list below.</p>
+  {% endif %}
+  {% if rest %}
+  <details class="picked-list"{% if not chosen %} open{% endif %}>
+    <summary>{{ "Other files" if chosen else "Files" }} waiting in the inbox ({{ rest | length }})</summary>
+    <ul class="book-files">
+      {% for f in rest %}
+      <li><span class="chapter-title">{{ f.title }}</span>
+        <span class="muted small">{{ f.name }} · {{ f.item.duration_seconds | duration }}</span>
+        <button class="button small-button" type="submit" name="add" value="{{ f.id }}" formnovalidate>Add to the book</button></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+
+  <p class="muted small">It goes into the folder <strong>{{ folder }}</strong>.
+    <button class="button small-button" type="submit" name="refresh" value="1" formnovalidate>Update</button></p>
+  <div class="form-buttons">
+    <button class="button primary" type="submit"{% if not folder_ready or not chosen %} disabled{% endif %}>Add to audiobooks</button>
+    {% if chosen %}<button class="button danger" type="submit" form="reject-book">Reject (delete)</button>{% endif %}
+  </div>
+</form>
+{% if chosen %}
+<form id="reject-book" method="post" action="/audiobooks/inbox/reject" hidden
+      hx-confirm="Delete {{ 'this file' if chosen | length == 1 else 'these ' ~ chosen | length ~ ' files' }}{% if album %} of “{{ album }}”{% endif %} from the inbox? This can't be undone.">
+  {% for f, _, _ in chosen %}<input type="hidden" name="ids" value="{{ f.id }}">{% endfor %}
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

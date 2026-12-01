@@ -71,7 +71,8 @@ DB_FILENAME = "airwave.db"
 #  33: a cover uploaded for an audiobook (books.cover_hash)
 #  34: "No, it's radio" for inbox files guessed to be a book (inbox_items.kind)
 #  35: pictures uploaded for audiobook authors (author_pictures table)
-SCHEMA_VERSION = 35
+#  36: an inbox for each kind (inbox_items.kind: which one; files in inbox/<kind>)
+SCHEMA_VERSION = 36
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -314,8 +315,9 @@ class InboxItem(Base):
     # The file's own main tags (title, artist, album, track...), as JSON:
     # files of one audiobook share an album (app/audiobooks.py).
     tags_json: Mapped[str | None]
-    # What the owner said it is, when the app guessed otherwise: "radio"
-    # ("No, it's radio" for files that looked like an audiobook).
+    # Which kind's inbox it's in: "radio" or "audiobooks" (its file is in
+    # that folder inside the inbox folder). Before version 36 there was
+    # one inbox, and "radio" here meant "the owner said it's radio".
     kind: Mapped[str | None]
 
     @property
@@ -734,6 +736,10 @@ def _migrate(conn) -> None:
     # Version 34: what the owner said an inbox file is.
     if "kind" not in _columns(conn, "inbox_items"):
         conn.exec_driver_sql("ALTER TABLE inbox_items ADD COLUMN kind VARCHAR")
+    # Version 36: an inbox for each kind. Files waiting then were all in
+    # the one inbox, now radio's (their files move at start-up).
+    if conn.exec_driver_sql("PRAGMA user_version").scalar() < 36:
+        conn.exec_driver_sql("UPDATE inbox_items SET kind = 'radio'")
     # Version 33: a cover uploaded for a book.
     if "cover_hash" not in _columns(conn, "books"):
         conn.exec_driver_sql("ALTER TABLE books ADD COLUMN cover_hash VARCHAR")

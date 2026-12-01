@@ -195,13 +195,13 @@ INBOX_SHOW = "Art Bell 1996-05-02 Hour {}.wav"
 @pytest.fixture
 def inbox_client(tmp_path, monkeypatch):
     import app.main as main
-    lib, box = tmp_path / "library", tmp_path / "inbox"
+    lib, box = tmp_path / "library", tmp_path / "inbox" / "radio"   # (radio's inbox)
     make_wav(lib / "Art Bell" / "Art Bell 1996-05-01.wav", 1)   # the series' folder
     for hour in (1, 2, 3):
         make_wav(box / INBOX_SHOW.format(hour), 1)
     make_wav(box / "Suspense 1943-05-13.wav", 1)
     monkeypatch.setattr(main, "LIBRARY_DIR", lib)
-    monkeypatch.setattr(main, "INBOX_DIR", box)
+    monkeypatch.setattr(main, "INBOX_DIR", box.parent)
     monkeypatch.setattr(main, "_engine", make_engine(tmp_path / "data" / "airwave.db"))
     client = TestClient(main.app)
     client.get("/")

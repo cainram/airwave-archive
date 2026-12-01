@@ -68,9 +68,9 @@ password.
   overnight shows keep their real air date. The app suggests groups of
   files that look like parts of one broadcast, and can join an episode's
   parts into one file with a chapter at each part.
-- **An upload inbox.** New recordings are uploaded from the browser (or
-  copied into the inbox folder), checked and given details, then added to
-  the library.
+- **An upload inbox** for radio, and one for audiobooks. New recordings
+  are uploaded from the browser (or copied into the inbox folder), checked
+  and given details, then added to the library.
 - **Converting formats that don't play everywhere.** Video files (MKV,
   WebM, MP4), RealAudio, WMA, Ogg, Opus, and large lossless files (FLAC,
   WAV, AIFF) are converted to MP3 (or the sound is copied out unchanged
