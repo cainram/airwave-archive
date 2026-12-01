@@ -1785,6 +1785,7 @@ pages and choices on top.
   CSV import; Settings; backups and the Advanced page's safety tools;
   the phone layout.
 - **Separate for each kind:** its home page, browsing and detail pages;
+  its inbox and its Feeds page (owner, 2026-12-01);
   its words; the details it keeps (radio: air date, station, cast;
   books: author, narrator, book series and number; podcasts: show,
   release date, original feed address); its feed choices; its
@@ -1913,10 +1914,17 @@ Each step is something to see and try on its own, on a branch with a
    *To change (owner, 2026-12-01), before step 4:* **separate inboxes**,
    one per kind, with the guessing kept only as a nudge ("These look
    like an audiobook", one click moves them to the Audiobooks inbox).
-   See "Each kind has its own inbox" above. To settle when it's built:
-   whether the inbox folder splits into one per kind (it matters when
-   files are copied in by hand), and what happens to files already
-   waiting.
+   See "Each kind has its own inbox" above. Settled (owner,
+   2026-12-01):
+   - **The inbox folder splits into one per kind** (say `inbox/radio`,
+     `inbox/audiobooks`). Uploading through the web page is the way in;
+     copying files into the folders by hand isn't a concern (maybe one
+     day for Windows and Mac installs, not now).
+   - **Files already waiting don't need care:** the owner's development
+     box can lose its inbox. Whatever's simplest is fine.
+   - **Feeds are separate too:** each kind has its own Feeds page,
+     showing only its own feeds (radio's, with "On this day", stay
+     radio's). The feed-building code stays shared.
 4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters
@@ -1933,8 +1941,6 @@ Each step is something to see and try on its own, on a branch with a
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 
 Still to decide:
-- With separate inboxes (2026-12-01), whether **Feeds** should also be
-  separate for each kind, rather than shared. Settings stays shared.
 - How the kind drop-down works on the phone (see above).
 - Later, with more kinds in use and other people's feedback: whether
   the drop-down should hide while only one kind is used.
