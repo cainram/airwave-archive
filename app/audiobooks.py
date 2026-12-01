@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 
 from app import convert
 from app.artwork import save_picture
-from app.db import Book, BookChapter, BookFile, BookListening, InboxItem, utcnow
+from app.db import AuthorPicture, Book, BookChapter, BookFile, BookListening, InboxItem, utcnow
 from app.inbox import UNSAFE, item_path, move_into
 from app.scanner import AUDIO_EXTENSIONS, find_audio_files, read_audio
 
@@ -339,10 +339,12 @@ class Group:
     books: list[Book]
     seconds: float
     author: str | None = None      # a series' author (the most usual one)
+    picture: str | None = None     # an author's own picture (uploaded)
 
     @property
     def cover(self) -> str | None:
-        return next((b.cover for b in self.books if b.cover), None)
+        """Its picture: an author's own, else its first book's cover."""
+        return self.picture or next((b.cover for b in self.books if b.cover), None)
 
 
 def _same(a: str | None, b: str | None) -> bool:
@@ -376,8 +378,25 @@ def _groups(books: list[Book], name_of) -> list[Group]:
 
 
 def authors(session: Session) -> list[Group]:
-    """Every author, with their books (by title)."""
-    return _groups(all_books(session), lambda b: b.author)
+    """Every author, with their books (by title) and picture."""
+    groups = _groups(all_books(session), lambda b: b.author)
+    pictures = {row.name: row.art_hash for row in session.scalars(select(AuthorPicture))}
+    for g in groups:
+        g.picture = pictures.get(g.name.casefold())
+    return groups
+
+
+def set_author_picture(session: Session, name: str, art_hash: str | None) -> None:
+    """Use an uploaded picture for an author, or (None) stop using one."""
+    row = session.get(AuthorPicture, name.casefold())
+    if art_hash is None:
+        if row is not None:
+            session.delete(row)
+        return
+    if row is None:
+        row = AuthorPicture(name=name.casefold())
+        session.add(row)
+    row.art_hash, row.uploaded_at = art_hash, utcnow()
 
 
 def series_list(session: Session) -> list[Group]:

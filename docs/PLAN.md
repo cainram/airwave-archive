@@ -1869,6 +1869,11 @@ Each step is something to see and try on its own, on a branch with a
      app numbers chapters itself, and feeds (step 4) can add numbers
      their own way. The files' tags are never changed. Books filed
      before lose them once, at start-up, unless a title was typed.
+     Authors' own pictures (owner's request, 2026-12-01): "☰ Actions →
+     Add a picture…" on an author's page uploads one (kept in the data
+     folder, `author_pictures` by name in lower case, database version
+     35), shown on the Authors tiles and at the top of their page.
+     Without one, the tile shows a book's cover.
    - **2d:** (later, owner's choice) playback speed.
 
    How it's stored (2a): new tables `books` (one per book folder, with

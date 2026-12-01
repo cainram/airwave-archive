@@ -70,7 +70,8 @@ DB_FILENAME = "airwave.db"
 #  32: where you are in each audiobook (book_listening table)
 #  33: a cover uploaded for an audiobook (books.cover_hash)
 #  34: "No, it's radio" for inbox files guessed to be a book (inbox_items.kind)
-SCHEMA_VERSION = 34
+#  35: pictures uploaded for audiobook authors (author_pictures table)
+SCHEMA_VERSION = 35
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -361,6 +362,18 @@ class Book(Base):
     def cover(self) -> str | None:
         """The picture to show: one the owner uploaded, else the book's own."""
         return self.cover_hash or self.art_hash
+
+
+class AuthorPicture(Base):
+    """A picture the owner uploaded for an audiobook author (kept in the
+    data folder), under the author's name in lower case: a name matches
+    whatever its capitals."""
+
+    __tablename__ = "author_pictures"
+
+    name: Mapped[str] = mapped_column(primary_key=True)   # casefolded
+    art_hash: Mapped[str]
+    uploaded_at: Mapped[datetime]   # UTC
 
 
 class BookFile(Base):

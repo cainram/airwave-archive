@@ -195,3 +195,43 @@ def test_on_a_phone(client):
     # though they aren't in its menu.
     authors = client.get("/audiobooks/authors", params={"name": "Jane Austen"}, headers=PHONE).text
     assert tiles(authors) == ["Emma"] and ">Authors</a>" not in authors.split('id="menu"')[1].split("</nav>")[0]
+
+
+def test_an_authors_picture(client):
+    shelf(client)
+    cover(client.books / "Jane Austen/Emma/cover.jpg", "red")
+    client.post("/audiobooks/rescan")
+    with Session(client.engine) as session:
+        emma = session.scalar(select(Book).where(Book.folder == "Jane Austen/Emma")).art_hash
+    # Until one is uploaded: a book's cover on the tile, none on their page.
+    assert f"/art/{emma}.jpg" in client.get("/audiobooks/authors").text
+    page = client.get("/audiobooks/authors", params={"name": "Jane Austen"}).text
+    assert 'class="summary with-art"' not in page
+    assert "Add a picture…" in page
+    form = client.get("/audiobooks/authors/picture", params={"name": "jane austen"}).text
+    assert "shows the cover of one of their books" in form
+    sent = client.post("/audiobooks/authors/picture", params={"name": "jane austen"}, follow_redirects=False,
+                       files={"picture": ("austen.jpg", picture("green"), "image/jpeg")})
+    assert sent.status_code == 303 and sent.headers["location"] == "/audiobooks/authors?name=Jane%20Austen"
+    with Session(client.engine) as session:
+        from app.db import AuthorPicture
+        mine = session.get(AuthorPicture, "jane austen").art_hash
+    assert mine != emma
+    assert f"/art/{mine}.jpg" in client.get("/audiobooks/authors").text
+    page = client.get("/audiobooks/authors", params={"name": "Jane Austen"}).text
+    assert 'class="summary with-art"' in page and f"/art/{mine}.jpg" in page and "Change picture…" in page
+    assert "Remove my picture" in client.get("/audiobooks/authors/picture", params={"name": "Jane Austen"}).text
+    # Books keep their own covers.
+    assert f"/art/{emma}.jpg" in client.get("/audiobooks/books").text
+    # Removing it.
+    client.post("/audiobooks/authors/picture/remove", params={"name": "Jane Austen"})
+    assert f"/art/{mine}.jpg" not in client.get("/audiobooks/authors").text
+    # Mistakes, an unknown author, and the phone.
+    bad = client.post("/audiobooks/authors/picture", params={"name": "Jane Austen"},
+                      files={"picture": ("notes.txt", b"not a picture", "text/plain")})
+    assert bad.status_code == 400 and "a picture the app can read" in bad.text
+    assert client.get("/audiobooks/authors/picture", params={"name": "Nobody"}).status_code == 404
+    assert "Use a computer" in client.get("/audiobooks/authors/picture", params={"name": "Jane Austen"},
+                                          headers=PHONE).text
+    assert "Add a picture…" not in client.get("/audiobooks/authors", params={"name": "Jane Austen"},
+                                              headers=PHONE).text
