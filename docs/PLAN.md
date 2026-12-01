@@ -1956,7 +1956,34 @@ Each step is something to see and try on its own, on a branch with a
    `/audiobooks/feeds` and podcasts' `/podcasts/feeds`; both say there
    are no feeds yet (book feeds come with step 4). No database change:
    every feed so far is a radio one.
-4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions
+4. **The Apple Podcasts test, then M4B and audiobook feeds.**
+   *First test feed built, 2026-12-01* (database version 37,
+   `feeds.book_id`; `app/bookfeeds.py`): a book's ☰ Actions → "Make a
+   podcast feed" makes a draft feed of it, listed on audiobooks' Feeds
+   page. One episode per file in chapter order, titled by the chapter,
+   with Apple's episode numbers (1, 2, 3) in a "serial" show; the book's
+   details and cover are read live, so editing the book changes the feed.
+   Publish, new link and delete are the radio feeds' own.
+   *Changed the same day, after trying it (owner):* one episode per
+   chapter filled Podcasts' "latest" list, and Podcasts picked odd
+   chapters to play next. Now a book feed's **one episode is the whole
+   book**: one M4A (AAC) file, made by ffmpeg in the background from the
+   book's files in chapter order, with the chapters marked inside, the
+   book's details and cover. It's kept in the data folder
+   (`book-feeds/`), never in the book's folder, and never shown in the
+   app; the book's own files stay for playing in the app. A fingerprint
+   in its name notes what went into it: editing the book makes a new
+   one (the old one is sent meanwhile; the episode keeps its id).
+   *Chapters in Apple's Podcasts, tried the same day on the owner's
+   iPhone (a private feed over Tailscale):* the M4A's chapter marks
+   didn't show, nor did a Podcasting 2.0 `podcast:chapters` list (the
+   iPhone never even asked for it); **an MP3 with ID3 chapter tags did**,
+   natively in the player. So the book's file is an MP3: MP3 files alike
+   are joined as they are (lossless, seconds), others encoded once. The
+   chapters list and chapter times in the notes stay, for other apps.
+   **Next (owner, 2026-12-01):** a feed of a whole series (each book an
+   episode, in order), and an overall feed, like "On this day", with the
+   books ticked for it. One feed per book stays too. Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters
    inside the file, group seasons as hoped, keep the place in a 20-hour

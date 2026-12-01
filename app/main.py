@@ -34,7 +34,7 @@ from app.episodes import (
 )
 from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
-from app import (airdates, audiobooks, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
+from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
                  joining, kinds, onthisday, rolling, settings,
                  inbox, listening, renaming, tagwriting, zipimport)
 from app.search import search, words_of
@@ -156,6 +156,8 @@ templates.env.filters["duration"] = format_duration
 templates.env.filters["bitrate"] = format_bitrate
 templates.env.filters["ago"] = time_ago
 templates.env.filters["added_date"] = added_date
+templates.env.filters["feed_url"] = lambda feed: (
+    f"/audiobooks/feeds/{feed.id}" if bookfeeds.is_it(feed) else f"/feeds/{feed.id}")
 templates.env.filters["tag_label"] = tag_label
 templates.env.filters["air_date"] = format_air_date
 
@@ -265,6 +267,13 @@ def tidy_chapter_titles() -> None:
         audiobooks.tidy_chapter_titles(session)
         settings.put(session, "chapter_titles_tidied", "1")
         session.commit()
+
+
+@app.on_event("startup")
+def start_book_feeds() -> None:
+    """Start making the files of book feeds in the background
+    (app/bookfeeds.py; not without ffmpeg)."""
+    bookfeeds.start(get_engine)
 
 
 @app.on_event("startup")
@@ -441,6 +450,11 @@ def upload_dir() -> Path:
 
 
 onthisday.picture_folder = upload_dir    # the "On this day" feed's own picture is kept there
+# A book feed's file is made from the book's files, kept in the data folder.
+bookfeeds.books_folder = lambda: AUDIOBOOKS_DIR
+bookfeeds.made_folder = lambda: Path(get_engine().url.database).parent / "book-feeds"
+bookfeeds.picture_path = lambda art_hash: next(
+    (p for p in (art_path(art_dir(), art_hash), art_path(upload_dir(), art_hash)) if p.is_file()), None)
 
 
 def run_scan() -> ScanRun:
@@ -949,8 +963,25 @@ def book_page(request: Request, book_id: int, added: int | None = None, saved: i
             raise HTTPException(status_code=404, detail="No such book")
         row = book_row(book)
         missing = len(book.chapters) - len(row["chapters"])
+        feed = bookfeeds.the_feed(session, book)
         session.expunge_all()
-    return render(request, "book.html", {**row, "missing": missing, "added": added, "saved": saved})
+    return render(request, "book.html", {**row, "missing": missing, "added": added, "saved": saved,
+                                         "feed": feed})
+
+
+@app.post("/audiobooks/books/{book_id}/feed")
+def make_book_feed(request: Request, book_id: int):
+    """Make the book's podcast feed (a draft), or go to the one it has."""
+    with Session(get_engine()) as session:
+        book = session.get(Book, book_id)
+        if book is None:
+            raise HTTPException(status_code=404, detail="No such book")
+        made = bookfeeds.the_feed(session, book) is None
+        feed = bookfeeds.make(session, book)
+        session.commit()
+        feed_id = feed.id
+    bookfeeds.wake()
+    return go_to(request, f"/audiobooks/feeds/{feed_id}" + ("?made=1" if made else ""))
 
 
 @app.get("/audiobooks/files/{file_id}/audio")
@@ -1103,6 +1134,7 @@ async def book_edit(request: Request, book_id: int):
         audiobooks.edit_details(book, values)
         audiobooks.set_chapters(book, [(i, title) for i, _, title in rows])
         session.commit()
+    bookfeeds.wake()      # (its feed's file is made again)
     return go_to(request, f"/audiobooks/books/{book_id}?saved=1")
 
 
@@ -1132,6 +1164,7 @@ async def upload_book_cover(request: Request, book_id: int):
         with Session(get_engine()) as session:
             audiobooks.set_cover(book_or_404(session, book_id), art_hash)
             session.commit()
+        bookfeeds.wake()
         return go_to(request, f"/audiobooks/books/{book_id}")
     return book_cover_page(request, book_id, error)
 
@@ -1141,6 +1174,7 @@ def remove_book_cover(request: Request, book_id: int):
     with Session(get_engine()) as session:
         audiobooks.set_cover(book_or_404(session, book_id), None)
         session.commit()
+    bookfeeds.wake()
     return go_to(request, f"/audiobooks/books/{book_id}")
 
 
@@ -2856,9 +2890,79 @@ def feeds_page(request: Request):
 
 @app.get("/audiobooks/feeds", response_class=HTMLResponse)
 def audiobook_feeds_page(request: Request):
-    """Audiobooks' own Feeds page. Feeds of books come with step 4 (see
-    docs/PLAN.md); until then it says so. (Radio's feeds are at /feeds.)"""
-    return render(request, "feeds.html", {"rows": [], "kind": "audiobooks"})
+    """Audiobooks' own Feeds page: a feed for each book that has one.
+    (Radio's feeds are at /feeds.)"""
+    with Session(get_engine()) as session:
+        rows = []
+        for feed in bookfeeds.all_feeds(session):
+            book = session.get(Book, feed.book_id) if feed.book_id else None
+            rows.append({"feed": feed, "book": book, "art": bookfeeds.picture(book),
+                         "ready": bookfeeds.ready_file(book) is not None})
+        session.expunge_all()
+    return render(request, "feeds.html", {"rows": rows, "kind": "audiobooks"})
+
+
+def book_feed_or_404(session: Session, feed_id: int) -> Feed:
+    feed = session.get(Feed, feed_id)
+    if not bookfeeds.is_it(feed):
+        raise HTTPException(status_code=404, detail="No such feed")
+    return feed
+
+
+def book_feed_state(feed: Feed, book: Book | None) -> dict:
+    """How a book feed's file is: its chapters, whether it's made (and up
+    to date), and how making it is going."""
+    p = bookfeeds.plan(book) if book else None
+    made = bookfeeds.ready_file(book)
+    current = bookfeeds.up_to_date(book) if book else False
+    if book is not None and not current:
+        bookfeeds.wake()
+    return {"plan": p, "made": made, "size": made.stat().st_size if made else 0,
+            "current": current, "making": bookfeeds.status(book), "can_make": convert.available()}
+
+
+@app.get("/audiobooks/feeds/{feed_id}", response_class=HTMLResponse)
+def book_feed_page(request: Request, feed_id: int, made: bool = False, published: str = ""):
+    """A book's feed: whether it's published, its address and QR code, how
+    to add it on an iPhone, and its one episode (the whole book, its
+    chapters marked inside)."""
+    with Session(get_engine()) as session:
+        feed = book_feed_or_404(session, feed_id)
+        book = session.get(Book, feed.book_id) if feed.book_id else None
+        state = book_feed_state(feed, book)
+        session.expunge_all()
+    address = f"{server_address(request)}/feeds/{feed.token}/feed.xml"
+    podcast_address = "podcast://" + address.split("://", 1)[1]
+    return render(request, "book_feed.html", {
+        "feed": feed, "book": book, "art": bookfeeds.picture(book), **state,
+        "address": address, "podcast_address": podcast_address,
+        "qr": feeds.qr_svg(podcast_address) if feed.published else None,
+        "just_made": made, "published_now": published,
+    })
+
+
+@app.get("/audiobooks/feeds/{feed_id}/making", response_class=HTMLResponse)
+def book_feed_making(request: Request, feed_id: int):
+    """The feed page's "Making the book's file… 40%" line, asked for again
+    every few seconds; when it's done, the page reloads."""
+    with Session(get_engine()) as session:
+        feed = book_feed_or_404(session, feed_id)
+        book = session.get(Book, feed.book_id) if feed.book_id else None
+        state = book_feed_state(feed, book)
+        session.expunge_all()
+    if state["current"] or (state["making"] and state["making"].error):
+        return Response(headers={"HX-Refresh": "true"})
+    return templates.TemplateResponse(request, "_book_feed_making.html", {"feed": feed, **state})
+
+
+@app.post("/audiobooks/feeds/{feed_id}/retry")
+def book_feed_retry(request: Request, feed_id: int):
+    with Session(get_engine()) as session:
+        feed = book_feed_or_404(session, feed_id)
+        book_id = feed.book_id
+    if book_id is not None:
+        bookfeeds.retry(book_id)
+    return go_to(request, f"/audiobooks/feeds/{feed_id}")
 
 
 @app.get("/podcasts/feeds", response_class=HTMLResponse)
@@ -3033,6 +3137,8 @@ def feed_page(request: Request, feed_id: int, made: bool = False, published: str
     hand-picked feed's, with ticks to remove some)."""
     with Session(get_engine()) as session:
         feed = get_feed(session, feed_id)
+        if bookfeeds.is_it(feed):
+            return go_to(request, f"/audiobooks/feeds/{feed_id}")
         rolling.bring_up_to_date(session, feed)
         found = feeds.feed_items(session, feed)
         art = feeds.feed_picture(session, feed, found)
@@ -3277,7 +3383,16 @@ def new_link_page(request: Request, feed_id: int):
     with Session(get_engine()) as session:
         feed = get_feed(session, feed_id)
         session.expunge_all()
-    return render(request, "feed_new_link.html", {"feed": feed})
+    return render(request, "feed_new_link.html", {"feed": feed, **feed_kind(feed)})
+
+
+def feed_kind(feed: Feed) -> dict:
+    """A feed's pages under /feeds belong to its own kind (a book's to audiobooks)."""
+    return {"kind": "audiobooks"} if bookfeeds.is_it(feed) else {}
+
+
+def feed_page_url(feed: Feed) -> str:
+    return templates.env.filters["feed_url"](feed)
 
 
 @app.post("/feeds/{feed_id}/new-link")
@@ -3290,7 +3405,8 @@ async def new_link(request: Request, feed_id: int):
         feed = get_feed(session, feed_id)
         feed.token, feed.updated_at = feeds.new_token(), utcnow()
         session.commit()
-    return go_to(request, f"/feeds/{feed_id}?new_link=1")
+        page = feed_page_url(feed)
+    return go_to(request, f"{page}?new_link=1")
 
 
 @app.post("/feeds/{feed_id}/publish")
@@ -3308,7 +3424,8 @@ async def publish_feed(request: Request, feed_id: int):
         feed.published = publish
         feed.updated_at = utcnow()
         session.commit()
-    return go_to(request, f"/feeds/{feed_id}?published={'yes' if publish else 'no'}")
+        page = feed_page_url(feed)
+    return go_to(request, f"{page}?published={'yes' if publish else 'no'}")
 
 
 @app.get("/feeds/{feed_id}/delete", response_class=HTMLResponse)
@@ -3318,7 +3435,7 @@ def delete_feed_page(request: Request, feed_id: int):
         if onthisday.is_it(feed):
             return go_to(request, f"/feeds/{feed_id}")      # always there
         session.expunge_all()
-    return render(request, "feed_delete.html", {"feed": feed})
+    return render(request, "feed_delete.html", {"feed": feed, **feed_kind(feed)})
 
 
 @app.post("/feeds/{feed_id}/delete")
@@ -3330,9 +3447,12 @@ async def delete_feed(request: Request, feed_id: int):
         feed = get_feed(session, feed_id)
         if onthisday.is_it(feed):
             raise HTTPException(status_code=400, detail="The On this day feed is always there")
+        book = bookfeeds.is_it(feed)
         session.delete(feed)
         session.commit()
-    return go_to(request, "/feeds?deleted=1")
+    if book:
+        bookfeeds.wake()     # (its file is deleted)
+    return go_to(request, "/audiobooks/feeds?deleted=1" if book else "/feeds?deleted=1")
 
 
 def published_feed(session: Session, token: str) -> Feed:
@@ -3344,18 +3464,38 @@ def published_feed(session: Session, token: str) -> Feed:
     return feed
 
 
-@app.get("/feeds/{token}/feed.xml")
+@app.api_route("/feeds/{token}/feed.xml", methods=["GET", "HEAD"])
 def feed_xml(request: Request, token: str):
     """The feed itself, for podcast apps."""
     with Session(get_engine()) as session:
         feed = published_feed(session, token)
-        rolling.bring_up_to_date(session, feed)
-        body = feeds.rss(session, feed, server_address(request))
+        if bookfeeds.is_it(feed):
+            body = bookfeeds.rss(session, feed, server_address(request))
+            bookfeeds.wake()      # (a book changed since: its file is made again)
+        else:
+            rolling.bring_up_to_date(session, feed)
+            body = feeds.rss(session, feed, server_address(request))
     return Response(body, media_type="application/rss+xml; charset=utf-8",
                     headers={"Cache-Control": "no-cache"})
 
 
-@app.get("/feeds/{token}/audio/{name}")
+@app.api_route("/feeds/{token}/book/{name}", methods=["GET", "HEAD"])
+def feed_book_file(token: str, name: str):
+    """A book feed's one file (the whole book), for podcast apps (any part
+    of it, as asked), or its chapters list (``….json``, Podcasting 2.0)."""
+    stem, _, suffix = name.rpartition(".")
+    with Session(get_engine()) as session:
+        feed = published_feed(session, token)
+        path = bookfeeds.feed_file(session, feed, stem) if bookfeeds.is_it(feed) and suffix in ("mp3", "json") else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such recording")
+    if suffix == "json":
+        return Response(json.dumps(bookfeeds.chapters_json(path), ensure_ascii=False),
+                        media_type="application/json+chapters")
+    return FileResponse(path, media_type="audio/mpeg")
+
+
+@app.api_route("/feeds/{token}/audio/{name}", methods=["GET", "HEAD"])
 def feed_audio(token: str, name: str):
     """A recording of a published feed, for podcast apps (like /audio,
     which can send any part of the file)."""

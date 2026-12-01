@@ -72,7 +72,8 @@ DB_FILENAME = "airwave.db"
 #  34: "No, it's radio" for inbox files guessed to be a book (inbox_items.kind)
 #  35: pictures uploaded for audiobook authors (author_pictures table)
 #  36: an inbox for each kind (inbox_items.kind: which one; files in inbox/<kind>)
-SCHEMA_VERSION = 36
+#  37: feeds of audiobooks (feeds.book_id)
+SCHEMA_VERSION = 37
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -479,8 +480,11 @@ class Feed(Base):
     # UTC: when it was first published ("every N days" counts from that day).
     roll_since: Mapped[datetime | None]
     # A feed the app makes itself: "on_this_day" (app/onthisday.py: the
-    # anniversaries of the ticked series, FeedSeries). None: an ordinary one.
+    # anniversaries of the ticked series, FeedSeries), or "book" (an
+    # audiobook's chapters, app/bookfeeds.py). None: an ordinary radio one.
     kind: Mapped[str | None]
+    # A book feed's book (None if the book has gone).
+    book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"))
 
     picks: Mapped[list[FeedItem]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True)
@@ -715,6 +719,10 @@ def _migrate(conn) -> None:
     # Version 28: feeds the app makes itself ("On this day").
     if "kind" not in feed_columns:
         conn.exec_driver_sql("ALTER TABLE feeds ADD COLUMN kind VARCHAR")
+    # Version 37: feeds of audiobooks.
+    if "book_id" not in feed_columns:
+        conn.exec_driver_sql("ALTER TABLE feeds ADD COLUMN book_id INTEGER"
+                             " REFERENCES books(id) ON DELETE SET NULL")
     # Version 30: skipping a rolling feed's first episodes (and the
     # feed_skips table, made by create_all).
     if "roll_skip" not in feed_columns:
