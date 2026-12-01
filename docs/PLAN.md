@@ -1974,6 +1974,13 @@ Each step is something to see and try on its own, on a branch with a
    app; the book's own files stay for playing in the app. A fingerprint
    in its name notes what went into it: editing the book makes a new
    one (the old one is sent meanwhile; the episode keeps its id).
+   *Chapters in Apple's Podcasts, tried the same day on the owner's
+   iPhone (a private feed over Tailscale):* the M4A's chapter marks
+   didn't show, nor did a Podcasting 2.0 `podcast:chapters` list (the
+   iPhone never even asked for it); **an MP3 with ID3 chapter tags did**,
+   natively in the player. So the book's file is an MP3: MP3 files alike
+   are joined as they are (lossless, seconds), others encoded once. The
+   chapters list and chapter times in the notes stay, for other apps.
    **Next (owner, 2026-12-01):** a feed of a whole series (each book an
    episode, in order), and an overall feed, like "On this day", with the
    books ticked for it. One feed per book stays too. Questions

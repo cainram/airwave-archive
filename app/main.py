@@ -3486,13 +3486,13 @@ def feed_book_file(token: str, name: str):
     stem, _, suffix = name.rpartition(".")
     with Session(get_engine()) as session:
         feed = published_feed(session, token)
-        path = bookfeeds.feed_file(session, feed, stem) if bookfeeds.is_it(feed) and suffix in ("m4a", "json") else None
+        path = bookfeeds.feed_file(session, feed, stem) if bookfeeds.is_it(feed) and suffix in ("mp3", "json") else None
     if path is None:
         raise HTTPException(status_code=404, detail="No such recording")
     if suffix == "json":
         return Response(json.dumps(bookfeeds.chapters_json(path), ensure_ascii=False),
                         media_type="application/json+chapters")
-    return FileResponse(path, media_type="audio/x-m4a")
+    return FileResponse(path, media_type="audio/mpeg")
 
 
 @app.api_route("/feeds/{token}/audio/{name}", methods=["GET", "HEAD"])

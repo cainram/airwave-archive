@@ -1,13 +1,18 @@
 """Podcast feeds of audiobooks: one book, one feed (step 4 in docs/PLAN.md).
 
 A book feed is a Feed with ``kind == "book"`` and the book's id. Its one
-episode is the whole book: a single M4A file with the chapters marked
+episode is the whole book: a single MP3 file with the chapters marked
 inside (owner's choice, 2026-12-01: one episode per chapter filled the
 Podcasts app's "latest" list, and it played chapters in odd orders).
 
 - **The book's file** is made by ffmpeg from the book's files, in chapter
-  order: re-encoded to AAC (Apple's own format, whose chapter marks
-  Podcasts shows), with the book's details, cover and chapter titles.
+  order, with the book's details, cover and chapter titles. It's an MP3
+  with ID3 chapter tags: tried on the owner's iPhone (2026-12-01), Apple's
+  Podcasts app showed those chapters in its player for a private feed,
+  but not an M4A's chapter marks nor a Podcasting 2.0 chapters list.
+  MP3 files that match (same sample rate and channels: a LibriVox book's
+  do) are joined as they are, nothing re-encoded, in seconds; anything
+  else is encoded to MP3 once.
   It's kept in the app's data folder (``book-feeds/``), never in the
   book's folder, and is never shown in the app: the book's own files
   stay as they are, for playing in the app. It can always be made again.
@@ -19,11 +24,10 @@ Podcasts app's "latest" list, and it played chapters in odd orders).
 - **One builder** (a background thread) makes the files, one at a time,
   so the server stays quick. It's woken when a feed is made, a book is
   edited, a feed is read, and at start-up; it looks at every book feed.
-- **Chapters in the feed too** (Podcasting 2.0's ``podcast:chapters``, a
-  small JSON list linked from the episode): Apple's Podcasts app didn't
-  show the marks inside the file for a private feed (tried 2026-12-01),
-  so the list is offered this way as well. It's read from the file's own
-  marks, so the two always agree.
+- **Chapters in the feed too,** for other podcast apps: Podcasting 2.0's
+  ``podcast:chapters`` (a small JSON list linked from the episode, read
+  from the file's own marks, so the two always agree), and the chapter
+  times in the episode's notes.
 - The rest is like the radio feeds (app/feeds.py): a private address,
   a draft until published, Apple's "serial" show type.
 """
@@ -90,7 +94,8 @@ books_folder: Callable[[], Path] = lambda: Path("audiobooks")
 made_folder: Callable[[], Path] = lambda: Path("data") / "book-feeds"
 picture_path: Callable[[str], Path | None] = lambda art_hash: None
 
-KBPS_MONO, KBPS_STEREO = 64, 96     # AAC: plenty for speech
+KBPS_MONO, KBPS_STEREO = 64, 128    # when encoding to MP3: plenty for speech
+FORMAT = "mp3-id3-chapters"         # (part of the fingerprint: a new way makes new files)
 TEMPORARY = ".making-"              # start of a half-made file's name
 
 
@@ -118,7 +123,7 @@ class Plan:
 
     @property
     def name(self) -> str:
-        return f"book-{self.book_id}-{self.fingerprint}.m4a"
+        return f"book-{self.book_id}-{self.fingerprint}.mp3"
 
 
 def plan(book: Book) -> Plan | None:
@@ -149,7 +154,7 @@ def plan(book: Book) -> Plan | None:
     print_ = hashlib.sha256(repr((
         [(f.name, f.size_bytes, f.mtime_ns) for f in files],
         [(c.title, round(c.start, 2)) for c in chapters], sorted(tags.items()), art,
-        KBPS_MONO, KBPS_STEREO)).encode()).hexdigest()[:12]
+        KBPS_MONO, KBPS_STEREO, FORMAT)).encode()).hexdigest()[:12]
     return Plan(book.id, [books_folder() / book.folder / f.name for f in files], lengths,
                 chapters, tags, cover, print_)
 
@@ -159,7 +164,7 @@ def made_files(book_id: int) -> list[Path]:
     folder = made_folder()
     if not folder.is_dir():
         return []
-    return sorted(folder.glob(f"book-{book_id}-*.m4a"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return sorted(folder.glob(f"book-{book_id}-*.mp3"), key=lambda p: p.stat().st_mtime, reverse=True)
 
 
 def ready_file(book: Book | None) -> Path | None:
@@ -217,29 +222,54 @@ def wake() -> None:
     _WAKE.set()
 
 
-def command(p: Plan, listing: Path, chapters: Path, target: Path, mono: bool) -> list[str]:
-    """ffmpeg: the book's files one after another, re-encoded to AAC, with
-    the chapters, details and cover, ready to stream (faststart)."""
+def command(p: Plan, listing: Path, chapters: Path, target: Path, sound: tuple | None) -> list[str]:
+    """ffmpeg: the book's files one after another as one MP3, with the
+    chapters (ID3 chapter tags), details and cover. ``sound``: (sample
+    rate, channels) when they're all MP3s alike (joined as they are), else
+    None (encoded)."""
     cmd = [convert.ffmpeg_path() or "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y",
            "-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(chapters)]
     if p.cover is not None:
         cmd += ["-i", str(p.cover), "-map", "0:a", "-map", "2:0", "-c:v", "copy",
-                "-disposition:v", "attached_pic"]
+                "-disposition:v", "attached_pic", "-metadata:s:v", "title=Cover",
+                "-metadata:s:v", "comment=Cover (front)"]
     else:
         cmd += ["-map", "0:a"]
-    cmd += ["-map_metadata", "1", "-map_chapters", "1", "-sn", "-dn",
-            "-c:a", "aac", "-b:a", f"{KBPS_MONO if mono else KBPS_STEREO}k", "-ac", "1" if mono else "2",
-            "-ar", "44100"]
+    cmd += ["-map_metadata", "1", "-map_chapters", "1", "-sn", "-dn"]
+    if sound is not None:
+        cmd += ["-c:a", "copy"]
+    else:
+        mono = _all_mono(p.paths)
+        cmd += ["-c:a", "libmp3lame", "-b:a", f"{KBPS_MONO if mono else KBPS_STEREO}k",
+                "-ac", "1" if mono else "2", "-ar", "44100"]
     for key, value in p.tags.items():
         if value:
             cmd += ["-metadata", f"{key}={value}"]
-    return [*cmd, "-progress", "pipe:1", "-nostats", "-f", "ipod", "-movflags", "+faststart", str(target)]
+    return [*cmd, "-progress", "pipe:1", "-nostats", "-f", "mp3", "-id3v2_version", "3",
+            "-write_id3v1", "0", str(target)]
 
 
-def _is_mono(paths: list[Path]) -> bool:
-    found = convert.probe(paths[0])
+def _sound(path: Path) -> tuple | None:
+    """(codec, sample rate, channels) of a file's sound."""
+    found = convert.probe(path)
     sounds = [s for s in (found or {}).get("streams") or [] if s.get("codec_type") == "audio"]
-    return bool(sounds) and sounds[0].get("channels") == 1
+    if not sounds:
+        return None
+    return sounds[0].get("codec_name"), sounds[0].get("sample_rate"), sounds[0].get("channels")
+
+
+def _alike_mp3s(paths: list[Path]) -> tuple | None:
+    """(sample rate, channels) if every file is an MP3 with the same ones
+    (so they can be joined as they are), else None."""
+    found = {_sound(path) for path in paths}
+    if len(found) != 1:
+        return None
+    codec, rate, channels = next(iter(found)) or (None, None, None)
+    return (rate, channels) if codec == "mp3" else None
+
+
+def _all_mono(paths: list[Path]) -> bool:
+    return all((_sound(path) or (None, None, 2))[2] == 1 for path in paths)
 
 
 def make_file(p: Plan, progress: Callable[[float], None] | None = None) -> Path:
@@ -252,13 +282,13 @@ def make_file(p: Plan, progress: Callable[[float], None] | None = None) -> Path:
         if not path.is_file():
             raise RuntimeError(f"The file “{path.name}” is missing.")
     stem = f"{TEMPORARY}{secrets.token_hex(4)}"
-    listing, chapters, made = folder / f"{stem}.txt", folder / f"{stem}.meta", folder / f"{stem}.m4a"
+    listing, chapters, made = folder / f"{stem}.txt", folder / f"{stem}.meta", folder / f"{stem}.mp3"
     try:
         listing.write_text("ffconcat version 1.0\n" + "".join(
             "file '" + str(path).replace("'", "'\\''") + "'\n" for path in p.paths), encoding="utf-8")
         chapters.write_text(chapters_text([c.title for c in p.chapters],
                                           [c.end - c.start for c in p.chapters]), encoding="utf-8")
-        convert.run_command(command(p, listing, chapters, made, _is_mono(p.paths)), p.seconds, progress)
+        convert.run_command(command(p, listing, chapters, made, _alike_mp3s(p.paths)), p.seconds, progress)
         length = convert.sound_length(convert.probe(made))
         if length is None or abs(length - p.seconds) > max(5.0, p.seconds * 0.01):
             raise RuntimeError("The new file isn't as long as the book: something went wrong.")
@@ -285,8 +315,8 @@ def tidy(session: Session) -> None:
             path.unlink(missing_ok=True)
             continue
         parts = path.name.split("-")
-        if path.suffix == ".m4a" and len(parts) == 3 and parts[1].isdigit() and int(parts[1]) not in wanted:
-            path.unlink(missing_ok=True)
+        if path.suffix != ".mp3" or len(parts) != 3 or not parts[1].isdigit() or int(parts[1]) not in wanted:
+            path.unlink(missing_ok=True)     # (an older kind of file, or no feed wants it)
 
 
 def build_waiting(engine: Engine) -> bool:
@@ -363,7 +393,16 @@ def episode_lines(book: Book) -> list[str]:
         lines.append(f"{book.series}{', book ' + book.series_number if book.series_number else ''}")
     if book.description:
         lines.append(book.description)
+    p = plan(book)
+    if p is not None and len(p.chapters) > 1:
+        lines.append("Chapters:\n" + "\n".join(f"{_clock(c.start)} {c.title}" for c in p.chapters))
     return lines
+
+
+def _clock(seconds: float) -> str:
+    """5:43, or 1:02:09."""
+    s = int(seconds)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 def rss(session: Session, feed: Feed, base: str) -> bytes:
@@ -404,8 +443,8 @@ def rss(session: Session, feed: Feed, base: str) -> bytes:
         _add(entry, "description", _html(lines))
         _add(entry, it + "summary", "\n".join(lines))
         # (The address changes with each new file, so apps fetch the new one.)
-        _add(entry, "enclosure", url=f"{base}/feeds/{feed.token}/book/{made.stem}.m4a",
-             length=str(made.stat().st_size), type="audio/x-m4a")
+        _add(entry, "enclosure", url=f"{base}/feeds/{feed.token}/book/{made.stem}.mp3",
+             length=str(made.stat().st_size), type="audio/mpeg")
         _add(entry, "guid", f"airwave-book-{book.id}", isPermaLink="false")
         _add(entry, "pubDate", _when(feed.created_at))
         _add(entry, f"{{{PODCAST}}}chapters", url=f"{base}/feeds/{feed.token}/book/{made.stem}.json",
@@ -423,7 +462,7 @@ def feed_file(session: Session, feed: Feed, stem: str) -> Path | None:
     """The made file at this name, if it's this feed's book's."""
     if feed.book_id is None or not stem.startswith(f"book-{feed.book_id}-"):
         return None
-    path = made_folder() / f"{stem}.m4a"
+    path = made_folder() / f"{stem}.mp3"
     return path if "/" not in stem and path.is_file() else None
 
 

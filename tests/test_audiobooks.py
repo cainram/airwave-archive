@@ -683,7 +683,7 @@ def test_a_feed_of_a_book(client):
     assert [c.title for c in p.chapters] == ["Prologue", "Toward the Eternal Fires", "A Strange World"]
     assert p.chapters[1].start == pytest.approx(p.lengths[0]) and p.chapters[-1].end == pytest.approx(p.seconds)
     bookfeeds.made_folder().mkdir(parents=True, exist_ok=True)
-    (bookfeeds.made_folder() / p.name).write_bytes(b"m4a" * 1000)
+    (bookfeeds.made_folder() / p.name).write_bytes(b"mp3" * 1000)
     assert client.get(f"/feeds/{token}/feed.xml").status_code == 404        # a draft
     sent = client.post(f"/feeds/{feed_id}/publish", data={"published": "1"}, follow_redirects=False)
     assert sent.headers["location"] == f"/audiobooks/feeds/{feed_id}?published=yes"
@@ -692,8 +692,9 @@ def test_a_feed_of_a_book(client):
     xml = client.get(f"/feeds/{token}/feed.xml").text
     assert "<title>At the Earth's Core</title>" in xml and xml.count("<item>") == 1
     assert f'<guid isPermaLink="false">airwave-book-{book_id}</guid>' in xml
-    url = re.search(r'enclosure url="http://testserver(/feeds/[^"]+)" length="3000" type="audio/x-m4a"', xml)[1]
-    assert client.get(url).content == b"m4a" * 1000
+    url = re.search(r'enclosure url="http://testserver(/feeds/[^"]+)" length="3000" type="audio/mpeg"', xml)[1]
+    assert client.get(url).content == b"mp3" * 1000
+    assert "0:00 Prologue" in xml
     assert client.head(url).status_code == 200 and client.head(f"/feeds/{token}/feed.xml").status_code == 200
     # The chapters list (Podcasting 2.0) beside it.
     assert f'<podcast:chapters url="http://testserver{url[:-4]}.json" type="application/json+chapters"' in xml
