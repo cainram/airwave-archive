@@ -5,14 +5,26 @@
 {% block content %}
 {% set back = {"authors": ("/audiobooks/authors", "All authors"), "series": ("/audiobooks/series", "All series"), "readers": ("/audiobooks/readers", "All readers")}[what] %}
 <nav class="back"><a class="button" href="{{ back[0] }}">← {{ back[1] }}</a></nav>
-<section class="summary">
-  <div>
+{% from "_art.html" import picture %}
+<section class="summary{% if group.picture %} with-art{% endif %}">
+  {% if group.picture %}{{ picture(group.picture, group.name, "large") }}{% endif %}
+  <div class="summary-text">
     <h1>{{ group.name }}</h1>
     <p class="muted">
       {%- if what == "series" and group.author %}By <a href="{{ group.author | author_url }}">{{ group.author }}</a> · {% endif -%}
       {%- if what == "readers" %}Reads {% endif -%}
       {{ group.books | length }} book{{ "" if group.books | length == 1 else "s" }} · {{ group.seconds | duration }}</p>
   </div>
+  {% if what == "authors" and not mobile %}
+  <div class="actions">
+    <details class="drop">
+      <summary class="button"><span aria-hidden="true">☰</span>Actions</summary>
+      <div class="drop-list">
+        <a href="/audiobooks/authors/picture?name={{ group.name | urlencode }}">{{ "Change picture…" if group.picture else "Add a picture…" }}</a>
+      </div>
+    </details>
+  </div>
+  {% endif %}
 </section>
 {% if what == "authors" %}
   {% for s in series %}

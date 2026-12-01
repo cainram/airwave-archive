@@ -322,7 +322,7 @@ MANAGING_PAGES = {
     "series_about.html",
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
-    "book_file.html", "book_edit.html", "book_cover.html",
+    "book_file.html", "book_edit.html", "book_cover.html", "author_picture.html",
 }
 
 
@@ -995,6 +995,56 @@ def book_series(request: Request, name: str = ""):
 @app.get("/audiobooks/readers", response_class=HTMLResponse)
 def book_readers(request: Request, name: str = ""):
     return books_by(request, "readers", name)
+
+
+def author_or_404(session: Session, name: str) -> audiobooks.Group:
+    found = next((g for g in audiobooks.authors(session) if g.name.casefold() == name.casefold()), None)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No books by that name")
+    return found
+
+
+def author_url(name: str) -> str:
+    return book_list_url("authors")(name)
+
+
+@app.get("/audiobooks/authors/picture", response_class=HTMLResponse)
+def author_picture_page(request: Request, name: str = "", error: str | None = None):
+    """Upload a picture for an author, or remove one."""
+    with Session(get_engine()) as session:
+        group = author_or_404(session, name)
+        session.expunge_all()
+    return render(request, "author_picture.html", {"group": group, "error": error},
+                  status_code=400 if error else 200)
+
+
+@app.post("/audiobooks/authors/picture", response_class=HTMLResponse)
+async def upload_author_picture(request: Request, name: str = ""):
+    with Session(get_engine()) as session:
+        spelled = author_or_404(session, name).name
+    upload = (await read_request_form(request)).get("picture")
+    data = await upload.read(MAX_PICTURE_BYTES + 1) if hasattr(upload, "read") else b""
+    if not data:
+        error = "Please choose a picture first."
+    elif len(data) > MAX_PICTURE_BYTES:
+        error = f"That picture is too big (the limit is {MAX_PICTURE_BYTES // 1_000_000} MB)."
+    elif (art_hash := save_picture(data, upload_dir())) is None:
+        error = "That file isn't a picture the app can read. Try a JPEG, PNG or WebP picture."
+    else:
+        with Session(get_engine()) as session:
+            audiobooks.set_author_picture(session, spelled, art_hash)
+            session.commit()
+        return go_to(request, author_url(spelled))
+    return author_picture_page(request, name, error)
+
+
+@app.post("/audiobooks/authors/picture/remove")
+def remove_author_picture(request: Request, name: str = ""):
+    with Session(get_engine()) as session:
+        spelled = author_or_404(session, name).name
+        audiobooks.set_author_picture(session, spelled, None)
+        session.commit()
+    return go_to(request, author_url(spelled))
 
 
 def book_or_404(session: Session, book_id: int) -> Book:

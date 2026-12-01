@@ -1,0 +1,42 @@
+{% extends layout %}
+{% from "_art.html" import picture %}
+{% block title %}Picture for {{ group.name }} · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="{{ group.name | author_url }}">← Back to {{ group.name }}</a></nav>
+<h1>Picture for {{ group.name }}</h1>
+
+{% if error %}
+<div class="notice error" role="alert">{{ error }}</div>
+{% endif %}
+
+<section class="summary with-art">
+  {{ picture(group.cover, group.name, "large") }}
+  <div class="summary-text">
+    <p class="muted">
+      {% if group.picture %}This is a picture you uploaded.
+      {% elif group.cover %}For now, this author shows the cover of one of their books.
+      {% else %}This author has no picture yet.{% endif %}
+    </p>
+    <p class="muted small">A picture you upload is shown for the author on the Authors page and their own
+      page. It's kept in the app's data folder; nothing is added to your audiobooks.</p>
+  </div>
+</section>
+
+<form class="upload-form" method="post" action="/audiobooks/authors/picture?name={{ group.name | urlencode }}"
+      enctype="multipart/form-data">
+  <label for="picture">{{ "Choose a different picture" if group.picture else "Choose a picture" }}</label>
+  <input id="picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp" required>
+  <p class="muted small">A JPEG, PNG or WebP picture. A square one looks best.</p>
+  <div class="form-buttons">
+    <button class="button primary" type="submit">Upload</button>
+    <a class="button" href="{{ group.name | author_url }}">Cancel</a>
+  </div>
+</form>
+
+{% if group.picture %}
+<form method="post" action="/audiobooks/authors/picture/remove?name={{ group.name | urlencode }}"
+      hx-confirm="Stop using your picture for {{ group.name }}? They'll show one of their books' covers again.">
+  <button class="button" type="submit">Remove my picture</button>
+</form>
+{% endif %}
+{% endblock %}
