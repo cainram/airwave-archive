@@ -161,8 +161,9 @@ book: `Author/Title/`, or `Author/Series/1 - Title/` for a book in a series.
 
 - **From the Audiobooks inbox** (**Inbox** in the audiobooks menu): upload
   a book's files (or its zip, as LibriVox gives them). Files that share an
-  album are one book: choose **File as an audiobook…**, check the details,
-  and they move into the book's folder.
+  album are one book. It opens right there as a card for each chapter:
+  check the details and the chapters (type a number to reorder them), then
+  **Add to audiobooks**, and they move into the book's folder.
 - **A collection you already have** (laid out that way, as AudioBookshelf
   does): copy it into the folder, or change the left side of the
   `/srv/airwave/audiobooks` line in `compose.yaml` to point at it. Then

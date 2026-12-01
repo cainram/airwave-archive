@@ -237,10 +237,22 @@ def test_the_audiobooks_inbox(client):
     librivox(client.inbox)
     make_mp3(client.inbox / "loose.mp3")
     page = client.get("/audiobooks/inbox").text
-    assert "Books waiting (1)" in page
-    assert "<strong><em>At the Earth&#39;s Core</em></strong>, Edgar Rice Burroughs" in page
-    assert 'href="/audiobooks/inbox/book?album=At%20the%20Earth%27s%20Core"' in page
-    assert "Other files (1)" in page and "loose.mp3" in page
+    # The book is open straight away, as chapter cards.
+    assert '<h2 id="filing"><em>At the Earth&#39;s Core</em></h2>' in page
+    assert len(cards(page)) == 3 and "Update Chapter Order" in page
+    assert "Other files waiting in the inbox (1)" in page and "loose.mp3" in page
+    assert "Also waiting" not in page
+    # Another book waiting is listed, to open instead.
+    for n in (1, 2):
+        tagged_mp3(client.inbox / f"emma{n}.mp3", title=f"Chapter {n}", artist="Jane Austen", album="Emma")
+    page = client.get("/audiobooks/inbox").text
+    assert "Also waiting (1)" in page and 'href="/audiobooks/inbox?album=Emma"' in page
+    emma = client.get("/audiobooks/inbox?album=Emma").text
+    assert '<h2 id="filing"><em>Emma</em></h2>' in emma and len(cards(emma)) == 2
+    assert 'href="/audiobooks/inbox?album=At%20the%20Earth%27s%20Core"' in emma
+    for n in (1, 2):
+        (client.inbox / f"emma{n}.mp3").unlink()
+    page = client.get("/audiobooks/inbox").text
     # Radio's inbox doesn't show them, and its menu count is its own.
     radio = client.get("/inbox").text
     assert "The inbox is empty." in radio and "earthscore" not in radio
@@ -316,7 +328,7 @@ def test_other_signs_of_a_book(client):
     # In the Audiobooks inbox, the filing form finds a book named after its file.
     make_mp3(client.inbox / "Persuasion.m4b")
     client.get("/audiobooks/inbox")
-    form = client.get("/audiobooks/inbox/book?album=Persuasion").text
+    form = client.get("/audiobooks/inbox?album=Persuasion").text
     assert 'value="Persuasion"' in form and "Persuasion.m4b" in form
 
 
@@ -324,7 +336,7 @@ def test_the_form(client):
     librivox(client.inbox)
     make_mp3(client.inbox / "other.mp3")
     client.get("/audiobooks/inbox")
-    page = client.get("/audiobooks/inbox/book?album=At the Earth's Core").text
+    page = client.get("/audiobooks/inbox").text
     assert 'value="At the Earth&#39;s Core"' in page and 'value="Edgar Rice Burroughs"' in page
     assert cards(page) == [("1", "Prologue"), ("2", "Toward the Eternal Fires"),
                            ("3", "A Strange World")]
@@ -333,7 +345,10 @@ def test_the_form(client):
     assert page.index('name="refresh" value="1" tabindex="-1"') < page.index(">Leave out<")
     assert "It goes into the folder <strong>Edgar Rice Burroughs/At the Earth&#39;s Core</strong>" in page
     # On a phone, it's for a computer.
-    assert "Use a computer" in client.get("/audiobooks/inbox/book", headers=PHONE).text
+    assert "Use a computer" in client.get("/audiobooks/inbox", headers=PHONE).text
+    # The form's old address leads to the inbox.
+    old = client.get("/audiobooks/inbox/book?album=At the Earth's Core", follow_redirects=False)
+    assert old.headers["location"] == "/audiobooks/inbox?album=At%20the%20Earth%27s%20Core"
 
 
 def cards(page):
@@ -497,7 +512,7 @@ def test_files_waiting_from_before_get_their_tags(client):
         for item in session.scalars(select(InboxItem)):
             item.tags_json = None                     # as if waiting since version 30
         session.commit()
-    assert "Books waiting (1)" in client.get("/audiobooks/inbox").text
+    assert "<em>At the Earth&#39;s Core</em></h2>" in client.get("/audiobooks/inbox").text
 
 
 def test_a_book_on_a_phone(client):

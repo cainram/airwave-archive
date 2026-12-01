@@ -1940,9 +1940,12 @@ Each step is something to see and try on its own, on a branch with a
    quiet line for files that look like an audiobook ("*Title* (Author)
    looks like an audiobook: 16 files below. Move to the Audiobooks
    inbox"); they stay radio's until moved. The Audiobooks inbox
-   (`/audiobooks/inbox`, in its menu) has its own upload; files sharing
-   an album are a book card ("File as an audiobook…", "Reject
-   (delete)"), others are listed with "File some as an audiobook…"; a
+   (`/audiobooks/inbox`, in its menu) has its own upload; one waiting
+   book is open right on the page as its chapter cards, like radio's
+   inbox (details, Ch. and Title boxes, "Leave out", "Update Chapter
+   Order", "Add to audiobooks", "Reject (delete)"); other books waiting
+   are listed above it to open instead, and files with no album can be
+   added from "Other files waiting"; a
    quiet line offers to move files with air dates to radio's inbox.
    "Yes, it's a book / No, it's radio" is gone. Files left right in
    the inbox folder move into radio's at start-up. Podcasts have no
