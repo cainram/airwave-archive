@@ -15,6 +15,20 @@
       {%- if what == "readers" %}Reads {% endif -%}
       {{ group.books | length }} book{{ "" if group.books | length == 1 else "s" }} · {{ group.seconds | duration }}</p>
   </div>
+  {% if what == "series" and not mobile %}
+  <div class="actions">
+    <details class="drop">
+      <summary class="button"><span aria-hidden="true">☰</span>Actions</summary>
+      <div class="drop-list">
+        {% if feed %}<a href="/audiobooks/feeds/{{ feed.id }}">Its podcast feed</a>
+        {% else %}<form method="post" action="/audiobooks/series/feed">
+          <input type="hidden" name="name" value="{{ group.name }}">
+          <button type="submit">Make a podcast feed</button>
+        </form>{% endif %}
+      </div>
+    </details>
+  </div>
+  {% endif %}
   {% if what == "authors" and not mobile %}
   <div class="actions">
     <details class="drop">

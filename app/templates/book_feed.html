@@ -1,14 +1,16 @@
 {% extends layout %}
 {% from "_art.html" import picture %}
-{% block title %}{{ book.title if book else feed.title }} · Feeds · Audiobooks · Airwave Archive{% endblock %}
+{% block title %}{{ title }} · Feeds · Audiobooks · Airwave Archive{% endblock %}
 {% block content %}
-{#- A book's podcast feed: one episode, the whole book in one file with its
-    chapters marked inside (app/bookfeeds.py). -#}
+{#- An audiobook feed (app/bookfeeds.py): one book, a series, or chosen
+    books. Each book is one episode: the whole book in one file, with its
+    chapters marked inside. -#}
 <nav class="back"><a class="button" href="/audiobooks/feeds">← All audiobook feeds</a></nav>
 
 {% if just_made %}
-<div class="notice success" role="status">Feed made. It's a draft for now: once the book's file is ready
-  (below), press <strong>Publish</strong> to switch its address on, then add it on your iPhone.</div>
+<div class="notice success" role="status">Feed made. It's a draft for now: once the
+  {{ "book's file is" if feed.kind == "book" else "books' files are" }} ready (below), press
+  <strong>Publish</strong> to switch its address on, then add it on your iPhone.</div>
 {% elif published_now == "yes" %}
 <div class="notice success" role="status">Published. Podcast apps can read it now: see below for
   how to add it on your iPhone.</div>
@@ -17,29 +19,33 @@
 {% elif request.query_params.get("new_link") %}
 <div class="notice success" role="status">The feed has a new private address. The old one no longer
   works{% if feed.published %}: add the feed again on your iPhone (below), and unfollow the old copy{% endif %}.</div>
+{% elif request.query_params.get("saved") %}
+<div class="notice success" role="status">Saved. Podcast apps get the changes the next time they check.</div>
 {% endif %}
 
 <section class="summary with-art">
-  {{ picture(art, book.title if book else feed.title, "large") }}
+  {{ picture(art, title, "large") }}
   <div class="summary-text">
-    <h1>{{ book.title if book else feed.title }}</h1>
+    <h1>{{ title }}</h1>
     <p class="muted">
       {% if mobile %}{% elif feed.published %}<span class="badge played">Published</span>{% else %}<span class="badge">Draft</span>{% endif %}
-      {% if book %}<a href="/audiobooks/books/{{ book.id }}">The book</a>{% if plan %} · one episode,
-        {{ plan.seconds | duration }}, {{ plan.chapters | length }} chapter{{ "" if plan.chapters | length == 1 else "s" }}{% endif %}{% endif %}
+      {% if feed.kind == "book" %}{% if rows %}<a href="/audiobooks/books/{{ rows[0].book.id }}">The book</a>{% endif %}
+      {% elif feed.kind == "book_series" %}Every book of the <a href="{{ feed.series | book_series_url }}">{{ feed.series }}</a> series
+      {% else %}Chosen books{% endif %}
+      · {{ rows | length }} episode{{ "" if rows | length == 1 else "s" }}{% if feed.kind != "book" %} (one per book){% endif %}
     </p>
-    {% if book and book.author %}<p class="muted small">By {{ book.author }}{% if book.narrator %} · read by {{ book.narrator }}{% endif %}</p>{% endif %}
   </div>
   {% if not mobile %}
   <div class="actions">
     {% if not feed.published %}
     <form method="post" action="/feeds/{{ feed.id }}/publish">
-      <button class="button primary" type="submit" name="published" value="1"{% if not made %} disabled{% endif %}>Publish</button>
+      <button class="button primary" type="submit" name="published" value="1"{% if not ready %} disabled{% endif %}>Publish</button>
     </form>
     {% endif %}
     <details class="drop">
       <summary class="button"><span aria-hidden="true">☰</span>Actions</summary>
       <div class="drop-list">
+        {% if feed.kind == "book_picks" %}<a href="/audiobooks/feeds/{{ feed.id }}/books">Choose books…</a>{% endif %}
         <a href="/feeds/{{ feed.id }}/new-link">New private link…</a>
         {% if feed.published %}
         <form method="post" action="/feeds/{{ feed.id }}/publish">
@@ -53,40 +59,64 @@
   {% endif %}
 </section>
 
-{% if not book %}
-<div class="notice warning">This feed's book is no longer in your audiobooks, so the feed is empty.</div>
+{% if not rows %}
+<div class="notice warning">{% if feed.kind == "book" %}This feed's book is no longer in your audiobooks{% elif feed.kind == "book_series" %}No books are in this series now{% else %}No books are chosen for this feed{% endif %}, so it's empty.</div>
 {% endif %}
 
-{% if book and plan and not current %}
+{% if busy %}
 {% if not can_make %}
-<div class="notice warning">ffmpeg isn't installed, so the book's file can't be made. See the install guide.</div>
-{% elif making and making.error %}
-<div class="notice error" role="alert"><strong>The book's file couldn't be made:</strong> {{ making.error }}
-  {% if not mobile %}<form method="post" action="/audiobooks/feeds/{{ feed.id }}/retry">
-    <button class="button" type="submit">Try again</button></form>{% endif %}</div>
+<div class="notice warning">ffmpeg isn't installed, so the books' files can't be made. See the install guide.</div>
 {% else %}
 {% include "_book_feed_making.html" %}
 {% endif %}
-{% elif book and not plan %}
-<div class="notice warning">This book has no chapters whose files can be found, so there's nothing to send.</div>
+{% endif %}
+{% if failed %}
+<div class="notice error" role="alert">
+  {% for r in failed %}<p><strong>The file of “{{ r.book.title }}” couldn't be made:</strong> {{ r.making.error }}</p>{% endfor %}
+  {% if not mobile %}<form method="post" action="/audiobooks/feeds/{{ feed.id }}/retry">
+    <button class="button" type="submit">Try again</button></form>{% endif %}</div>
 {% endif %}
 
 {% include "_feed_subscribe.html" %}
 
-{% if plan %}
+{% if feed.kind == "book" and rows and rows[0].plan %}
+{% set r = rows[0] %}
 <section aria-labelledby="in-feed-heading">
   <h2 id="in-feed-heading">In the feed</h2>
-  {% if not mobile %}<p class="muted small">One episode: the whole book{% if made %} ({{ size | size }}){% endif %}, with these
-    chapters marked inside. Podcasts shows them under the episode, to skip between. The book's own files stay as
+  {% if not mobile %}<p class="muted small">One episode: the whole book{% if r.made %} ({{ r.size | size }}){% endif %}, with these
+    chapters marked inside. Podcasts shows them in its player, to skip between. The book's own files stay as
     they are; this file is kept apart, in the app's data folder. To change the titles or order,
-    <a href="/audiobooks/books/{{ book.id }}/edit">edit the book</a>: the file is made again.</p>{% endif %}
+    <a href="/audiobooks/books/{{ r.book.id }}/edit">edit the book</a>: the file is made again.</p>{% endif %}
   <div class="table-wrap">
     <table class="files">
       <thead><tr><th class="num">Ch.</th><th>Title</th><th class="num">Starts at</th></tr></thead>
       <tbody>
-        {% for c in plan.chapters %}
+        {% for c in r.plan.chapters %}
         <tr><td class="num">{{ loop.index }}</td><td>{{ c.title }}</td>
           <td class="num">{{ c.start | duration }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% elif rows and feed.kind != "book" %}
+<section aria-labelledby="in-feed-heading">
+  <h2 id="in-feed-heading">In the feed</h2>
+  {% if not mobile %}<p class="muted small">One episode per book, in this order, each the whole book with its chapters
+    marked inside (Podcasts shows them in its player).
+    {% if feed.kind == "book_series" %}Books added to the series later appear too.{% else %}To add or take out books,
+    choose <strong>☰ Actions → Choose books…</strong>{% endif %} The books' own files stay as they are.</p>{% endif %}
+  <div class="table-wrap">
+    <table class="files">
+      <thead><tr><th class="num">Ep.</th><th>Book</th><th class="num">Chapters</th><th class="num">Length</th><th>File</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr><td class="num">{{ r.episode.number }}</td>
+          <td><a class="title" href="/audiobooks/books/{{ r.book.id }}">{{ r.book.title }}</a>
+            {% if r.book.author and feed.kind == "book_picks" %}<span class="muted small">· {{ r.book.author }}</span>{% endif %}</td>
+          <td class="num">{{ r.plan.chapters | length if r.plan else "" }}</td>
+          <td class="num">{{ r.plan.seconds | duration if r.plan else "" }}</td>
+          <td class="muted small">{% if r.current %}Ready{% elif r.making and r.making.error %}Failed{% elif r.making %}Making… {{ (r.making.progress * 100) | round | int }}%{% elif not r.plan %}No files{% else %}Waiting{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>

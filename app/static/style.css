@@ -907,3 +907,4 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 .chapter-heard { color: var(--accent); }
 .book-progress { margin-top: 8px; }
 .book-details .progress-bar { max-width: 280px; }
+.pick-books { max-height: none; }

@@ -1,0 +1,28 @@
+{% extends layout %}
+{% block title %}{{ "Choose books" if feed else "New feed of chosen books" }} · Feeds · Audiobooks · Airwave Archive{% endblock %}
+{% block content %}
+{#- A feed of chosen books: its name and a tick for each book. -#}
+<nav class="back"><a class="button" href="{{ '/audiobooks/feeds/' ~ feed.id if feed else '/audiobooks/feeds' }}">← Back</a></nav>
+<h1>{{ "Choose books for “" ~ feed.title ~ "”" if feed else "A feed of chosen books" }}</h1>
+<p class="muted">Each book you tick is one episode in the feed: the whole book, with its chapters marked
+  inside. The books stay in the order of your library (by author, then series, then title).
+  {% if feed %}Books you add show up as new in podcast apps.{% endif %}</p>
+{% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+<form class="edit-form" method="post" action="{{ '/audiobooks/feeds/' ~ feed.id ~ '/books' if feed else '/audiobooks/feeds/new' }}">
+  <label for="title">Name of the podcast</label>
+  <input id="title" name="title" type="text" maxlength="200" value="{{ title }}" placeholder="{{ default_title }}">
+  <h2>Books</h2>
+  {% if not books %}<p class="muted">No audiobooks yet.</p>{% endif %}
+  <ul class="book-files pick-books">
+    {% for b in books %}
+    <li><label><input type="checkbox" name="ids" value="{{ b.id }}"{% if b.id in picked %} checked{% endif %}>
+      <span class="chapter-title">{{ b.title }}</span>
+      <span class="muted small">{{ b.author or "Unknown author" }}{% if b.series %} · {{ b.series }}{% if b.series_number %} {{ b.series_number }}{% endif %}{% endif %}</span></label></li>
+    {% endfor %}
+  </ul>
+  <div class="form-buttons">
+    <button class="button primary" type="submit">{{ "Save" if feed else "Make the feed" }}</button>
+    <a class="button" href="{{ '/audiobooks/feeds/' ~ feed.id if feed else '/audiobooks/feeds' }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

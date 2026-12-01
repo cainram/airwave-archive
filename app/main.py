@@ -1020,6 +1020,8 @@ def books_by(request: Request, what: str, name: str | None):
             group = (audiobooks.in_series if what == "series" else audiobooks.read_by)(session, name)
             if group:
                 context.update(group=group, rows=book_rows(group.books))
+                if what == "series":
+                    context["feed"] = bookfeeds.the_series_feed(session, group.name)
         session.expunge_all()
     if "group" not in context:
         raise HTTPException(status_code=404, detail="No books by that name")
@@ -2890,14 +2892,16 @@ def feeds_page(request: Request):
 
 @app.get("/audiobooks/feeds", response_class=HTMLResponse)
 def audiobook_feeds_page(request: Request):
-    """Audiobooks' own Feeds page: a feed for each book that has one.
-    (Radio's feeds are at /feeds.)"""
+    """Audiobooks' own Feeds page: feeds of one book, of a series, and of
+    chosen books. (Radio's feeds are at /feeds.)"""
     with Session(get_engine()) as session:
         rows = []
         for feed in bookfeeds.all_feeds(session):
-            book = session.get(Book, feed.book_id) if feed.book_id else None
-            rows.append({"feed": feed, "book": book, "art": bookfeeds.picture(book),
-                         "ready": bookfeeds.ready_file(book) is not None})
+            found = bookfeeds.episodes(session, feed)
+            rows.append({"feed": feed, "title": bookfeeds.feed_title(session, feed),
+                         "art": bookfeeds.feed_picture(session, feed, found), "books": len(found),
+                         "ready": sum(1 for e in found if bookfeeds.ready_file(e.book) is not None),
+                         "author": found[0].book.author if feed.kind == bookfeeds.KIND and found else None})
         session.expunge_all()
     return render(request, "feeds.html", {"rows": rows, "kind": "audiobooks"})
 
@@ -2909,32 +2913,61 @@ def book_feed_or_404(session: Session, feed_id: int) -> Feed:
     return feed
 
 
-def book_feed_state(feed: Feed, book: Book | None) -> dict:
-    """How a book feed's file is: its chapters, whether it's made (and up
-    to date), and how making it is going."""
-    p = bookfeeds.plan(book) if book else None
-    made = bookfeeds.ready_file(book)
-    current = bookfeeds.up_to_date(book) if book else False
-    if book is not None and not current:
+def book_feed_state(session: Session, feed: Feed) -> dict:
+    """An audiobook feed's books, and how each one's file is: made (and up
+    to date), being made, or failed."""
+    rows, waiting = [], False
+    for e in bookfeeds.episodes(session, feed):
+        p = bookfeeds.plan(e.book)
+        made = bookfeeds.ready_file(e.book)
+        current = bookfeeds.up_to_date(e.book)
+        making = bookfeeds.status(e.book)
+        waiting |= p is not None and not current
+        rows.append({"episode": e, "book": e.book, "plan": p, "made": made, "current": current,
+                     "making": making, "size": made.stat().st_size if made else 0})
+    if waiting:
         bookfeeds.wake()
-    return {"plan": p, "made": made, "size": made.stat().st_size if made else 0,
-            "current": current, "making": bookfeeds.status(book), "can_make": convert.available()}
+    failed = [r for r in rows if r["making"] and r["making"].error]
+    busy = [r for r in rows if r["plan"] and not r["current"] and not (r["making"] and r["making"].error)]
+    return {"rows": rows, "failed": failed, "busy": busy,
+            "ready": sum(1 for r in rows if r["made"]), "can_make": convert.available(),
+            "now_making": next((r for r in busy if r["making"]), None)}
+
+
+@app.get("/audiobooks/feeds/new", response_class=HTMLResponse)
+def new_book_picks_page(request: Request):
+    return render_book_picks(request, None, "", set())
+
+
+@app.post("/audiobooks/feeds/new", response_class=HTMLResponse)
+async def new_book_picks(request: Request):
+    """Make a feed of the ticked books (a draft)."""
+    title, ids, error = read_picks(await read_request_form(request))
+    if error:
+        return render_book_picks(request, None, title, set(ids), error)
+    with Session(get_engine()) as session:
+        feed = bookfeeds.make_picks(session, title, ids)
+        session.commit()
+        feed_id = feed.id
+    bookfeeds.wake()
+    return go_to(request, f"/audiobooks/feeds/{feed_id}?made=1")
 
 
 @app.get("/audiobooks/feeds/{feed_id}", response_class=HTMLResponse)
 def book_feed_page(request: Request, feed_id: int, made: bool = False, published: str = ""):
-    """A book's feed: whether it's published, its address and QR code, how
-    to add it on an iPhone, and its one episode (the whole book, its
-    chapters marked inside)."""
+    """An audiobook feed: whether it's published, its address and QR code,
+    how to add it on an iPhone, and its episodes: one per book, each the
+    whole book in one file with its chapters marked inside."""
     with Session(get_engine()) as session:
         feed = book_feed_or_404(session, feed_id)
-        book = session.get(Book, feed.book_id) if feed.book_id else None
-        state = book_feed_state(feed, book)
+        state = book_feed_state(session, feed)
+        title = bookfeeds.feed_title(session, feed)
+        art = bookfeeds.feed_picture(session, feed, [r["episode"] for r in state["rows"]])
         session.expunge_all()
     address = f"{server_address(request)}/feeds/{feed.token}/feed.xml"
     podcast_address = "podcast://" + address.split("://", 1)[1]
     return render(request, "book_feed.html", {
-        "feed": feed, "book": book, "art": bookfeeds.picture(book), **state,
+        "feed": feed, "title": title, "art": art, **state,
         "address": address, "podcast_address": podcast_address,
         "qr": feeds.qr_svg(podcast_address) if feed.published else None,
         "just_made": made, "published_now": published,
@@ -2943,26 +2976,93 @@ def book_feed_page(request: Request, feed_id: int, made: bool = False, published
 
 @app.get("/audiobooks/feeds/{feed_id}/making", response_class=HTMLResponse)
 def book_feed_making(request: Request, feed_id: int):
-    """The feed page's "Making the book's file… 40%" line, asked for again
-    every few seconds; when it's done, the page reloads."""
+    """The feed page's "Making the books' files…" line, asked for again
+    every few seconds; when they're all done, the page reloads."""
     with Session(get_engine()) as session:
         feed = book_feed_or_404(session, feed_id)
-        book = session.get(Book, feed.book_id) if feed.book_id else None
-        state = book_feed_state(feed, book)
+        state = book_feed_state(session, feed)
         session.expunge_all()
-    if state["current"] or (state["making"] and state["making"].error):
+    if not state["busy"]:
         return Response(headers={"HX-Refresh": "true"})
     return templates.TemplateResponse(request, "_book_feed_making.html", {"feed": feed, **state})
 
 
 @app.post("/audiobooks/feeds/{feed_id}/retry")
 def book_feed_retry(request: Request, feed_id: int):
+    """Try again to make the files that failed."""
     with Session(get_engine()) as session:
         feed = book_feed_or_404(session, feed_id)
-        book_id = feed.book_id
-    if book_id is not None:
+        ids = [e.book.id for e in bookfeeds.episodes(session, feed)]
+    for book_id in ids:
         bookfeeds.retry(book_id)
     return go_to(request, f"/audiobooks/feeds/{feed_id}")
+
+
+@app.post("/audiobooks/series/feed")
+async def make_series_feed(request: Request):
+    """Make a series' podcast feed (a draft), or go to the one it has."""
+    name = str((await read_request_form(request)).get("name", "")).strip()
+    with Session(get_engine()) as session:
+        group = audiobooks.in_series(session, name) if name else None
+        if group is None:
+            raise HTTPException(status_code=404, detail="No such series")
+        made = bookfeeds.the_series_feed(session, group.name) is None
+        feed = bookfeeds.make_series(session, group.name)
+        session.commit()
+        feed_id = feed.id
+    bookfeeds.wake()
+    return go_to(request, f"/audiobooks/feeds/{feed_id}" + ("?made=1" if made else ""))
+
+
+def render_book_picks(request: Request, feed: Feed | None, title: str, picked: set[int],
+                      error: str | None = None):
+    """The form for a feed of chosen books: its name, and a tick for each book."""
+    with Session(get_engine()) as session:
+        books = bookfeeds.library_order(session)
+        session.expunge_all()
+    return render(request, "book_feed_picks.html", {
+        "feed": feed, "title": title, "picked": picked, "books": books, "error": error,
+        "default_title": bookfeeds.PICKS_TITLE}, status_code=400 if error else 200)
+
+
+def read_picks(form) -> tuple[str, list[int], str | None]:
+    title = str(form.get("title", "")).strip()
+    ids = form_ids(form, "ids")
+    error = None
+    if not ids:
+        error = "Tick at least one book."
+    elif len(title) > MAX_FEED_TITLE:
+        error = f"Keep the name under {MAX_FEED_TITLE} characters."
+    return title, ids, error
+
+
+@app.get("/audiobooks/feeds/{feed_id}/books", response_class=HTMLResponse)
+def book_picks_page(request: Request, feed_id: int):
+    """Change which books a feed of chosen books holds, and its name."""
+    with Session(get_engine()) as session:
+        feed = book_feed_or_404(session, feed_id)
+        if feed.kind != bookfeeds.PICKS_KIND:
+            return go_to(request, f"/audiobooks/feeds/{feed_id}")
+        picked = {e.book.id for e in bookfeeds.episodes(session, feed)}
+        session.expunge_all()
+    return render_book_picks(request, feed, feed.title, picked)
+
+
+@app.post("/audiobooks/feeds/{feed_id}/books", response_class=HTMLResponse)
+async def save_book_picks(request: Request, feed_id: int):
+    title, ids, error = read_picks(await read_request_form(request))
+    with Session(get_engine()) as session:
+        feed = book_feed_or_404(session, feed_id)
+        if feed.kind != bookfeeds.PICKS_KIND:
+            raise HTTPException(status_code=400, detail="Not a feed of chosen books")
+        if error:
+            session.expunge_all()
+            return render_book_picks(request, feed, title, set(ids), error)
+        feed.title = title or bookfeeds.PICKS_TITLE
+        bookfeeds.set_picks(session, feed, ids)
+        session.commit()
+    bookfeeds.wake()
+    return go_to(request, f"/audiobooks/feeds/{feed_id}?saved=1")
 
 
 @app.get("/podcasts/feeds", response_class=HTMLResponse)

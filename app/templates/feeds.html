@@ -15,11 +15,15 @@
 <ul class="results feed-list">
   {% for row in rows %}
   <li class="result">
-    {{ picture(row.art, row.book.title if row.book else row.feed.title, "small") }}
+    {{ picture(row.art, row.title, "small") }}
     <div class="result-text">
-      <a class="title" href="/audiobooks/feeds/{{ row.feed.id }}">{{ row.book.title if row.book else row.feed.title }}</a>
+      <a class="title" href="/audiobooks/feeds/{{ row.feed.id }}">{{ row.title }}</a>
       {% if mobile %}{% elif row.feed.published %}<span class="badge played">Published</span>{% else %}<span class="badge">Draft</span>{% endif %}
-      <div class="muted small">{% if row.book %}{{ row.book.author or "Unknown author" }}{% if not row.ready %} · its file isn't ready yet{% endif %}{% else %}The book is gone{% endif %}</div>
+      <div class="muted small">
+        {%- if row.feed.kind == "book" %}{% if row.books %}One book{% if row.author %} · {{ row.author }}{% endif %}{% else %}The book is gone{% endif %}
+        {%- elif row.feed.kind == "book_series" %}Series: {{ row.feed.series }} · {{ row.books }} book{{ "" if row.books == 1 else "s" }}
+        {%- else %}Chosen books · {{ row.books }} book{{ "" if row.books == 1 else "s" }}{% endif %}
+        {%- if row.books and row.ready < row.books %} · {{ "its file isn't" if row.books == 1 else (row.books - row.ready) ~ " files aren't" }} ready yet{% endif %}</div>
     </div>
   </li>
   {% endfor %}
@@ -27,7 +31,10 @@
 {% else %}
 <div class="notice">No audiobook feeds yet.</div>
 {% endif %}
-{% if not mobile %}<p class="muted small">To make one, open a book and choose <strong>☰ Actions → Make a podcast feed</strong>.
+{% if not mobile %}
+<p><a class="button" href="/audiobooks/feeds/new">Make a feed of chosen books…</a></p>
+<p class="muted small">For a feed of one book, open the book; for a whole series (each book an episode, in order),
+  open the series. Then choose <strong>☰ Actions → Make a podcast feed</strong>.
   Your radio feeds are on radio's <a href="/feeds">Feeds</a> page.</p>{% endif %}
 {% elif kind == "podcasts" %}
 <h1>Feeds</h1>
