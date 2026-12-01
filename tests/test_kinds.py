@@ -75,7 +75,13 @@ def test_the_app_opens_on_the_kind_used_last(client):
     assert "No audiobooks yet." in front and switch(front)[0] == "Audiobooks"
     # Shared pages stay in the kind you came from.
     assert switch(client.get("/feeds").text)[0] == "Audiobooks"
-    assert menu(client.get("/inbox").text) == ["Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
+    assert menu(client.get("/settings").text) == ["Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
+    assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
+    # Each kind has its own inbox: radio's belongs to radio.
+    assert 'href="/audiobooks/inbox"' in client.get("/audiobooks").text
+    client.get("/inbox")
+    assert client.cookies.get(kinds.KIND_COOKIE) == "radio"
+    client.get("/audiobooks/inbox")
     assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
     # A radio page takes you back to radio.
     client.get("/series")
@@ -159,6 +165,7 @@ def test_which_kind_a_page_belongs_to():
     assert kinds.for_path("/series/Suspense") == "radio"
     assert kinds.for_path("/calendar") == "radio"
     assert kinds.for_path("/feeds/3") is None
-    assert kinds.for_path("/inbox") is None
+    assert kinds.for_path("/inbox") == "radio"               # each kind has its own inbox
+    assert kinds.for_path("/audiobooks/inbox") == "audiobooks"
     assert kinds.for_path("/settings") is None
     assert kinds.for_path("/feedsy") == "radio"      # only whole names count

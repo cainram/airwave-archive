@@ -877,9 +877,9 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 /* Filing waiting files as a book. */
 .book-guess p { margin: 0 0 6px; }
 .book-guess .form-buttons { margin-top: 10px; align-items: center; }
-.book-said-radio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.book-said-radio p { margin: 0; }
-.book-by-hand { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.book-guess form { margin: 0; }
+.kind-nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.kind-nudge p { margin: 0; }
 .book-files { list-style: none; padding: 0; margin: 8px 0; max-height: 26rem; overflow-y: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .book-files li { padding: 6px 12px; border-bottom: 1px solid var(--line); }
@@ -897,7 +897,7 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 .edit-form .review-field label { font-weight: 400; margin-top: 0; }
 .edit-form .review-card .form-buttons { margin-top: 8px; }
 .book-files li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
-.book-files li .button { margin-left: auto; }
+.book-files li .button, .book-files li form { margin-left: auto; }
 .book-details a { color: inherit; }
 .book-series { display: flex; flex-wrap: wrap; gap: 12px; }
 .book-series > div { display: flex; flex-direction: column; }

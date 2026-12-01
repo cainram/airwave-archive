@@ -23,10 +23,10 @@ def server(tmp_path, monkeypatch, name):
     """A separate Airwave Archive (its own library, inbox and database)."""
     import app.main as main
     root = tmp_path / name
-    lib, box = root / "library", root / "inbox"
+    lib, box = root / "library", root / "inbox" / "radio"   # (radio's inbox)
     lib.mkdir(parents=True)
     monkeypatch.setattr(main, "LIBRARY_DIR", lib)
-    monkeypatch.setattr(main, "INBOX_DIR", box)
+    monkeypatch.setattr(main, "INBOX_DIR", box.parent)
     monkeypatch.setattr(main, "_engine", make_engine(root / "data" / "airwave.db"))
     client = TestClient(main.app)
     client.lib, client.box, client.engine = lib, box, main._engine
@@ -208,7 +208,7 @@ def test_a_plain_zip_of_recordings(tmp_path, monkeypatch):
     assert "came with" not in page
     items = waiting(receiver)
     assert set(items) == {"Suspense 1943-05-13 The Hitchhiker.mp3", "escape.mp3"}
-    assert (tmp_path / "receiver" / "inbox" / "escape.mp3").is_file()
+    assert (tmp_path / "receiver" / "inbox" / "radio" / "escape.mp3").is_file()
     assert not (tmp_path / "escape.mp3").exists()
     item = items["Suspense 1943-05-13 The Hitchhiker.mp3"]
     assert item.series == "Suspense" and item.air_day == 13 and not item.extra

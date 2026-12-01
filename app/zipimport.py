@@ -150,8 +150,8 @@ def _save_pictures(zf: zipfile.ZipFile, pictures: dict[str, str],
 
 def unpack(session: Session, zip_path: Path, inbox_folder: Path,
            picture_dir: Path | None = None) -> Unpacked:
-    """Unpack the recordings in a zip into the inbox, with their details,
-    then delete the zip. Raises ZipProblem (and leaves everything as it
+    """Unpack the recordings in a zip into an inbox (a kind's folder), with
+    their details, then delete the zip. Raises ZipProblem (and leaves everything as it
     was) if it can't be done."""
     try:
         zf = zipfile.ZipFile(zip_path)
@@ -202,6 +202,8 @@ def unpack(session: Session, zip_path: Path, inbox_folder: Path,
             if row is None:
                 row = InboxItem(name=name, added_at=utcnow())
                 session.add(row)
+            if inbox_folder.name in ("radio", "audiobooks"):    # (which kind's inbox)
+                row.kind = inbox_folder.name
             row.size_bytes = path.stat().st_size
             row.extra = found.pop("extra", {})
             for key, value in found.items():

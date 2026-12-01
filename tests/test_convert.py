@@ -149,10 +149,10 @@ def test_the_upload_window_offers_every_kind():
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     import app.main as main
-    lib, box = tmp_path / "library", tmp_path / "inbox"
+    lib, box = tmp_path / "library", tmp_path / "inbox" / "radio"   # (radio's inbox)
     lib.mkdir()
     monkeypatch.setattr(main, "LIBRARY_DIR", lib)
-    monkeypatch.setattr(main, "INBOX_DIR", box)
+    monkeypatch.setattr(main, "INBOX_DIR", box.parent)
     monkeypatch.setattr(main, "_engine", make_engine(tmp_path / "data" / "airwave.db"))
     client = TestClient(main.app)
     client.get("/")

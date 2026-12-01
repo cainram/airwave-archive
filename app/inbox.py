@@ -1,6 +1,14 @@
 """The inbox: a holding folder for new recordings, separate from the
 library.
 
+Each kind of media has its own inbox (radio, audiobooks): a folder of its
+own inside the inbox folder (``inbox/radio``, ``inbox/audiobooks``), its
+own page, and its own waiting files (``InboxItem.kind``). Where a file is
+uploaded says what it is. The code here is shared: functions take the
+inbox folder (the one holding them all) and work out each file's own
+folder from its kind. A file's name is free across all of them, so one
+list covers them all.
+
 Files arrive by uploading them in the app (or by copying them into the
 inbox folder). The inbox page shows what the app worked out for each one
 (series, episode number, title, air date) so the owner can fix it, then
@@ -59,6 +67,49 @@ UID_PATTERN = re.compile(r"^[0-9A-Za-z-]{8,64}$")
 # Held while the inbox list is brought in step with its folder, and while
 # a converted file takes its original's place, so the two never clash.
 LOCK = threading.RLock()
+# The kinds of media with an inbox, each a folder inside the inbox folder.
+INBOX_KINDS = ("radio", "audiobooks")
+
+
+def kind_of(item: InboxItem) -> str:
+    """Which inbox a waiting file is in."""
+    return item.kind if item.kind in INBOX_KINDS else "radio"
+
+
+def folder_of(root: Path, kind: str) -> Path:
+    """The folder of one kind's inbox, inside the inbox folder ``root``."""
+    return root / (kind if kind in INBOX_KINDS else "radio")
+
+
+def waiting(session: Session, kind: str, order_by_name: bool = False) -> list[InboxItem]:
+    """The files waiting in one kind's inbox (as last seen; see
+    ``sync_inbox``)."""
+    query = select(InboxItem)
+    if kind == "radio":
+        query = query.where((InboxItem.kind == "radio") | InboxItem.kind.is_(None))
+    else:
+        query = query.where(InboxItem.kind == kind)
+    if order_by_name:
+        query = query.order_by(InboxItem.name)
+    return list(session.scalars(query))
+
+
+def settle_old_inbox(root: Path) -> int:
+    """Once, from when there was one inbox: files sitting right in the
+    inbox folder move into radio's (they were all radio's then). Returns
+    how many moved."""
+    moved = 0
+    if not root.is_dir():
+        return 0
+    radio = folder_of(root, "radio")
+    for path in sorted(root.iterdir()):
+        if path.is_file() and not path.name.startswith(".") and (
+                is_audio(path.name) or path.suffix.lower() == ".zip"):
+            radio.mkdir(parents=True, exist_ok=True)
+            if not (radio / path.name).exists():
+                path.rename(radio / path.name)
+                moved += 1
+    return moved
 
 
 def upload_accept() -> str:
@@ -87,10 +138,15 @@ def safe_name(name: str) -> str | None:
 
 
 def free_name(folder: Path, name: str) -> str:
-    """``name``, or "name (2).mp3", "name (3).mp3"... if it's taken."""
+    """``name``, or "name (2).mp3", "name (3).mp3"... if it's taken. In a
+    kind's inbox, a name is only free if no other kind's inbox has it
+    either (they share one list of waiting files)."""
     stem, suffix = Path(name).stem, Path(name).suffix
+    folders = [folder]
+    if folder.name in INBOX_KINDS:
+        folders = [folder.parent / kind for kind in INBOX_KINDS]
     candidate, number = name, 1
-    while (folder / candidate).exists():
+    while any((f / candidate).exists() for f in folders):
         number += 1
         candidate = f"{stem} ({number}){suffix}"
     return candidate
@@ -217,27 +273,32 @@ def inbox_files(folder: Path) -> dict[str, Path]:
             if p.is_file() and not p.name.startswith(".") and is_audio(p.name)}
 
 
-def sync_inbox(session: Session, folder: Path) -> list[InboxItem]:
-    """Bring the inbox list in step with the folder: files that appeared
-    are read and get a row; rows whose file has gone are dropped. Returns
-    the items, in name order. Files that need converting join the queue."""
+def sync_inbox(session: Session, root: Path, kind: str = "radio") -> list[InboxItem]:
+    """Bring one kind's inbox list in step with its folder (inside the
+    inbox folder ``root``): files that appeared are read and get a row;
+    rows whose file has gone are dropped. Returns its items, in name
+    order. Files that need converting join the queue."""
     with LOCK:
-        return _sync_inbox(session, folder)
+        return _sync_inbox(session, root, kind)
 
 
-def _sync_inbox(session: Session, folder: Path) -> list[InboxItem]:
-    files = inbox_files(folder)
-    rows = {row.name: row for row in session.scalars(select(InboxItem))}
+def _sync_inbox(session: Session, root: Path, kind: str) -> list[InboxItem]:
+    files = inbox_files(folder_of(root, kind))
+    mine = waiting(session, kind)
+    rows = {row.name: row for row in mine}
+    elsewhere = {row.name for row in session.scalars(select(InboxItem))} - set(rows)
     for name, row in rows.items():
         if name not in files:
             session.delete(row)
     for name, path in files.items():
+        if name in elsewhere:      # (the same name in another inbox: copied by hand)
+            continue
         row = rows.get(name)
         if row is None:
             found = convert.probe(path) if convert.needs_converting(name) else None
             details = guess_details(path, found)
             row = InboxItem(name=name, size_bytes=path.stat().st_size, added_at=utcnow(),
-                            tags_json=tags_of(path), **details)
+                            tags_json=tags_of(path), kind=kind, **details)
             if convert.needs_converting(name) and convert.available():
                 row.convert_json = convert.plan_for(name, found).to_json()
             session.add(row)
@@ -257,21 +318,40 @@ def _sync_inbox(session: Session, folder: Path) -> list[InboxItem]:
         if convert.needs_converting(name) and convert.available():
             converting.queue(row)
     session.commit()
-    return sorted(session.scalars(select(InboxItem)), key=lambda r: r.name.lower())
+    return sorted(waiting(session, kind), key=lambda r: r.name.lower())
 
 
-def item_path(folder: Path, item: InboxItem) -> Path | None:
+def item_path(root: Path, item: InboxItem) -> Path | None:
     """The file of an inbox item, if it's (still) there, and only inside
-    the inbox folder."""
+    its kind's inbox folder (in the inbox folder ``root``)."""
+    folder = folder_of(root, kind_of(item))
     path = folder / item.name
     if path.parent.resolve() != folder.resolve() or not path.is_file():
         return None
     return path
 
 
-def reject(session: Session, folder: Path, item: InboxItem) -> None:
+def move_to(session: Session, root: Path, items: list[InboxItem], kind: str) -> int:
+    """Move waiting files to another kind's inbox (the nudge's "Move them
+    to…"). Their details go with them. Returns how many moved."""
+    target = folder_of(root, kind)
+    moved = 0
+    with LOCK:
+        for item in items:
+            source = item_path(root, item)
+            if source is None or kind_of(item) == kind:
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            source.rename(target / item.name)    # (names are free across inboxes)
+            item.kind = kind
+            moved += 1
+        session.commit()
+    return moved
+
+
+def reject(session: Session, root: Path, item: InboxItem) -> None:
     """Delete a file from the inbox (never from the library)."""
-    path = item_path(folder, item)
+    path = item_path(root, item)
     if path is not None:
         path.unlink()
     session.delete(item)

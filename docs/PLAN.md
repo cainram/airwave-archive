@@ -1933,6 +1933,20 @@ Each step is something to see and try on its own, on a branch with a
    - **Feeds are separate too:** each kind has its own Feeds page,
      showing only its own feeds (radio's, with "On this day", stay
      radio's). The feed-building code stays shared.
+   *Separate inboxes built, 2026-12-01* (database version 36): files
+   wait in `inbox/radio/` or `inbox/audiobooks/`, and `inbox_items.kind`
+   says which (a name is free across both, so one list holds them).
+   Radio's Inbox (`/inbox`) works as before, batches and all, plus a
+   quiet line for files that look like an audiobook ("*Title* (Author)
+   looks like an audiobook: 16 files below. Move to the Audiobooks
+   inbox"); they stay radio's until moved. The Audiobooks inbox
+   (`/audiobooks/inbox`, in its menu) has its own upload; files sharing
+   an album are a book card ("File as an audiobook…", "Reject
+   (delete)"), others are listed with "File some as an audiobook…"; a
+   quiet line offers to move files with air dates to radio's inbox.
+   "Yes, it's a book / No, it's radio" is gone. Files left right in
+   the inbox folder move into radio's at start-up. Podcasts have no
+   inbox yet (none in their menu).
 4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters

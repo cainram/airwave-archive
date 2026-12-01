@@ -20,11 +20,11 @@ IPAD = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     import app.main as main
-    lib, box = tmp_path / "library", tmp_path / "inbox"
+    lib, box = tmp_path / "library", tmp_path / "inbox" / "radio"   # (radio's inbox)
     make_wav(lib / "Suspense" / "Suspense 1943-05-13.wav", 1)
     make_wav(box / "waiting.wav", 1)
     monkeypatch.setattr(main, "LIBRARY_DIR", lib)
-    monkeypatch.setattr(main, "INBOX_DIR", box)
+    monkeypatch.setattr(main, "INBOX_DIR", box.parent)
     monkeypatch.setattr(main, "_engine", make_engine(tmp_path / "data" / "airwave.db"))
     client = TestClient(main.app)
     client.get("/")

@@ -2,7 +2,7 @@
 {% from "_book_fields.html" import book_fields, chapter_card with context %}
 {% block title %}File as an audiobook · Airwave Archive{% endblock %}
 {% block content %}
-<nav class="back"><a class="button" href="/inbox">← Back to the inbox</a></nav>
+<nav class="back"><a class="button" href="/audiobooks/inbox">← Back to the inbox</a></nav>
 <h1>File as an audiobook</h1>
 {% if problem %}<div class="notice error" role="alert">{{ problem }}</div>{% endif %}
 {% if not folder_ready %}
@@ -12,7 +12,7 @@
 <p class="muted">Check the book's details and its chapters. The files move from the inbox into the book's
   own folder in your audiobooks. Nothing there is ever replaced.</p>
 
-<form class="edit-form" method="post" action="/inbox/book">
+<form class="edit-form" method="post" action="/audiobooks/inbox/book">
   {# (Enter in a box puts the chapters in order: it mustn't press a "Leave out".) #}
   <button class="visually-hidden" type="submit" name="refresh" value="1" tabindex="-1" aria-hidden="true">Update Chapter Order</button>
   <input type="hidden" name="album" value="{{ album }}">
@@ -50,7 +50,7 @@
     <button class="button small-button" type="submit" name="refresh" value="1" formnovalidate>Update</button></p>
   <div class="form-buttons">
     <button class="button primary" type="submit"{% if not folder_ready %} disabled{% endif %}>Add to audiobooks</button>
-    <a class="button" href="/inbox">Cancel</a>
+    <a class="button" href="/audiobooks/inbox">Cancel</a>
   </div>
 </form>
 {% endblock %}

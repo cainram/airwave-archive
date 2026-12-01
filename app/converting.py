@@ -106,7 +106,8 @@ def recover(engine: Engine, inbox_dir: Path, library_dir: Path | None = None) ->
             if f is not None and library_dir is not None:
                 folders.add(library_dir / f.folder)
         session.commit()
-    for folder in [inbox_dir, *folders]:
+    from app.inbox import INBOX_KINDS
+    for folder in [inbox_dir, *(inbox_dir / kind for kind in INBOX_KINDS), *folders]:
         if folder.is_dir():
             for leftover in folder.glob(TEMPORARY + "*"):
                 leftover.unlink(missing_ok=True)
@@ -153,7 +154,7 @@ def convert_next(engine: Engine, inbox_dir: Path) -> bool:
         session.commit()
         item_id = item.id
 
-    made = inbox_dir / f"{TEMPORARY}{secrets.token_hex(6)}{plan.extension}"
+    made = source.parent / f"{TEMPORARY}{secrets.token_hex(6)}{plan.extension}"   # (its kind's inbox)
     try:
         _make(plan, source, made,
               save=lambda fraction: _update(engine, item_id, convert_progress=fraction),
@@ -222,7 +223,8 @@ def _finish(engine: Engine, inbox_dir: Path, item_id: int, source: Path, made: P
         if item is None or item.convert_status != CONVERTING:   # rejected or cancelled at the end
             made.unlink(missing_ok=True)
             return
-        final = inbox_dir / free_name(inbox_dir, Path(item.name).stem + plan.extension)
+        folder = source.parent
+        final = folder / free_name(folder, Path(item.name).stem + plan.extension)
         made.rename(final)
         try:
             source.unlink(missing_ok=True)
@@ -238,7 +240,7 @@ def _finish(engine: Engine, inbox_dir: Path, item_id: int, source: Path, made: P
             duration_seconds=info.duration_seconds or plan.duration, added_at=item.added_at,
             series=item.series, episode_number=item.episode_number, title=item.title,
             air_year=item.air_year, air_month=item.air_month, air_day=item.air_day,
-            extra_json=item.extra_json)
+            extra_json=item.extra_json, kind=item.kind)
         session.delete(item)
         session.flush()
         session.add(new)

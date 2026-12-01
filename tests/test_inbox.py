@@ -33,10 +33,10 @@ def test_names_are_never_reused(tmp_path):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     import app.main as main
-    lib, box = tmp_path / "library", tmp_path / "inbox"
+    lib, box = tmp_path / "library", tmp_path / "inbox" / "radio"   # (radio's inbox)
     lib.mkdir()
     monkeypatch.setattr(main, "LIBRARY_DIR", lib)
-    monkeypatch.setattr(main, "INBOX_DIR", box)
+    monkeypatch.setattr(main, "INBOX_DIR", box.parent)
     monkeypatch.setattr(main, "_engine", make_engine(tmp_path / "data" / "airwave.db"))
     client = TestClient(main.app)
     client.get("/")
@@ -425,3 +425,17 @@ def test_one_file_or_matching_names_say_nothing(client):
     make_wav(client.box / "a.wav", 1)
     page = client.get("/inbox").text
     assert "different names" not in page and "Same series for all" not in page
+
+
+def test_files_from_the_one_inbox_move_into_radios(tmp_path):
+    """Once there was one inbox: files left right in the inbox folder go
+    into radio's (inbox/radio) at start-up."""
+    from app import inbox
+    root = tmp_path / "inbox"
+    make_wav(root / "old.mp3", 1)
+    (root / "old.zip").write_bytes(b"PK")
+    (root / ".upload-half").write_bytes(b"x")
+    assert inbox.settle_old_inbox(root) == 2
+    assert sorted(p.name for p in (root / "radio").iterdir()) == ["old.mp3", "old.zip"]
+    assert (root / ".upload-half").exists()
+    assert inbox.settle_old_inbox(root) == 0
