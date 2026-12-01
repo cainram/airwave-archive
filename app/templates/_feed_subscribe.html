@@ -1,0 +1,53 @@
+{#- How to add a published feed in Podcasts (QR code, address), or a note
+    that it's still a draft. Needs feed, address, podcast_address, qr. -#}
+{% if not feed.published and mobile %}
+<div class="notice">This feed isn't published yet, so podcast apps can't open it.</div>
+{% elif feed.published and mobile %}
+{# Mobile: reading this on the phone itself, so no code to scan. #}
+<section class="feed-subscribe" aria-labelledby="subscribe-heading">
+  <h2 id="subscribe-heading">Add it to Podcasts</h2>
+  <p><a class="button primary" href="{{ podcast_address }}" hx-boost="false">Open in Podcasts</a></p>
+  <p>Or copy its address, and in <strong>Podcasts</strong> tap <strong>Library</strong>, then
+    <strong>⋯</strong>, then <strong>Follow a Show by URL</strong>, and paste it.</p>
+  <div class="copy-row">
+    <input id="feed-address" type="text" value="{{ address }}" readonly aria-label="The feed's address">
+    <button class="button" type="button" data-copy="#feed-address">Copy</button>
+  </div>
+  <p class="muted small">The address is private: share it only with your household.</p>
+</section>
+{% elif not feed.published %}
+<div class="notice">This feed is a <strong>draft</strong>: its address doesn't work yet.
+  Press <strong>Publish</strong> when it's ready, and the way to add it on your iPhone appears here.</div>
+{% else %}
+<section class="feed-subscribe" aria-labelledby="subscribe-heading">
+  <h2 id="subscribe-heading">Add it on your iPhone</h2>
+  <div class="feed-ways">
+    <div class="feed-qr">
+      {{ qr | safe }}
+      <p class="small">Point your iPhone's <strong>Camera</strong> at this code and tap the
+        link that appears. It opens Podcasts: tap <strong>Follow</strong>.</p>
+    </div>
+    <div class="feed-by-hand">
+      <p>Reading this on your iPhone?
+        <a class="button" href="{{ podcast_address }}" hx-boost="false">Open in Podcasts</a></p>
+      <p>Or add it by hand:</p>
+      <ol>
+        <li>Press <strong>Copy</strong> to copy the feed's address.</li>
+        <li>In <strong>Podcasts</strong>, tap <strong>Library</strong>, then <strong>⋯</strong>
+          (top right), then <strong>Follow a Show by URL</strong>.</li>
+        <li>Paste the address and tap <strong>Follow</strong>.</li>
+      </ol>
+      <div class="copy-row">
+        <input id="feed-address" type="text" value="{{ address }}" readonly aria-label="The feed's address">
+        <button class="button" type="button" data-copy="#feed-address">Copy</button>
+      </div>
+      <p class="muted small">The address is <strong>private</strong>: anyone who has it can listen,
+        so share it only with your household.</p>
+      <p class="muted small">It starts with <code>{{ address.split("/feeds/")[0] }}</code>, the
+        address you opened this page with. Your iPhone needs to reach the server there: on your
+        home network, or with Tailscale on when you're away. If that address doesn't work on the
+        iPhone, open this page on the iPhone instead, and the code and address will use the one it can reach.</p>
+    </div>
+  </div>
+</section>
+{% endif %}

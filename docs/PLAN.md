@@ -1956,7 +1956,15 @@ Each step is something to see and try on its own, on a branch with a
    `/audiobooks/feeds` and podcasts' `/podcasts/feeds`; both say there
    are no feeds yet (book feeds come with step 4). No database change:
    every feed so far is a radio one.
-4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions
+4. **The Apple Podcasts test, then M4B and audiobook feeds.**
+   *First test feed built, 2026-12-01* (database version 37,
+   `feeds.book_id`; `app/bookfeeds.py`): a book's ☰ Actions → "Make a
+   podcast feed" makes a draft feed of it, listed on audiobooks' Feeds
+   page. One episode per file in chapter order, titled by the chapter,
+   with Apple's episode numbers (1, 2, 3) in a "serial" show; the book's
+   details and cover are read live, so editing the book changes the feed.
+   Publish, new link and delete are the radio feeds' own. Next: try it
+   in Podcasts and answer the questions below. Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters
    inside the file, group seasons as hoped, keep the place in a 20-hour

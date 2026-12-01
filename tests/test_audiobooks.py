@@ -641,3 +641,55 @@ def test_tidying_titles_filed_before(client):
                                                             "A Strange World"]
     assert books(client)["Edgar Rice Burroughs/Two"][5] == ["My own title", "01 - Toward the Eternal Fires",
                                                             "02 - A Strange World"]
+
+
+# ------------------------------------------------------------------ feeds
+
+def test_a_feed_of_a_book(client):
+    librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
+    audiobooks.scan_soon()
+    client.get("/audiobooks/books")
+    with Session(client.engine) as session:
+        book_id = session.scalar(select(Book.id))
+    page = client.get(f"/audiobooks/books/{book_id}").text
+    assert "Make a podcast feed" in page
+    sent = client.post(f"/audiobooks/books/{book_id}/feed", follow_redirects=False)
+    feed_page = sent.headers["location"]
+    assert re.fullmatch(r"/audiobooks/feeds/\d+\?made=1", feed_page)
+    feed_id = int(re.search(r"(\d+)", feed_page)[1])
+    page = client.get(feed_page).text
+    assert "Feed made." in page and "Draft" in page
+    assert ["Prologue", "Toward the Eternal Fires", "A Strange World"] == re.findall(
+        r'<td class="num">\d+</td><td>([^<]+)</td>', page)
+    # Only one feed per book; the book links it now.
+    again = client.post(f"/audiobooks/books/{book_id}/feed", follow_redirects=False)
+    assert again.headers["location"] == f"/audiobooks/feeds/{feed_id}"
+    assert f'href="/audiobooks/feeds/{feed_id}">Its podcast feed' in client.get(f"/audiobooks/books/{book_id}").text
+    # Listed on audiobooks' Feeds page, not radio's.
+    assert f'href="/audiobooks/feeds/{feed_id}"' in client.get("/audiobooks/feeds").text
+    assert f"/feeds/{feed_id}\"" not in client.get("/feeds").text
+    assert client.get(f"/feeds/{feed_id}", follow_redirects=False).headers["location"] == f"/audiobooks/feeds/{feed_id}"
+    # A draft's address doesn't work; published, it lists the chapters in order.
+    with Session(client.engine) as session:
+        from app.db import Feed
+        token = session.get(Feed, feed_id).token
+    assert client.get(f"/feeds/{token}/feed.xml").status_code == 404
+    sent = client.post(f"/feeds/{feed_id}/publish", data={"published": "1"}, follow_redirects=False)
+    assert sent.headers["location"] == f"/audiobooks/feeds/{feed_id}?published=yes"
+    assert "Add it on your iPhone" in client.get(sent.headers["location"]).text
+    xml = client.get(f"/feeds/{token}/feed.xml").text
+    assert "<title>At the Earth's Core</title>" in xml and "<itunes:type>serial</itunes:type>" in xml
+    assert re.findall(r"<item>\s*<title>([^<]+)</title>", xml) == [
+        "Prologue", "Toward the Eternal Fires", "A Strange World"]
+    assert re.findall(r"<itunes:episode>(\d+)</itunes:episode>", xml) == ["1", "2", "3"]
+    # Its files play from the feed's address; other files don't.
+    url = re.search(r'enclosure url="http://testserver(/feeds/[^"]+)"', xml)[1]
+    assert client.get(url).status_code == 200
+    with Session(client.engine) as session:
+        other = max(session.scalars(select(BookFile.id))) + 1
+    assert client.get(f"/feeds/{token}/audio/{other}.mp3").status_code == 404
+    # Deleting the feed leaves the book.
+    sent = client.post(f"/feeds/{feed_id}/delete", data={"confirm": "yes"}, follow_redirects=False)
+    assert sent.headers["location"] == "/audiobooks/feeds?deleted=1"
+    assert "No audiobook feeds yet" in client.get("/audiobooks/feeds").text
+    assert len(books(client)) == 1

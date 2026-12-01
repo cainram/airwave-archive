@@ -7,8 +7,28 @@
 {% if kind == "audiobooks" %}
 <h1>Feeds</h1>
 <p class="muted">Podcast feeds of your audiobooks, to listen to them in a podcast app (such as Podcasts on an iPhone).</p>
-<div class="notice">No audiobook feeds yet: making a feed of a book is coming soon.
-  {% if not mobile %}Your radio feeds are on radio's <a href="/feeds">Feeds</a> page.{% endif %}</div>
+{% if request.query_params.get("deleted") %}
+<div class="notice success" role="status">The feed was deleted. The book is still in your audiobooks.</div>
+{% endif %}
+{% set rows = rows | selectattr("feed.published") | list if mobile else rows %}
+{% if rows %}
+<ul class="results feed-list">
+  {% for row in rows %}
+  <li class="result">
+    {{ picture(row.art, row.book.title if row.book else row.feed.title, "small") }}
+    <div class="result-text">
+      <a class="title" href="/audiobooks/feeds/{{ row.feed.id }}">{{ row.book.title if row.book else row.feed.title }}</a>
+      {% if mobile %}{% elif row.feed.published %}<span class="badge played">Published</span>{% else %}<span class="badge">Draft</span>{% endif %}
+      <div class="muted small">{% if row.book %}{{ row.book.author or "Unknown author" }} · {{ row.chapters }} episode{{ "" if row.chapters == 1 else "s" }}{% else %}The book is gone{% endif %}</div>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="notice">No audiobook feeds yet.</div>
+{% endif %}
+{% if not mobile %}<p class="muted small">To make one, open a book and choose <strong>☰ Actions → Make a podcast feed</strong>.
+  Your radio feeds are on radio's <a href="/feeds">Feeds</a> page.</p>{% endif %}
 {% elif kind == "podcasts" %}
 <h1>Feeds</h1>
 <div class="notice">No podcast feeds yet: podcasts are on their way.</div>

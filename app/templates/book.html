@@ -34,6 +34,10 @@
         <div class="drop-list">
           <a href="/audiobooks/books/{{ book.id }}/edit">Edit details…</a>
           <a href="/audiobooks/books/{{ book.id }}/cover">Change cover…</a>
+          {% if feed %}<a href="/audiobooks/feeds/{{ feed.id }}">Its podcast feed</a>
+          {% else %}<form method="post" action="/audiobooks/books/{{ book.id }}/feed">
+            <button type="submit">Make a podcast feed</button>
+          </form>{% endif %}
         </div>
       </details>
       {% endif %}
