@@ -5,13 +5,13 @@
    address and everything under it, or (ending in "=") just that address. #}
 {% set here = request.url.path %}
 <nav id="menu" class="menu"{% if oob %} hx-swap-oob="true"{% endif %}>
-  {# Each kind of media has its own menu; Feeds are shared (for now); each kind has its own Inbox.
+  {# Each kind of media has its own menu; each kind has its own Feeds and Inbox.
      The mobile version leaves out Calendar and Inbox, and audiobooks'
      Authors and Series (a book's page links to them). #}
   {% if kind == "audiobooks" %}
-    {% set items = [("/audiobooks", "Home", "/ /audiobooks="), ("/audiobooks/books", "Books", "/audiobooks/books"), ("/audiobooks/authors", "Authors", "/audiobooks/authors /audiobooks/readers"), ("/audiobooks/series", "Series", "/audiobooks/series"), ("/feeds", "Feeds", "/feeds"), ("/audiobooks/inbox", "Inbox", "/audiobooks/inbox")] %}
+    {% set items = [("/audiobooks", "Home", "/ /audiobooks="), ("/audiobooks/books", "Books", "/audiobooks/books"), ("/audiobooks/authors", "Authors", "/audiobooks/authors /audiobooks/readers"), ("/audiobooks/series", "Series", "/audiobooks/series"), ("/audiobooks/feeds", "Feeds", "/audiobooks/feeds"), ("/audiobooks/inbox", "Inbox", "/audiobooks/inbox")] %}
   {% elif kind == "podcasts" %}
-    {% set items = [("/podcasts", "Home", "/ /podcasts"), ("/feeds", "Feeds", "/feeds")] %}
+    {% set items = [("/podcasts", "Home", "/ /podcasts="), ("/podcasts/feeds", "Feeds", "/podcasts/feeds")] %}
   {% else %}
     {% set items = [("/", "Home", "/ /radio"), ("/series", "Series", "/series /library /files /review /import /groups /organize"), ("/calendar", "Calendar", "/calendar"), ("/feeds", "Feeds", "/feeds"), ("/inbox", "Inbox", "/inbox")] %}
   {% endif %}

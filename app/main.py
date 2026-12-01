@@ -2854,6 +2854,19 @@ def feeds_page(request: Request):
     return render(request, "feeds.html", {"rows": rows})
 
 
+@app.get("/audiobooks/feeds", response_class=HTMLResponse)
+def audiobook_feeds_page(request: Request):
+    """Audiobooks' own Feeds page. Feeds of books come with step 4 (see
+    docs/PLAN.md); until then it says so. (Radio's feeds are at /feeds.)"""
+    return render(request, "feeds.html", {"rows": [], "kind": "audiobooks"})
+
+
+@app.get("/podcasts/feeds", response_class=HTMLResponse)
+def podcast_feeds_page(request: Request):
+    """Podcasts' own Feeds page: nothing yet, like the rest of podcasts."""
+    return render(request, "feeds.html", {"rows": [], "kind": "podcasts"})
+
+
 def picked_episodes(session: Session, ids: list[int]) -> list[Episode]:
     """Ticked episodes (the ones that still exist), in air-date order."""
     found = []

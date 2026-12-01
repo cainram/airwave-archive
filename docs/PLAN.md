@@ -1950,6 +1950,12 @@ Each step is something to see and try on its own, on a branch with a
    "Yes, it's a book / No, it's radio" is gone. Files left right in
    the inbox folder move into radio's at start-up. Podcasts have no
    inbox yet (none in their menu).
+   *Separate Feeds pages built, 2026-12-01:* `/feeds` (and every feed's
+   page under it) is radio's now, not shared: "On this day" and the
+   series and hand-picked feeds. Audiobooks' menu links
+   `/audiobooks/feeds` and podcasts' `/podcasts/feeds`; both say there
+   are no feeds yet (book feeds come with step 4). No database change:
+   every feed so far is a radio one.
 4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters
