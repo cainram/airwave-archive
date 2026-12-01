@@ -74,7 +74,7 @@ def test_the_app_opens_on_the_kind_used_last(client):
     front = client.get("/").text
     assert "No audiobooks yet." in front and switch(front)[0] == "Audiobooks"
     # Shared pages stay in the kind you came from.
-    assert switch(client.get("/feeds").text)[0] == "Audiobooks"
+    assert switch(client.get("/search?q=x").text)[0] == "Audiobooks"
     assert menu(client.get("/settings").text) == ["Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
     assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
     # Each kind has its own inbox: radio's belongs to radio.
@@ -83,6 +83,18 @@ def test_the_app_opens_on_the_kind_used_last(client):
     assert client.cookies.get(kinds.KIND_COOKIE) == "radio"
     client.get("/audiobooks/inbox")
     assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
+
+
+def test_each_kind_has_its_own_feeds(client):
+    books = client.get("/audiobooks/feeds").text
+    assert "No audiobook feeds yet" in books and "On this day" not in books
+    assert 'href="/audiobooks/feeds" data-paths="/audiobooks/feeds" aria-current="page"' in books
+    assert switch(books)[0] == "Audiobooks"
+    shows = client.get("/podcasts/feeds").text
+    assert "No podcast feeds yet" in shows and 'href="/podcasts/feeds"' in shows
+    radio = client.get("/feeds").text
+    assert "On this day" in radio and switch(radio)[0] == "Radio"
+    assert client.cookies.get(kinds.KIND_COOKIE) == "radio"
     # A radio page takes you back to radio.
     client.get("/series")
     assert client.cookies.get(kinds.KIND_COOKIE) == "radio"
@@ -164,7 +176,8 @@ def test_which_kind_a_page_belongs_to():
     assert kinds.for_path("/radio") == "radio"
     assert kinds.for_path("/series/Suspense") == "radio"
     assert kinds.for_path("/calendar") == "radio"
-    assert kinds.for_path("/feeds/3") is None
+    assert kinds.for_path("/feeds/3") == "radio"             # each kind has its own feeds
+    assert kinds.for_path("/audiobooks/feeds") == "audiobooks"
     assert kinds.for_path("/inbox") == "radio"               # each kind has its own inbox
     assert kinds.for_path("/audiobooks/inbox") == "audiobooks"
     assert kinds.for_path("/settings") is None

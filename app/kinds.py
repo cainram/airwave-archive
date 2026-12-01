@@ -9,10 +9,10 @@ browser opens on the kind it used last, remembered in a cookie (like the
 mobile / desktop choice).
 
 Pages are sorted into kinds by their address: ``/audiobooks…`` and
-``/podcasts…`` belong to those kinds; the shared pages (feeds, Settings,
+``/podcasts…`` belong to those kinds; the shared pages (Settings,
 search…) belong to whichever kind you came from; everything else is
-radio's (``/inbox`` too: each kind has its own inbox, audiobooks' at
-``/audiobooks/inbox``).
+radio's (``/inbox`` and ``/feeds`` too: each kind has its own inbox and
+Feeds page, audiobooks' at ``/audiobooks/inbox`` and ``/audiobooks/feeds``).
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ KIND_COOKIE = "airwave-kind"
 COOKIE_YEARS = 10
 
 # Pages every kind shares: they don't change which kind you're in.
-SHARED = ("/feeds", "/settings", "/advanced", "/search", "/view", "/health",
+SHARED = ("/settings", "/advanced", "/search", "/view", "/health",
           "/art", "/audio", "/listening", "/static", "/import-example.csv")
 
 

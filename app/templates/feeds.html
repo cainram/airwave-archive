@@ -1,7 +1,18 @@
 {% extends layout %}
 {% from "_art.html" import picture %}
-{% block title %}Feeds · Airwave Archive{% endblock %}
+{% block title %}Feeds{% if kind != "radio" %} · {{ "Audiobooks" if kind == "audiobooks" else "Podcasts" }}{% endif %} · Airwave Archive{% endblock %}
 {% block content %}
+{#- Each kind has its own Feeds page: radio's here at /feeds (with "On
+    this day"), audiobooks' and podcasts' with nothing in them yet. -#}
+{% if kind == "audiobooks" %}
+<h1>Feeds</h1>
+<p class="muted">Podcast feeds of your audiobooks, to listen to them in a podcast app (such as Podcasts on an iPhone).</p>
+<div class="notice">No audiobook feeds yet: making a feed of a book is coming soon.
+  {% if not mobile %}Your radio feeds are on radio's <a href="/feeds">Feeds</a> page.{% endif %}</div>
+{% elif kind == "podcasts" %}
+<h1>Feeds</h1>
+<div class="notice">No podcast feeds yet: podcasts are on their way.</div>
+{% else %}
 <section class="summary">
   <div>
     <h1>Feeds</h1>
@@ -51,5 +62,6 @@
 </ul>
 {% endif %}
 {% if not mobile %}<p class="muted small">To make {{ "another" if others else "a feed of your own" }}, open a series and choose <strong>☰ Actions → Make a feed…</strong></p>{% endif %}
+{% endif %}
 {% endif %}
 {% endblock %}
