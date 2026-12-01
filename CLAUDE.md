@@ -47,10 +47,15 @@ it. Airwave Archive exists to be the calm alternative. So:
   be suggested for the **Advanced page** (`/advanced`, reached from
   Settings), not added to the everyday pages.
 - The mobile version is stricter still: listening only.
-- **Built for collectors who curate** (owner, 2026-12-01): people add
-  one series or book at a time and fill in pictures, descriptions and
-  details as they go ("Adding *The Lone Ranger* now"). Don't design for
-  dumping a huge, unsorted, mixed collection in at once.
+- **Built for collectors who curate** (owner, 2026-12-01): usually
+  people add one series or book at a time and fill in pictures,
+  descriptions and details as they go ("Adding *The Lone Ranger* now").
+  **Batches still work:** someone who knows what they're doing can
+  upload several radio series at once, and the inbox keeps handling
+  that as it does now (they choose whether to check everything before
+  adding it). What not to do is bend the design over backwards for
+  someone adding 10,000 mixed files at once: that isn't workable,
+  technically or for a person reviewing it.
 - **Three apps, one codebase:** radio, audiobooks and podcasts share
   *code*, but each has its own *places* (its own inbox, pages and
   menu). When something could be shared or separate on screen, lean
