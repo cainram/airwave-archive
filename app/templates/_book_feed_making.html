@@ -2,7 +2,7 @@
     few seconds (the page reloads when they're all done). -#}
 {% set total = rows | length %}
 <div class="notice" role="status" id="book-feed-making" hx-get="/audiobooks/feeds/{{ feed.id }}/making"
-     hx-trigger="every 3s" hx-swap="outerHTML">
+     hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML">
   {% if now_making %}<strong>Making {{ "the book's file" if total == 1 else "the file of “" ~ now_making.book.title ~ "”" }}…
     {{ (now_making.making.progress * 100) | round | int }}%</strong>
   {% else %}<strong>Waiting to make {{ "the book's file" if total == 1 else "the books' files" }}…</strong>{% endif %}

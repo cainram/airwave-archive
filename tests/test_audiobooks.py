@@ -667,6 +667,8 @@ def test_a_feed_of_a_book(client):
     # The chapters, as they'll be marked inside the book's one file.
     assert re.findall(r'<td class="num">\d+</td><td>([^<]+)</td>', page) == [
         "Prologue", "Toward the Eternal Fires", "A Strange World"]
+    # (The progress line replaces only itself, never the whole page.)
+    assert 'hx-target="this" hx-swap="outerHTML"' in page or "ffmpeg isn't installed" in page
     assert ('id="book-feed-making"' in page or "ffmpeg isn't installed" in page) and re.search(r'name="published" value="1"\s+disabled', page)
     # Only one feed per book; the book links it now.
     again = client.post(f"/audiobooks/books/{book_id}/feed", follow_redirects=False)
