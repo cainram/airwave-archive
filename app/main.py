@@ -270,6 +270,13 @@ def tidy_chapter_titles() -> None:
 
 
 @app.on_event("startup")
+def start_book_feeds() -> None:
+    """Start making the files of book feeds in the background
+    (app/bookfeeds.py; not without ffmpeg)."""
+    bookfeeds.start(get_engine)
+
+
+@app.on_event("startup")
 def start_converting() -> None:
     """Start the helpers that convert files in the background, several at
     once on a machine with several cores (app/converting.py). They aren't
@@ -443,6 +450,11 @@ def upload_dir() -> Path:
 
 
 onthisday.picture_folder = upload_dir    # the "On this day" feed's own picture is kept there
+# A book feed's file is made from the book's files, kept in the data folder.
+bookfeeds.books_folder = lambda: AUDIOBOOKS_DIR
+bookfeeds.made_folder = lambda: Path(get_engine().url.database).parent / "book-feeds"
+bookfeeds.picture_path = lambda art_hash: next(
+    (p for p in (art_path(art_dir(), art_hash), art_path(upload_dir(), art_hash)) if p.is_file()), None)
 
 
 def run_scan() -> ScanRun:
@@ -968,6 +980,7 @@ def make_book_feed(request: Request, book_id: int):
         feed = bookfeeds.make(session, book)
         session.commit()
         feed_id = feed.id
+    bookfeeds.wake()
     return go_to(request, f"/audiobooks/feeds/{feed_id}" + ("?made=1" if made else ""))
 
 
@@ -1121,6 +1134,7 @@ async def book_edit(request: Request, book_id: int):
         audiobooks.edit_details(book, values)
         audiobooks.set_chapters(book, [(i, title) for i, _, title in rows])
         session.commit()
+    bookfeeds.wake()      # (its feed's file is made again)
     return go_to(request, f"/audiobooks/books/{book_id}?saved=1")
 
 
@@ -1150,6 +1164,7 @@ async def upload_book_cover(request: Request, book_id: int):
         with Session(get_engine()) as session:
             audiobooks.set_cover(book_or_404(session, book_id), art_hash)
             session.commit()
+        bookfeeds.wake()
         return go_to(request, f"/audiobooks/books/{book_id}")
     return book_cover_page(request, book_id, error)
 
@@ -1159,6 +1174,7 @@ def remove_book_cover(request: Request, book_id: int):
     with Session(get_engine()) as session:
         audiobooks.set_cover(book_or_404(session, book_id), None)
         session.commit()
+    bookfeeds.wake()
     return go_to(request, f"/audiobooks/books/{book_id}")
 
 
@@ -2881,7 +2897,7 @@ def audiobook_feeds_page(request: Request):
         for feed in bookfeeds.all_feeds(session):
             book = session.get(Book, feed.book_id) if feed.book_id else None
             rows.append({"feed": feed, "book": book, "art": bookfeeds.picture(book),
-                         "chapters": len(bookfeeds.items(feed, book))})
+                         "ready": bookfeeds.ready_file(book) is not None})
         session.expunge_all()
     return render(request, "feeds.html", {"rows": rows, "kind": "audiobooks"})
 
@@ -2893,24 +2909,60 @@ def book_feed_or_404(session: Session, feed_id: int) -> Feed:
     return feed
 
 
+def book_feed_state(feed: Feed, book: Book | None) -> dict:
+    """How a book feed's file is: its chapters, whether it's made (and up
+    to date), and how making it is going."""
+    p = bookfeeds.plan(book) if book else None
+    made = bookfeeds.ready_file(book)
+    current = bookfeeds.up_to_date(book) if book else False
+    if book is not None and not current:
+        bookfeeds.wake()
+    return {"plan": p, "made": made, "size": made.stat().st_size if made else 0,
+            "current": current, "making": bookfeeds.status(book), "can_make": convert.available()}
+
+
 @app.get("/audiobooks/feeds/{feed_id}", response_class=HTMLResponse)
 def book_feed_page(request: Request, feed_id: int, made: bool = False, published: str = ""):
     """A book's feed: whether it's published, its address and QR code, how
-    to add it on an iPhone, and its episodes (the book's chapters)."""
+    to add it on an iPhone, and its one episode (the whole book, its
+    chapters marked inside)."""
     with Session(get_engine()) as session:
         feed = book_feed_or_404(session, feed_id)
         book = session.get(Book, feed.book_id) if feed.book_id else None
-        found = bookfeeds.items(feed, book)
+        state = book_feed_state(feed, book)
         session.expunge_all()
     address = f"{server_address(request)}/feeds/{feed.token}/feed.xml"
     podcast_address = "podcast://" + address.split("://", 1)[1]
     return render(request, "book_feed.html", {
-        "feed": feed, "book": book, "art": bookfeeds.picture(book), "found": found,
-        "seconds": sum(i.file.duration_seconds or 0 for i in found),
-        "odd": bookfeeds.odd_formats(found), "address": address, "podcast_address": podcast_address,
+        "feed": feed, "book": book, "art": bookfeeds.picture(book), **state,
+        "address": address, "podcast_address": podcast_address,
         "qr": feeds.qr_svg(podcast_address) if feed.published else None,
-        "made": made, "published_now": published,
+        "just_made": made, "published_now": published,
     })
+
+
+@app.get("/audiobooks/feeds/{feed_id}/making", response_class=HTMLResponse)
+def book_feed_making(request: Request, feed_id: int):
+    """The feed page's "Making the book's file… 40%" line, asked for again
+    every few seconds; when it's done, the page reloads."""
+    with Session(get_engine()) as session:
+        feed = book_feed_or_404(session, feed_id)
+        book = session.get(Book, feed.book_id) if feed.book_id else None
+        state = book_feed_state(feed, book)
+        session.expunge_all()
+    if state["current"] or (state["making"] and state["making"].error):
+        return Response(headers={"HX-Refresh": "true"})
+    return templates.TemplateResponse(request, "_book_feed_making.html", {"feed": feed, **state})
+
+
+@app.post("/audiobooks/feeds/{feed_id}/retry")
+def book_feed_retry(request: Request, feed_id: int):
+    with Session(get_engine()) as session:
+        feed = book_feed_or_404(session, feed_id)
+        book_id = feed.book_id
+    if book_id is not None:
+        bookfeeds.retry(book_id)
+    return go_to(request, f"/audiobooks/feeds/{feed_id}")
 
 
 @app.get("/podcasts/feeds", response_class=HTMLResponse)
@@ -3398,6 +3450,8 @@ async def delete_feed(request: Request, feed_id: int):
         book = bookfeeds.is_it(feed)
         session.delete(feed)
         session.commit()
+    if book:
+        bookfeeds.wake()     # (its file is deleted)
     return go_to(request, "/audiobooks/feeds?deleted=1" if book else "/feeds?deleted=1")
 
 
@@ -3417,11 +3471,24 @@ def feed_xml(request: Request, token: str):
         feed = published_feed(session, token)
         if bookfeeds.is_it(feed):
             body = bookfeeds.rss(session, feed, server_address(request))
+            bookfeeds.wake()      # (a book changed since: its file is made again)
         else:
             rolling.bring_up_to_date(session, feed)
             body = feeds.rss(session, feed, server_address(request))
     return Response(body, media_type="application/rss+xml; charset=utf-8",
                     headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/feeds/{token}/book/{name}")
+def feed_book_file(token: str, name: str):
+    """A book feed's one file (the whole book), for podcast apps (any part
+    of it, as asked)."""
+    with Session(get_engine()) as session:
+        feed = published_feed(session, token)
+        path = bookfeeds.feed_file(session, feed, name.removesuffix(".m4a")) if bookfeeds.is_it(feed) else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such recording")
+    return FileResponse(path, media_type="audio/x-m4a")
 
 
 @app.get("/feeds/{token}/audio/{name}")
@@ -3433,10 +3500,6 @@ def feed_audio(token: str, name: str):
         raise HTTPException(status_code=404, detail="No such recording")
     with Session(get_engine()) as session:
         feed = published_feed(session, token)
-        if bookfeeds.is_it(feed):
-            if bookfeeds.in_feed(session, feed, int(stem)) is None:
-                raise HTTPException(status_code=404, detail="No such recording")
-            return book_audio(int(stem))
         f = session.get(AudioFile, int(stem))
         if f is None or not feeds.in_feed(session, feed, f):
             raise HTTPException(status_code=404, detail="No such recording")

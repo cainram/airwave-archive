@@ -1,0 +1,11 @@
+{#- How making a book feed's file is going; asked for again every few
+    seconds (the page reloads when it's done). -#}
+<div class="notice" role="status" id="book-feed-making" hx-get="/audiobooks/feeds/{{ feed.id }}/making"
+     hx-trigger="every 3s" hx-swap="outerHTML">
+  {% if making %}<strong>Making the book's file… {{ (making.progress * 100) | round | int }}%</strong>
+  {% else %}<strong>Waiting to make the book's file…</strong>{% endif %}
+  <progress max="100" value="{{ ((making.progress if making else 0) * 100) | round | int }}"></progress>
+  <p class="muted small">The chapters are joined into one file, with chapter marks inside. It takes a
+    few minutes for a long book; you can leave this page meanwhile.{% if made %} Until it's done, the feed
+    sends the book's previous file.{% endif %}</p>
+</div>

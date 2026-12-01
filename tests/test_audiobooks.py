@@ -645,22 +645,29 @@ def test_tidying_titles_filed_before(client):
 
 # ------------------------------------------------------------------ feeds
 
-def test_a_feed_of_a_book(client):
+def a_book_with_a_feed(client):
     librivox(client.books / "Edgar Rice Burroughs" / "At the Earth's Core")
     audiobooks.scan_soon()
     client.get("/audiobooks/books")
     with Session(client.engine) as session:
         book_id = session.scalar(select(Book.id))
-    page = client.get(f"/audiobooks/books/{book_id}").text
-    assert "Make a podcast feed" in page
+    assert "Make a podcast feed" in client.get(f"/audiobooks/books/{book_id}").text
     sent = client.post(f"/audiobooks/books/{book_id}/feed", follow_redirects=False)
-    feed_page = sent.headers["location"]
+    return book_id, sent.headers["location"]
+
+
+def test_a_feed_of_a_book(client):
+    from app import bookfeeds
+    from app.db import Feed
+    book_id, feed_page = a_book_with_a_feed(client)
     assert re.fullmatch(r"/audiobooks/feeds/\d+\?made=1", feed_page)
     feed_id = int(re.search(r"(\d+)", feed_page)[1])
     page = client.get(feed_page).text
     assert "Feed made." in page and "Draft" in page
-    assert ["Prologue", "Toward the Eternal Fires", "A Strange World"] == re.findall(
-        r'<td class="num">\d+</td><td>([^<]+)</td>', page)
+    # The chapters, as they'll be marked inside the book's one file.
+    assert re.findall(r'<td class="num">\d+</td><td>([^<]+)</td>', page) == [
+        "Prologue", "Toward the Eternal Fires", "A Strange World"]
+    assert ("the book's file" in page or "ffmpeg isn't installed" in page) and re.search(r'name="published" value="1"\s+disabled', page)
     # Only one feed per book; the book links it now.
     again = client.post(f"/audiobooks/books/{book_id}/feed", follow_redirects=False)
     assert again.headers["location"] == f"/audiobooks/feeds/{feed_id}"
@@ -669,27 +676,56 @@ def test_a_feed_of_a_book(client):
     assert f'href="/audiobooks/feeds/{feed_id}"' in client.get("/audiobooks/feeds").text
     assert f"/feeds/{feed_id}\"" not in client.get("/feeds").text
     assert client.get(f"/feeds/{feed_id}", follow_redirects=False).headers["location"] == f"/audiobooks/feeds/{feed_id}"
-    # A draft's address doesn't work; published, it lists the chapters in order.
+    # As if the builder had made the file (no ffmpeg needed here).
     with Session(client.engine) as session:
-        from app.db import Feed
         token = session.get(Feed, feed_id).token
-    assert client.get(f"/feeds/{token}/feed.xml").status_code == 404
+        p = bookfeeds.plan(session.get(Book, book_id))
+    assert [c.title for c in p.chapters] == ["Prologue", "Toward the Eternal Fires", "A Strange World"]
+    assert p.chapters[1].start == pytest.approx(p.lengths[0]) and p.chapters[-1].end == pytest.approx(p.seconds)
+    bookfeeds.made_folder().mkdir(parents=True, exist_ok=True)
+    (bookfeeds.made_folder() / p.name).write_bytes(b"m4a" * 1000)
+    assert client.get(f"/feeds/{token}/feed.xml").status_code == 404        # a draft
     sent = client.post(f"/feeds/{feed_id}/publish", data={"published": "1"}, follow_redirects=False)
     assert sent.headers["location"] == f"/audiobooks/feeds/{feed_id}?published=yes"
     assert "Add it on your iPhone" in client.get(sent.headers["location"]).text
+    # One episode: the whole book.
     xml = client.get(f"/feeds/{token}/feed.xml").text
-    assert "<title>At the Earth's Core</title>" in xml and "<itunes:type>serial</itunes:type>" in xml
-    assert re.findall(r"<item>\s*<title>([^<]+)</title>", xml) == [
-        "Prologue", "Toward the Eternal Fires", "A Strange World"]
-    assert re.findall(r"<itunes:episode>(\d+)</itunes:episode>", xml) == ["1", "2", "3"]
-    # Its files play from the feed's address; other files don't.
-    url = re.search(r'enclosure url="http://testserver(/feeds/[^"]+)"', xml)[1]
-    assert client.get(url).status_code == 200
+    assert "<title>At the Earth's Core</title>" in xml and xml.count("<item>") == 1
+    assert f'<guid isPermaLink="false">airwave-book-{book_id}</guid>' in xml
+    url = re.search(r'enclosure url="http://testserver(/feeds/[^"]+)" length="3000" type="audio/x-m4a"', xml)[1]
+    assert client.get(url).content == b"m4a" * 1000
+    assert client.get(url.replace(f"book-{book_id}-", f"book-{book_id + 1}-")).status_code == 404
+    # Editing a chapter title changes the file wanted; the old one is sent meanwhile.
     with Session(client.engine) as session:
-        other = max(session.scalars(select(BookFile.id))) + 1
-    assert client.get(f"/feeds/{token}/audio/{other}.mp3").status_code == 404
-    # Deleting the feed leaves the book.
+        book = session.get(Book, book_id)
+        book.chapters[0].title = "Introduction"
+        session.commit()
+        p2 = bookfeeds.plan(book)
+        assert p2.fingerprint != p.fingerprint and not bookfeeds.up_to_date(book)
+        assert bookfeeds.ready_file(book).name == p.name
+    # Deleting the feed leaves the book; its file is tidied away.
     sent = client.post(f"/feeds/{feed_id}/delete", data={"confirm": "yes"}, follow_redirects=False)
     assert sent.headers["location"] == "/audiobooks/feeds?deleted=1"
     assert "No audiobook feeds yet" in client.get("/audiobooks/feeds").text
     assert len(books(client)) == 1
+    with Session(client.engine) as session:
+        bookfeeds.tidy(session)
+    assert not list(bookfeeds.made_folder().iterdir())
+
+
+@pytest.mark.skipif(not __import__("app.convert").convert.available(), reason="ffmpeg isn't installed here")
+def test_making_a_books_file(client):
+    import subprocess
+    from app import bookfeeds, convert
+    book_id, _ = a_book_with_a_feed(client)
+    with Session(client.engine) as session:
+        p = bookfeeds.plan(session.get(Book, book_id))
+    made = bookfeeds.make_file(p)
+    assert made.name == p.name
+    found = json.loads(subprocess.run([convert.ffprobe_path(), "-v", "error", "-print_format", "json",
+                                       "-show_chapters", "-show_format", str(made)],
+                                      capture_output=True, check=True).stdout)
+    assert [c["tags"]["title"] for c in found["chapters"]] == ["Prologue", "Toward the Eternal Fires",
+                                                               "A Strange World"]
+    assert found["format"]["tags"]["title"] == "At the Earth's Core"
+    assert not [x for x in made.parent.iterdir() if x.name.startswith(".")]

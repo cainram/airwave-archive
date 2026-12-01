@@ -19,7 +19,7 @@
     <div class="result-text">
       <a class="title" href="/audiobooks/feeds/{{ row.feed.id }}">{{ row.book.title if row.book else row.feed.title }}</a>
       {% if mobile %}{% elif row.feed.published %}<span class="badge played">Published</span>{% else %}<span class="badge">Draft</span>{% endif %}
-      <div class="muted small">{% if row.book %}{{ row.book.author or "Unknown author" }} · {{ row.chapters }} episode{{ "" if row.chapters == 1 else "s" }}{% else %}The book is gone{% endif %}</div>
+      <div class="muted small">{% if row.book %}{{ row.book.author or "Unknown author" }}{% if not row.ready %} · its file isn't ready yet{% endif %}{% else %}The book is gone{% endif %}</div>
     </div>
   </li>
   {% endfor %}

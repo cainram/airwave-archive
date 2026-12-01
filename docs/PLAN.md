@@ -1963,8 +1963,20 @@ Each step is something to see and try on its own, on a branch with a
    page. One episode per file in chapter order, titled by the chapter,
    with Apple's episode numbers (1, 2, 3) in a "serial" show; the book's
    details and cover are read live, so editing the book changes the feed.
-   Publish, new link and delete are the radio feeds' own. Next: try it
-   in Podcasts and answer the questions below. Questions
+   Publish, new link and delete are the radio feeds' own.
+   *Changed the same day, after trying it (owner):* one episode per
+   chapter filled Podcasts' "latest" list, and Podcasts picked odd
+   chapters to play next. Now a book feed's **one episode is the whole
+   book**: one M4A (AAC) file, made by ffmpeg in the background from the
+   book's files in chapter order, with the chapters marked inside, the
+   book's details and cover. It's kept in the data folder
+   (`book-feeds/`), never in the book's folder, and never shown in the
+   app; the book's own files stay for playing in the app. A fingerprint
+   in its name notes what went into it: editing the book makes a new
+   one (the old one is sent meanwhile; the episode keeps its id).
+   **Next (owner, 2026-12-01):** a feed of a whole series (each book an
+   episode, in order), and an overall feed, like "On this day", with the
+   books ticked for it. One feed per book stays too. Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters
    inside the file, group seasons as hoped, keep the place in a 20-hour

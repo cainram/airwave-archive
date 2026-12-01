@@ -1,34 +1,49 @@
 """Podcast feeds of audiobooks: one book, one feed (step 4 in docs/PLAN.md).
 
-A book feed is a Feed with ``kind == "book"`` and the book's id. It's the
-first try at books in Apple's Podcasts app, so it's kept simple:
+A book feed is a Feed with ``kind == "book"`` and the book's id. Its one
+episode is the whole book: a single M4A file with the chapters marked
+inside (owner's choice, 2026-12-01: one episode per chapter filled the
+Podcasts app's "latest" list, and it played chapters in odd orders).
 
-- One podcast episode per file, in chapter order (a LibriVox book has a
-  file per chapter). The episode is called after the file's first
-  chapter; a file holding several chapters is still one episode.
-- Apple's episode numbers are sent (1, 2, 3…): every chapter has one, and
-  a "serial" show lists and plays them in that order.
-- The book's own details are used as they are now (its title, author,
-  reader, description and cover), so editing the book changes the feed.
-- Dates: podcast apps need one for every episode. They're the time the
-  feed was made, a second apart in chapter order, so the apps keep that
-  order too.
+- **The book's file** is made by ffmpeg from the book's files, in chapter
+  order: re-encoded to AAC (Apple's own format, whose chapter marks
+  Podcasts shows), with the book's details, cover and chapter titles.
+  It's kept in the app's data folder (``book-feeds/``), never in the
+  book's folder, and is never shown in the app: the book's own files
+  stay as they are, for playing in the app. It can always be made again.
+- **Keeping it up to date:** the file's name holds a fingerprint of what
+  went into it (the files, chapter titles and order, details, cover).
+  When that changes, a new file is made in the background; the old one
+  is sent until the new one is ready, then deleted. The episode keeps
+  the same id, so podcast apps see the same episode, not a new one.
+- **One builder** (a background thread) makes the files, one at a time,
+  so the server stays quick. It's woken when a feed is made, a book is
+  edited, a feed is read, and at start-up; it looks at every book feed.
 - The rest is like the radio feeds (app/feeds.py): a private address,
-  a draft until published, the files sent as they are.
+  a draft until published, Apple's "serial" show type.
 """
 
 from __future__ import annotations
 
+import hashlib
+import logging
+import secrets
+import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+from typing import Callable
 from xml.etree import ElementTree as ET
 
 from sqlalchemy import select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app.db import Book, BookFile, Feed, utcnow
-from app.feeds import APPLE_PLAYS, AUDIO_TYPES, ITUNES, _add, _html, _when, new_token
+from app import convert
+from app.db import Book, Feed, utcnow
+from app.feeds import ITUNES, _add, _html, _when, new_token
+from app.joining import chapters_text
+
+log = logging.getLogger(__name__)
 
 KIND = "book"
 
@@ -59,47 +74,266 @@ def all_feeds(session: Session) -> list[Feed]:
     return list(session.scalars(select(Feed).where(Feed.kind == KIND).order_by(Feed.created_at.desc())))
 
 
+# Set by app/main.py: where the books' files are, where the made files go,
+# and where a picture is kept (by its hash).
+books_folder: Callable[[], Path] = lambda: Path("audiobooks")
+made_folder: Callable[[], Path] = lambda: Path("data") / "book-feeds"
+picture_path: Callable[[str], Path | None] = lambda art_hash: None
+
+KBPS_MONO, KBPS_STEREO = 64, 96     # AAC: plenty for speech
+TEMPORARY = ".making-"              # start of a half-made file's name
+
+
 @dataclass
-class Item:
-    """One episode of a book feed: a file of the book."""
-    file: BookFile
-    number: int
+class Chapter:
     title: str
-    added: datetime     # UTC
+    start: float        # seconds into the book's file
+    end: float
+
+
+@dataclass
+class Plan:
+    """What the book's file is made of."""
+    book_id: int
+    paths: list[Path]           # the book's files, in order
+    lengths: list[float]        # their lengths (seconds)
+    chapters: list[Chapter]
+    tags: dict[str, str]
+    cover: Path | None
+    fingerprint: str
 
     @property
-    def suffix(self) -> str:
-        return PurePosixPath(self.file.name).suffix.lower()
+    def seconds(self) -> float:
+        return sum(self.lengths)
+
+    @property
+    def name(self) -> str:
+        return f"book-{self.book_id}-{self.fingerprint}.m4a"
 
 
-def items(feed: Feed, book: Book | None) -> list[Item]:
-    """The feed's episodes, in chapter order (missing files left out)."""
-    if book is None:
-        return []
-    found: list[Item] = []
-    seen: set[int] = set()
+def plan(book: Book) -> Plan | None:
+    """What the book's file would be made of (None if it has no chapters
+    whose files are there). Lengths are the scan's; chapters inside a file
+    (an M4B's) keep their place in it."""
+    files, offsets, lengths = [], {}, []
     for chapter in book.chapters:
         f = chapter.file
-        if f is None or f.id in seen or f.missing:
+        if f is None or f.missing or f.id in offsets:
             continue
-        seen.add(f.id)
-        found.append(Item(f, len(found) + 1, chapter.title or PurePosixPath(f.name).stem,
-                          feed.created_at + timedelta(seconds=len(found))))
+        offsets[f.id] = sum(lengths)
+        files.append(f)
+        lengths.append(f.duration_seconds or 0.0)
+    if not files or not all(lengths):
+        return None
+    starts = [(offsets[c.file.id] + (c.start_seconds or 0), c.title or "") for c in book.chapters
+              if c.file is not None and c.file.id in offsets]
+    starts.sort(key=lambda s: s[0])
+    total = sum(lengths)
+    chapters = [Chapter(title or f"Chapter {n}", start, starts[n][0] if n < len(starts) else total)
+                for n, (start, title) in enumerate(starts, start=1)]
+    tags = {"title": book.title, "album": book.title, "artist": book.author or "",
+            "album_artist": book.author or "", "composer": book.narrator or "",
+            "genre": "Audiobook", "comment": book.description or ""}
+    art = book.cover_hash or book.art_hash
+    cover = picture_path(art) if art else None
+    print_ = hashlib.sha256(repr((
+        [(f.name, f.size_bytes, f.mtime_ns) for f in files],
+        [(c.title, round(c.start, 2)) for c in chapters], sorted(tags.items()), art,
+        KBPS_MONO, KBPS_STEREO)).encode()).hexdigest()[:12]
+    return Plan(book.id, [books_folder() / book.folder / f.name for f in files], lengths,
+                chapters, tags, cover, print_)
+
+
+def made_files(book_id: int) -> list[Path]:
+    """The book's made files, newest first."""
+    folder = made_folder()
+    if not folder.is_dir():
+        return []
+    return sorted(folder.glob(f"book-{book_id}-*.m4a"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def ready_file(book: Book | None) -> Path | None:
+    """The book's file to send: the one for the book as it is now, else
+    the last one made (while a new one is being made)."""
+    if book is None:
+        return None
+    wanted = plan(book)
+    if wanted is not None and (made_folder() / wanted.name).is_file():
+        return made_folder() / wanted.name
+    found = made_files(book.id)
+    return found[0] if found else None
+
+
+def up_to_date(book: Book) -> bool:
+    wanted = plan(book)
+    return wanted is not None and (made_folder() / wanted.name).is_file()
+
+
+# --------------------------------------------------------------- making it
+
+@dataclass
+class Status:
+    """How making a book's file is going (kept in memory only)."""
+    fingerprint: str
+    progress: float = 0.0
+    error: str | None = None
+    busy: bool = True
+
+
+STATUS: dict[int, Status] = {}
+_WAKE = threading.Event()
+_started = False
+
+
+def status(book: Book | None) -> Status | None:
+    """How making this book's file is going, if it's being made or failed
+    (for the book as it is now)."""
+    if book is None:
+        return None
+    wanted = plan(book)
+    found = STATUS.get(book.id)
+    if found is None or wanted is None or found.fingerprint != wanted.fingerprint:
+        return None
     return found
+
+
+def retry(book_id: int) -> None:
+    STATUS.pop(book_id, None)
+    wake()
+
+
+def wake() -> None:
+    """Have the builder look at every book feed again."""
+    _WAKE.set()
+
+
+def command(p: Plan, listing: Path, chapters: Path, target: Path, mono: bool) -> list[str]:
+    """ffmpeg: the book's files one after another, re-encoded to AAC, with
+    the chapters, details and cover, ready to stream (faststart)."""
+    cmd = [convert.ffmpeg_path() or "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y",
+           "-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(chapters)]
+    if p.cover is not None:
+        cmd += ["-i", str(p.cover), "-map", "0:a", "-map", "2:0", "-c:v", "copy",
+                "-disposition:v", "attached_pic"]
+    else:
+        cmd += ["-map", "0:a"]
+    cmd += ["-map_metadata", "1", "-map_chapters", "1", "-sn", "-dn",
+            "-c:a", "aac", "-b:a", f"{KBPS_MONO if mono else KBPS_STEREO}k", "-ac", "1" if mono else "2",
+            "-ar", "44100"]
+    for key, value in p.tags.items():
+        if value:
+            cmd += ["-metadata", f"{key}={value}"]
+    return [*cmd, "-progress", "pipe:1", "-nostats", "-f", "ipod", "-movflags", "+faststart", str(target)]
+
+
+def _is_mono(paths: list[Path]) -> bool:
+    found = convert.probe(paths[0])
+    sounds = [s for s in (found or {}).get("streams") or [] if s.get("codec_type") == "audio"]
+    return bool(sounds) and sounds[0].get("channels") == 1
+
+
+def make_file(p: Plan, progress: Callable[[float], None] | None = None) -> Path:
+    """Make the book's file (raises RuntimeError with what went wrong).
+    It's made under a hidden name, checked, then given its real name; older
+    files of the book are deleted."""
+    folder = made_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    for path in p.paths:
+        if not path.is_file():
+            raise RuntimeError(f"The file “{path.name}” is missing.")
+    stem = f"{TEMPORARY}{secrets.token_hex(4)}"
+    listing, chapters, made = folder / f"{stem}.txt", folder / f"{stem}.meta", folder / f"{stem}.m4a"
+    try:
+        listing.write_text("ffconcat version 1.0\n" + "".join(
+            "file '" + str(path).replace("'", "'\\''") + "'\n" for path in p.paths), encoding="utf-8")
+        chapters.write_text(chapters_text([c.title for c in p.chapters],
+                                          [c.end - c.start for c in p.chapters]), encoding="utf-8")
+        convert.run_command(command(p, listing, chapters, made, _is_mono(p.paths)), p.seconds, progress)
+        length = convert.sound_length(convert.probe(made))
+        if length is None or abs(length - p.seconds) > max(5.0, p.seconds * 0.01):
+            raise RuntimeError("The new file isn't as long as the book: something went wrong.")
+        final = folder / p.name
+        made.replace(final)
+    finally:
+        for leftover in (listing, chapters, made):
+            leftover.unlink(missing_ok=True)
+    for old in made_files(p.book_id):
+        if old != final:
+            old.unlink(missing_ok=True)
+    return final
+
+
+def tidy(session: Session) -> None:
+    """Delete made files no book feed needs (a feed or book deleted), and
+    half-made ones a restart stopped."""
+    folder = made_folder()
+    if not folder.is_dir():
+        return
+    wanted = {feed.book_id for feed in session.scalars(select(Feed).where(Feed.kind == KIND))}
+    for path in folder.iterdir():
+        if path.name.startswith(TEMPORARY):
+            path.unlink(missing_ok=True)
+            continue
+        parts = path.name.split("-")
+        if path.suffix == ".m4a" and len(parts) == 3 and parts[1].isdigit() and int(parts[1]) not in wanted:
+            path.unlink(missing_ok=True)
+
+
+def build_waiting(engine: Engine) -> bool:
+    """Make one book's file that's missing or out of date. True if one was
+    made (or tried), False if there's nothing to do."""
+    with Session(engine) as session:
+        todo = None
+        for feed in session.scalars(select(Feed).where(Feed.kind == KIND, Feed.book_id.is_not(None))):
+            book = session.get(Book, feed.book_id)
+            p = plan(book) if book else None
+            if p is None or (made_folder() / p.name).is_file():
+                continue
+            if (found := STATUS.get(p.book_id)) and found.fingerprint == p.fingerprint and not found.busy:
+                continue        # failed: waits for "Try again"
+            todo = p
+            break
+    if todo is None:
+        return False
+    state = STATUS[todo.book_id] = Status(todo.fingerprint)
+
+    def progress(fraction: float) -> None:
+        state.progress = fraction
+
+    try:
+        make_file(todo, progress)
+        STATUS.pop(todo.book_id, None)
+    except Exception as error:   # noqa: BLE001 (any failure is shown on the feed's page)
+        log.exception("Couldn't make the file of book %s", todo.book_id)
+        state.error, state.busy = str(error) or "Something went wrong.", False
+    return True
+
+
+def start(get_engine: Callable[[], Engine]) -> None:
+    """Start the builder (once; not without ffmpeg)."""
+    global _started
+    if _started or not convert.available():
+        return
+    _started = True
+
+    def work() -> None:
+        while True:
+            _WAKE.wait(timeout=600)
+            _WAKE.clear()
+            try:
+                with Session(get_engine()) as session:
+                    tidy(session)
+                while build_waiting(get_engine()):
+                    pass
+            except Exception:   # noqa: BLE001 (keep the builder going)
+                log.exception("The book feeds' builder stumbled")
+
+    threading.Thread(target=work, name="book-feeds", daemon=True).start()
+    wake()
 
 
 def picture(book: Book | None) -> str | None:
     return (book.cover_hash or book.art_hash) if book else None
-
-
-def odd_formats(found: list[Item]) -> dict[str, int]:
-    """File types Apple's Podcasts app may not play: how many of each."""
-    counts: dict[str, int] = {}
-    for item in found:
-        if item.suffix not in APPLE_PLAYS:
-            kind = item.suffix.lstrip(".").upper() or "no extension"
-            counts[kind] = counts.get(kind, 0) + 1
-    return counts
 
 
 def description(book: Book) -> str:
@@ -109,21 +343,24 @@ def description(book: Book) -> str:
     return f"{book.title}{by}. From Airwave Archive."
 
 
-def item_lines(book: Book, item: Item, total: int) -> list[str]:
-    lines = [f"Chapter {item.number} of {total}: {book.title}"]
+def episode_lines(book: Book) -> list[str]:
+    lines = []
     if book.author:
         lines.append(f"By {book.author}")
     if book.narrator:
         lines.append(f"Read by {book.narrator}")
     if book.series:
         lines.append(f"{book.series}{', book ' + book.series_number if book.series_number else ''}")
+    if book.description:
+        lines.append(book.description)
     return lines
 
 
 def rss(session: Session, feed: Feed, base: str) -> bytes:
-    """The book's feed, as RSS (XML), like app/feeds.py's."""
+    """The book's feed, as RSS (XML), like app/feeds.py's: one episode,
+    the whole book (once its file is made)."""
     book = session.get(Book, feed.book_id) if feed.book_id else None
-    found = items(feed, book)
+    made = ready_file(book)
     art = picture(book)
     it = f"{{{ITUNES}}}"
     title = book.title if book else feed.title
@@ -140,7 +377,7 @@ def rss(session: Session, feed: Feed, base: str) -> bytes:
     _add(channel, it + "author", (book.author if book else None) or "Airwave Archive")
     _add(channel, it + "summary", about)
     _add(channel, it + "explicit", "false")
-    _add(channel, it + "type", "serial")     # listed and played in chapter order
+    _add(channel, it + "type", "serial")
     _add(channel, it + "block", "Yes")      # never listed in Apple's directory
     if art:
         url = f"{base}/art/{art}.jpg"
@@ -150,29 +387,29 @@ def rss(session: Session, feed: Feed, base: str) -> bytes:
         _add(image, "title", title)
         _add(image, "link", f"{base}/audiobooks/feeds/{feed.id}")
 
-    for item in found:
-        f = item.file
+    if book is not None and made is not None:
         entry = _add(channel, "item")
-        _add(entry, "title", item.title)
-        lines = item_lines(book, item, len(found))
+        _add(entry, "title", book.title)
+        lines = episode_lines(book)
         _add(entry, "description", _html(lines))
         _add(entry, it + "summary", "\n".join(lines))
-        _add(entry, "enclosure", url=f"{base}/feeds/{feed.token}/audio/{f.id}{item.suffix}",
-             length=str(f.size_bytes or 0),
-             type=AUDIO_TYPES.get(item.suffix, "application/octet-stream"))
-        _add(entry, "guid", f"airwave-book-file-{f.id}", isPermaLink="false")
-        _add(entry, "pubDate", _when(item.added))
-        _add(entry, it + "episode", str(item.number))
+        # (The address changes with each new file, so apps fetch the new one.)
+        _add(entry, "enclosure", url=f"{base}/feeds/{feed.token}/book/{made.stem}.m4a",
+             length=str(made.stat().st_size), type="audio/x-m4a")
+        _add(entry, "guid", f"airwave-book-{book.id}", isPermaLink="false")
+        _add(entry, "pubDate", _when(feed.created_at))
+        _add(entry, it + "episode", "1")
         _add(entry, it + "episodeType", "full")
-        if f.duration_seconds:
-            _add(entry, it + "duration", str(round(f.duration_seconds)))
+        p = plan(book)
+        if p is not None:
+            _add(entry, it + "duration", str(round(p.seconds)))
     ET.indent(root)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def in_feed(session: Session, feed: Feed, file_id: int) -> BookFile | None:
-    """The book file, if it belongs to this feed's book."""
-    f = session.get(BookFile, file_id)
-    if f is None or feed.book_id is None or f.book_id != feed.book_id or f.missing:
+def feed_file(session: Session, feed: Feed, stem: str) -> Path | None:
+    """The made file at this name, if it's this feed's book's."""
+    if feed.book_id is None or not stem.startswith(f"book-{feed.book_id}-"):
         return None
-    return f
+    path = made_folder() / f"{stem}.m4a"
+    return path if "/" not in stem and path.is_file() else None

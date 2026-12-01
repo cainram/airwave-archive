@@ -2,12 +2,13 @@
 {% from "_art.html" import picture %}
 {% block title %}{{ book.title if book else feed.title }} · Feeds · Audiobooks · Airwave Archive{% endblock %}
 {% block content %}
-{#- A book's podcast feed: one episode per chapter, in order (app/bookfeeds.py). -#}
+{#- A book's podcast feed: one episode, the whole book in one file with its
+    chapters marked inside (app/bookfeeds.py). -#}
 <nav class="back"><a class="button" href="/audiobooks/feeds">← All audiobook feeds</a></nav>
 
-{% if made %}
-<div class="notice success" role="status">Feed made. It's a draft for now: press <strong>Publish</strong>
-  to switch its address on, then add it on your iPhone.</div>
+{% if just_made %}
+<div class="notice success" role="status">Feed made. It's a draft for now: once the book's file is ready
+  (below), press <strong>Publish</strong> to switch its address on, then add it on your iPhone.</div>
 {% elif published_now == "yes" %}
 <div class="notice success" role="status">Published. Podcast apps can read it now: see below for
   how to add it on your iPhone.</div>
@@ -24,8 +25,8 @@
     <h1>{{ book.title if book else feed.title }}</h1>
     <p class="muted">
       {% if mobile %}{% elif feed.published %}<span class="badge played">Published</span>{% else %}<span class="badge">Draft</span>{% endif %}
-      {% if book %}<a href="/audiobooks/books/{{ book.id }}">The book</a> · {{ found | length }}
-        episode{{ "" if found | length == 1 else "s" }}{% if seconds %}, {{ seconds | duration }}{% endif %}{% endif %}
+      {% if book %}<a href="/audiobooks/books/{{ book.id }}">The book</a>{% if plan %} · one episode,
+        {{ plan.seconds | duration }}, {{ plan.chapters | length }} chapter{{ "" if plan.chapters | length == 1 else "s" }}{% endif %}{% endif %}
     </p>
     {% if book and book.author %}<p class="muted small">By {{ book.author }}{% if book.narrator %} · read by {{ book.narrator }}{% endif %}</p>{% endif %}
   </div>
@@ -33,7 +34,7 @@
   <div class="actions">
     {% if not feed.published %}
     <form method="post" action="/feeds/{{ feed.id }}/publish">
-      <button class="button primary" type="submit" name="published" value="1"{% if not found %} disabled{% endif %}>Publish</button>
+      <button class="button primary" type="submit" name="published" value="1"{% if not made %} disabled{% endif %}>Publish</button>
     </form>
     {% endif %}
     <details class="drop">
@@ -56,28 +57,36 @@
 <div class="notice warning">This feed's book is no longer in your audiobooks, so the feed is empty.</div>
 {% endif %}
 
-{% include "_feed_subscribe.html" %}
-
-{% if odd %}
-<div class="notice warning">
-  {% for kind, count in odd | dictsort %}{{ count }} {{ kind }}{% if not loop.last %}, {% endif %}{% endfor %}
-  file{{ "" if odd.values() | sum == 1 else "s" }}: Apple's Podcasts app is made for MP3 and M4A
-  files, so {{ "this one" if odd.values() | sum == 1 else "these" }} may not play there.
-</div>
+{% if book and plan and not current %}
+{% if not can_make %}
+<div class="notice warning">ffmpeg isn't installed, so the book's file can't be made. See the install guide.</div>
+{% elif making and making.error %}
+<div class="notice error" role="alert"><strong>The book's file couldn't be made:</strong> {{ making.error }}
+  {% if not mobile %}<form method="post" action="/audiobooks/feeds/{{ feed.id }}/retry">
+    <button class="button" type="submit">Try again</button></form>{% endif %}</div>
+{% else %}
+{% include "_book_feed_making.html" %}
+{% endif %}
+{% elif book and not plan %}
+<div class="notice warning">This book has no chapters whose files can be found, so there's nothing to send.</div>
 {% endif %}
 
-{% if found %}
+{% include "_feed_subscribe.html" %}
+
+{% if plan %}
 <section aria-labelledby="in-feed-heading">
   <h2 id="in-feed-heading">In the feed</h2>
-  {% if not mobile %}<p class="muted small">One episode per chapter, in order, as podcast apps list them. The book's
-    details and chapter titles come from the book: <a href="/audiobooks/books/{{ book.id }}/edit">edit the book</a> to change them.</p>{% endif %}
+  {% if not mobile %}<p class="muted small">One episode: the whole book{% if made %} ({{ size | size }}){% endif %}, with these
+    chapters marked inside. Podcasts shows them under the episode, to skip between. The book's own files stay as
+    they are; this file is kept apart, in the app's data folder. To change the titles or order,
+    <a href="/audiobooks/books/{{ book.id }}/edit">edit the book</a>: the file is made again.</p>{% endif %}
   <div class="table-wrap">
     <table class="files">
-      <thead><tr><th class="num">Ep.</th><th>Title</th><th class="num">Length</th></tr></thead>
+      <thead><tr><th class="num">Ch.</th><th>Title</th><th class="num">Starts at</th></tr></thead>
       <tbody>
-        {% for item in found %}
-        <tr><td class="num">{{ item.number }}</td><td>{{ item.title }}</td>
-          <td class="num">{{ item.file.duration_seconds | duration }}</td></tr>
+        {% for c in plan.chapters %}
+        <tr><td class="num">{{ loop.index }}</td><td>{{ c.title }}</td>
+          <td class="num">{{ c.start | duration }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
