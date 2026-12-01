@@ -43,6 +43,13 @@ browser on any device in your house.
     never mixed into the episodes or the library's details.
 - **People who already have their recordings.** The project hosts and
   distributes **no content**. You bring your own files.
+- **Collectors who add things methodically and curate them** (owner,
+  2026-12-01). The everyday way in is one series (or one book) at a
+  time: "Adding *The Lone Ranger* now. Here's the series picture, and a
+  description." Design for that, not for dumping tens of thousands of
+  unsorted, mixed files in at once, which wouldn't work technically and
+  nobody could sensibly review. The inbox is built around reviewing a
+  batch, not sorting a collection.
 
 ### A personal project
 
@@ -1698,13 +1705,22 @@ building, the inbox, safety tools) should benefit all three.
     using the browser's own drop-down so an iPhone shows its usual
     picker. To be settled when it's built. Not in the footer (owner,
     2026-11-27).
-- **The inbox guesses the kind and guides the person** (owner,
-  2026-11-30). For files that arrive in the inbox, the app guesses
-  radio or audiobook (podcasts mostly arrive another way, see below)
-  and says so: "This looks like an audiobook: *Pride and Prejudice*,
-  Jane Austen, 61 chapters", with "Yes, it's a book" and "No, it's
-  radio". **It always guesses, never decides**: nothing is filed without
-  the person's say, and when it can't tell, it asks plainly. Clues:
+- **Each kind has its own inbox, with a nudge** (owner, 2026-12-01,
+  replacing the shared inbox of 2026-11-30). "Three apps, one codebase"
+  means shared *code*, not a shared *place*: Radio's menu has its own
+  Inbox, Audiobooks' has its own (and Podcasts', for imported archives),
+  each showing only its own uploads. **Where you upload says what it
+  is**, so there's no "Is this a book or radio?" question in the normal
+  case. The inbox code underneath stays one shared piece.
+  - **The guessing becomes a nudge.** When a kind's inbox holds files
+    that look like another kind (a LibriVox book uploaded to Radio's
+    inbox, say), one quiet line says so, with **one click to move them
+    to the right inbox**. Never moved without that click, never a
+    question in the way otherwise. Mixed uploads are expected to be
+    rare (see "Who it's for": collectors add one thing at a time).
+  - *Replaces (2026-11-30, built as step 3 below):* one shared inbox
+    that guessed radio or audiobook for every upload and asked ("Yes,
+    it's a book…" / "No, it's radio"). Its clues are kept for the nudge:
   - Signs of a book: `.m4b` files; a genre tag of "Audiobook"; LibriVox's
     own tags; author and narrator tags; a folder of numbered "Chapter 01,
     Chapter 02…" files.
@@ -1761,7 +1777,8 @@ The rule for every piece of code: **if two kinds could use it, it
 belongs to the shared core**, and each kind only adds its own words,
 pages and choices on top.
 - **Shared core (built once):** reading tags and guessing from file
-  names; the scanner; the inbox; the player bar and remembering your
+  names; the scanner; the inbox's code (each kind has its own inbox
+  page and waiting files, 2026-12-01); the player bar and remembering your
   place; played marks and "Continue listening" (kept per kind on
   screen, one mechanism underneath); feed building, secret addresses
   and rolling feeds; converting and joining files (ffmpeg); search;
@@ -1893,6 +1910,13 @@ Each step is something to see and try on its own, on a branch with a
    against every folder of the owner's library: no radio folder was
    taken for a book, and both LibriVox books were found. Not yet: M4B
    books tried for real (none yet); podcasts.
+   *To change (owner, 2026-12-01), before step 4:* **separate inboxes**,
+   one per kind, with the guessing kept only as a nudge ("These look
+   like an audiobook", one click moves them to the Audiobooks inbox).
+   See "Each kind has its own inbox" above. To settle when it's built:
+   whether the inbox folder splits into one per kind (it matters when
+   files are copied in by hand), and what happens to files already
+   waiting.
 4. **The Apple Podcasts test, then M4B and audiobook feeds.** Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters
@@ -1909,6 +1933,8 @@ Each step is something to see and try on its own, on a branch with a
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 
 Still to decide:
+- With separate inboxes (2026-12-01), whether **Feeds** should also be
+  separate for each kind, rather than shared. Settings stays shared.
 - How the kind drop-down works on the phone (see above).
 - Later, with more kinds in use and other people's feedback: whether
   the drop-down should hide while only one kind is used.
