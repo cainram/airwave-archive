@@ -694,6 +694,10 @@ def test_a_feed_of_a_book(client):
     assert f'<guid isPermaLink="false">airwave-book-{book_id}</guid>' in xml
     url = re.search(r'enclosure url="http://testserver(/feeds/[^"]+)" length="3000" type="audio/x-m4a"', xml)[1]
     assert client.get(url).content == b"m4a" * 1000
+    assert client.head(url).status_code == 200 and client.head(f"/feeds/{token}/feed.xml").status_code == 200
+    # The chapters list (Podcasting 2.0) beside it.
+    assert f'<podcast:chapters url="http://testserver{url[:-4]}.json" type="application/json+chapters"' in xml
+    assert client.get(url[:-4] + ".json").json()["version"] == "1.2.0"
     assert client.get(url.replace(f"book-{book_id}-", f"book-{book_id + 1}-")).status_code == 404
     # Editing a chapter title changes the file wanted; the old one is sent meanwhile.
     with Session(client.engine) as session:
@@ -729,3 +733,6 @@ def test_making_a_books_file(client):
                                                                "A Strange World"]
     assert found["format"]["tags"]["title"] == "At the Earth's Core"
     assert not [x for x in made.parent.iterdir() if x.name.startswith(".")]
+    listed = bookfeeds.chapters_json(made)["chapters"]
+    assert [c["title"] for c in listed] == ["Prologue", "Toward the Eternal Fires", "A Strange World"]
+    assert listed[0]["startTime"] == 0 and listed[1]["startTime"] == pytest.approx(p.chapters[1].start, abs=0.1)

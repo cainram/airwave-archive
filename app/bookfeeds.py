@@ -19,6 +19,11 @@ Podcasts app's "latest" list, and it played chapters in odd orders).
 - **One builder** (a background thread) makes the files, one at a time,
   so the server stays quick. It's woken when a feed is made, a book is
   edited, a feed is read, and at start-up; it looks at every book feed.
+- **Chapters in the feed too** (Podcasting 2.0's ``podcast:chapters``, a
+  small JSON list linked from the episode): Apple's Podcasts app didn't
+  show the marks inside the file for a private feed (tried 2026-12-01),
+  so the list is offered this way as well. It's read from the file's own
+  marks, so the two always agree.
 - The rest is like the radio feeds (app/feeds.py): a private address,
   a draft until published, Apple's "serial" show type.
 """
@@ -26,7 +31,9 @@ Podcasts app's "latest" list, and it played chapters in odd orders).
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import subprocess
 import secrets
 import threading
 from dataclasses import dataclass
@@ -44,6 +51,9 @@ from app.feeds import ITUNES, _add, _html, _when, new_token
 from app.joining import chapters_text
 
 log = logging.getLogger(__name__)
+
+PODCAST = "https://podcastindex.org/namespace/1.0"     # Podcasting 2.0
+ET.register_namespace("podcast", PODCAST)
 
 KIND = "book"
 
@@ -398,6 +408,8 @@ def rss(session: Session, feed: Feed, base: str) -> bytes:
              length=str(made.stat().st_size), type="audio/x-m4a")
         _add(entry, "guid", f"airwave-book-{book.id}", isPermaLink="false")
         _add(entry, "pubDate", _when(feed.created_at))
+        _add(entry, f"{{{PODCAST}}}chapters", url=f"{base}/feeds/{feed.token}/book/{made.stem}.json",
+             type="application/json+chapters")
         _add(entry, it + "episode", "1")
         _add(entry, it + "episodeType", "full")
         p = plan(book)
@@ -413,3 +425,27 @@ def feed_file(session: Session, feed: Feed, stem: str) -> Path | None:
         return None
     path = made_folder() / f"{stem}.m4a"
     return path if "/" not in stem and path.is_file() else None
+
+
+_CHAPTERS: dict[tuple[str, float], dict] = {}
+
+
+def chapters_json(path: Path) -> dict:
+    """The made file's own chapter marks as Podcasting 2.0's chapters
+    list: {"version": "1.2.0", "chapters": [{"startTime": 0, "title": ...}]}."""
+    key = (str(path), path.stat().st_mtime)
+    if key not in _CHAPTERS:
+        found = []
+        ffprobe = convert.ffprobe_path()
+        if ffprobe:
+            done = subprocess.run([ffprobe, "-v", "error", "-print_format", "json", "-show_chapters",
+                                   str(path)], capture_output=True, timeout=60, check=False)
+            try:
+                found = json.loads(done.stdout or b"{}").get("chapters") or []
+            except ValueError:
+                found = []
+        _CHAPTERS[key] = {"version": "1.2.0", "chapters": [
+            {"startTime": round(float(c.get("start_time") or 0), 3),
+             "title": (c.get("tags") or {}).get("title") or f"Chapter {n}"}
+            for n, c in enumerate(found, start=1)]}
+    return _CHAPTERS[key]

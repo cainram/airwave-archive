@@ -3464,7 +3464,7 @@ def published_feed(session: Session, token: str) -> Feed:
     return feed
 
 
-@app.get("/feeds/{token}/feed.xml")
+@app.api_route("/feeds/{token}/feed.xml", methods=["GET", "HEAD"])
 def feed_xml(request: Request, token: str):
     """The feed itself, for podcast apps."""
     with Session(get_engine()) as session:
@@ -3479,19 +3479,23 @@ def feed_xml(request: Request, token: str):
                     headers={"Cache-Control": "no-cache"})
 
 
-@app.get("/feeds/{token}/book/{name}")
+@app.api_route("/feeds/{token}/book/{name}", methods=["GET", "HEAD"])
 def feed_book_file(token: str, name: str):
     """A book feed's one file (the whole book), for podcast apps (any part
-    of it, as asked)."""
+    of it, as asked), or its chapters list (``….json``, Podcasting 2.0)."""
+    stem, _, suffix = name.rpartition(".")
     with Session(get_engine()) as session:
         feed = published_feed(session, token)
-        path = bookfeeds.feed_file(session, feed, name.removesuffix(".m4a")) if bookfeeds.is_it(feed) else None
+        path = bookfeeds.feed_file(session, feed, stem) if bookfeeds.is_it(feed) and suffix in ("m4a", "json") else None
     if path is None:
         raise HTTPException(status_code=404, detail="No such recording")
+    if suffix == "json":
+        return Response(json.dumps(bookfeeds.chapters_json(path), ensure_ascii=False),
+                        media_type="application/json+chapters")
     return FileResponse(path, media_type="audio/x-m4a")
 
 
-@app.get("/feeds/{token}/audio/{name}")
+@app.api_route("/feeds/{token}/audio/{name}", methods=["GET", "HEAD"])
 def feed_audio(token: str, name: str):
     """A recording of a published feed, for podcast apps (like /audio,
     which can send any part of the file)."""
