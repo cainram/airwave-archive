@@ -273,3 +273,125 @@ def test_an_uploaded_picture_is_used_for_every_episode_even_with_its_own(client)
     # Taking the upload away brings back the file's own picture.
     client.post("/series/picture/remove?name=Coast%20to%20Coast%20AM")
     assert picture_urls(client.get(f"/files/{hour.id}").text) == [f"/art/{blue}.jpg"]
+
+
+# ------------------------------------------------- a picture from the web
+
+class FakeResponse:
+    """What urllib gives back: a page or a picture."""
+
+    def __init__(self, body: bytes, kind: str, url: str):
+        from email.message import Message
+        self.body, self.url, self.headers = body, url, Message()
+        self.headers["Content-Type"] = kind
+
+    def read(self, limit=-1):
+        return self.body if limit < 0 else self.body[:limit]
+
+    def geturl(self):
+        return self.url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """A pretend internet: address -> (body, type), or an exception."""
+    import app.artwork as artwork
+    sites, asked = {}, []
+
+    def fake_open(url):
+        asked.append(url)
+        found = sites.get(url)
+        if isinstance(found, Exception):
+            raise found
+        if found is None:
+            import urllib.error
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        return FakeResponse(found[0], found[1], url)
+    monkeypatch.setattr(artwork, "_open", fake_open)
+    return sites, asked
+
+
+def fetch(client, name, url, via="url"):
+    from urllib.parse import quote
+    return client.post(f"/series/picture?name={quote(name)}", follow_redirects=False,
+                       data={"url": url, "via": via}, files={"picture": ("", b"", "application/octet-stream")})
+
+
+def test_fetching_a_picture_from_its_address(client, web):
+    sites, asked = web
+    sites["https://example.org/red.jpg"] = (picture("red"), "image/jpeg")
+    form = client.get("/series/picture?name=Campbell%20Playhouse").text
+    assert 'name="url"' in form and ">Fetch</button>" in form and "data-picture-form" in form
+    sent = fetch(client, "Campbell Playhouse", "  https://example.org/red.jpg ")
+    assert sent.status_code == 303 and asked == ["https://example.org/red.jpg"]
+    assert colour_of(client, picture_urls(series_tile(client, "Campbell Playhouse"))[0])[0] > 200
+    # Typed, then Enter (the first button, Upload) with no file chosen: fetched too.
+    sites["https://example.org/blue.png"] = (picture("blue", kind="PNG"), "image/png")
+    assert fetch(client, "Campbell Playhouse", "https://example.org/blue.png", via="file").status_code == 303
+    assert colour_of(client, picture_urls(series_tile(client, "Campbell Playhouse"))[0])[2] > 200
+
+
+def test_a_web_page_leads_to_its_picture(client, web):
+    sites, asked = web
+    sites["https://example.org/show"] = (
+        b'<html><head><meta property="og:image" content="/art/show.jpg"></head></html>', "text/html; charset=utf-8")
+    sites["https://example.org/art/show.jpg"] = (picture("red"), "image/jpeg")
+    assert fetch(client, "Campbell Playhouse", "https://example.org/show").status_code == 303
+    assert asked == ["https://example.org/show", "https://example.org/art/show.jpg"]
+    # LibriVox's book pages: the picture called a cover.
+    sites["https://example.org/book/"] = (b'<img src="/logo.png" alt="logo"><img src="../cover.jpg" alt="book-cover-large">', "text/html")
+    sites["https://example.org/cover.jpg"] = (picture("red"), "image/jpeg")
+    assert fetch(client, "Campbell Playhouse", "https://example.org/book/").status_code == 303
+    assert asked[-1] == "https://example.org/cover.jpg"
+    sites["https://example.org/plain"] = (b"<html><body>No pictures</body></html>", "text/html")
+    sent = fetch(client, "Campbell Playhouse", "https://example.org/plain")
+    assert sent.status_code == 400 and "is a web page, not a picture" in sent.text
+    assert 'value="https://example.org/plain"' in sent.text      # what was typed stays
+
+
+def test_a_picture_inside_its_address(client, web):
+    import base64
+    address = "data:image/jpeg;base64," + base64.b64encode(picture("red")).decode()
+    assert fetch(client, "Campbell Playhouse", address).status_code == 303
+    assert web[1] == []                                          # nothing downloaded
+
+
+def test_when_fetching_goes_wrong(client, web):
+    import urllib.error
+    sites, _ = web
+    sites["https://example.org/locked.jpg"] = urllib.error.HTTPError("x", 403, "Forbidden", None, None)
+    sites["https://example.org/slow.jpg"] = urllib.error.URLError(TimeoutError("timed out"))
+    sites["https://example.org/letter.jpg"] = (b"not a picture", "image/jpeg")
+    for url, says in (("ftp://example.org/a.jpg", "isn&#39;t a web address"),
+                      ("example.org/a.jpg", "isn&#39;t a web address"),
+                      ("", "Paste a picture&#39;s web address first."),
+                      ("https://example.org/missing.jpg", "The site said no (error 404)."),
+                      ("https://example.org/locked.jpg", "turn the app away"),
+                      ("https://example.org/slow.jpg", "took too long"),
+                      ("https://example.org/letter.jpg", "What&#39;s at that address isn&#39;t a picture"),
+                      ("data:text/plain,hello", "doesn&#39;t hold a picture")):
+        sent = fetch(client, "Campbell Playhouse", url)
+        assert sent.status_code == 400 and says in sent.text, url
+
+
+def test_a_feeds_picture_can_be_fetched(client, web):
+    import re
+    import app.main as main
+    sites, _ = web
+    sites["https://example.org/red.jpg"] = (picture("red"), "image/jpeg")
+    sent = client.post("/feeds", data={"series": "Coast to Coast AM", "title": "Mine", "description": ""},
+                       follow_redirects=False)
+    feed_id = int(re.search(r"/feeds/(\d+)", sent.headers["location"])[1])
+    assert "Fetch" in client.get(f"/feeds/{feed_id}/picture").text
+    sent = client.post(f"/feeds/{feed_id}/picture", data={"url": "https://example.org/red.jpg", "via": "url"},
+                       follow_redirects=False)
+    assert sent.status_code == 303
+    with Session(main._engine) as session:
+        from app.db import Feed
+        assert session.get(Feed, feed_id).art_hash

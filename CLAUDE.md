@@ -198,7 +198,9 @@ These come from the plan and should not be changed without the owner's OK:
   have each), a genre's series, and moving them when a series is
   renamed
 - `app/artwork.py`: finds pictures in files and folders, and keeps small
-  copies in the data folder (`artwork/`)
+  copies in the data folder (`artwork/`); fetches a picture from a web
+  address the owner gives on a picture page (the only time the app goes
+  to the internet; pasting or dropping a copied picture is in `pages.js`)
 - `app/bulk.py`: editing many episodes at once, and renaming a series
 - `app/csvimport.py`: importing episode logs from CSV spreadsheets
   (reading, matching rows to episodes, preview, saving)

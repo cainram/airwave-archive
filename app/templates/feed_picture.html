@@ -1,5 +1,6 @@
 {% extends layout %}
 {% from "_art.html" import picture %}
+{% from "_picture_form.html" import picture_form with context %}
 {% block title %}Picture for {{ feed.title }} · Airwave Archive{% endblock %}
 {% block content %}
 <nav class="back"><a class="button" href="/feeds/{{ feed.id }}">← Back to the feed</a></nav>
@@ -18,15 +19,7 @@
       It's kept in the app's data folder; nothing is added to your library.</p>
   </div>
 </section>
-<form class="upload-form" method="post" action="/feeds/{{ feed.id }}/picture" enctype="multipart/form-data">
-  <label for="picture">{{ "Choose a different picture" if feed.art_hash else "Choose a picture" }}</label>
-  <input id="picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp" required>
-  <p class="muted small">A JPEG, PNG or WebP picture. A square one looks best.</p>
-  <div class="form-buttons">
-    <button class="button primary" type="submit">Upload</button>
-    <a class="button" href="/feeds/{{ feed.id }}">Cancel</a>
-  </div>
-</form>
+{{ picture_form("/feeds/" ~ feed.id ~ "/picture", "/feeds/" ~ feed.id, "Choose a different picture" if feed.art_hash else "Choose a picture") }}
 {% if feed.art_hash %}
 <form method="post" action="/feeds/{{ feed.id }}/picture/remove"
       hx-confirm="Stop using this picture for the feed? It goes back to {{ "the tuning dial" if feed.kind else "the series' picture (if there is one)" }}.">

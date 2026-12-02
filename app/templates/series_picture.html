@@ -1,5 +1,6 @@
 {% extends layout %}
 {% from "_art.html" import picture %}
+{% from "_picture_form.html" import picture_form with context %}
 {% block title %}Picture for {{ name }} · Airwave Archive{% endblock %}
 {% block content %}
 <nav class="back"><a class="button" href="{{ name | series_url }}">← Back to {{ name }}</a></nav>
@@ -23,16 +24,7 @@
   </div>
 </section>
 
-<form class="upload-form" method="post" action="/series/picture?name={{ name | urlencode }}"
-      enctype="multipart/form-data">
-  <label for="picture">{{ "Choose a different picture" if totals.art_from == "upload" else "Choose a picture" }}</label>
-  <input id="picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp" required>
-  <p class="muted small">A JPEG, PNG or WebP picture. A square one looks best.</p>
-  <div class="form-buttons">
-    <button class="button primary" type="submit">Upload</button>
-    <a class="button" href="{{ name | series_url }}">Cancel</a>
-  </div>
-</form>
+{{ picture_form("/series/picture?name=" ~ (name | urlencode), name | series_url, "Choose a different picture" if totals.art_from == "upload" else "Choose a picture") }}
 
 {% if totals.art_from == "upload" %}
 <form method="post" action="/series/picture/remove?name={{ name | urlencode }}"

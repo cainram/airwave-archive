@@ -189,4 +189,74 @@
   });
   document.addEventListener("DOMContentLoaded", foldAbout);
   document.addEventListener("htmx:afterSettle", foldAbout);
+  // Picture pages (_picture_form.html): a picture copied in the browser
+  // (Copy Image) and pasted with Ctrl+V, or dragged onto the form, goes
+  // into the file box, shown small, ready to Upload. A pasted or dropped
+  // web address goes into the address box, ready to Fetch.
+  function pictureForm() { return document.querySelector("[data-picture-form]"); }
+  function showPicture(form, file, note) {
+    const preview = form.querySelector("[data-picture-preview]");
+    if (!preview) return;
+    const img = preview.querySelector("img");
+    if (img.src) URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(file);
+    preview.querySelector("[data-picture-note]").textContent = note;
+    preview.hidden = false;
+  }
+  function usePicture(form, file, note) {
+    const input = form.querySelector('input[type="file"]');
+    try {
+      const list = new DataTransfer();
+      list.items.add(file);
+      input.files = list.files;
+    } catch (e) { return false; }   // (an old browser: choose the file instead)
+    showPicture(form, file, note);
+    form.querySelector('button[value="file"]').focus();
+    return true;
+  }
+  function useAddress(form, text) {
+    const box = form.querySelector('input[name="url"]');
+    box.value = text.trim();
+    box.focus();
+  }
+  function looksLikeAddress(text) { return /^\s*(https?:\/\/|data:image\/)/i.test(text || ""); }
+  function imageIn(items) {
+    for (const item of items || []) {
+      if (item.kind === "file" && item.type.indexOf("image/") === 0) return item.getAsFile();
+    }
+    return null;
+  }
+  document.addEventListener("paste", function (event) {
+    const form = pictureForm();
+    if (!form || !event.clipboardData) return;
+    const file = imageIn(event.clipboardData.items);
+    if (file) {
+      if (usePicture(form, file, "Pasted. Press Upload to use it.")) event.preventDefault();
+      return;
+    }
+    const typing = event.target.closest && event.target.closest("input, textarea");
+    const text = event.clipboardData.getData("text/plain");
+    if (!typing && looksLikeAddress(text)) {
+      event.preventDefault();
+      useAddress(form, text);
+    }
+  });
+  document.addEventListener("change", function (event) {
+    const form = event.target.closest && event.target.closest("[data-picture-form]");
+    if (form && event.target.type === "file" && event.target.files[0]) {
+      showPicture(form, event.target.files[0], "Press Upload to use it.");
+    }
+  });
+  document.addEventListener("dragover", function (event) {
+    if (event.target.closest && event.target.closest("[data-picture-form]")) event.preventDefault();
+  });
+  document.addEventListener("drop", function (event) {
+    const form = event.target.closest && event.target.closest("[data-picture-form]");
+    if (!form || !event.dataTransfer) return;
+    event.preventDefault();
+    const file = imageIn(event.dataTransfer.items);
+    if (file) { usePicture(form, file, "Dropped. Press Upload to use it."); return; }
+    const text = event.dataTransfer.getData("text/uri-list").split("\n")[0] || event.dataTransfer.getData("text/plain");
+    if (looksLikeAddress(text)) useAddress(form, text);
+  });
 })();

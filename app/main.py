@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.db import (
     DB_FILENAME, InboxItem, FIRST_PARTS, MANUAL, WITH_PARTS, AudioFile, Book, BookFile, Episode, Feed,
@@ -39,7 +40,7 @@ from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport
                  inbox, listening, renaming, tagwriting, zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
-from app.artwork import HASH_PATTERN, MAX_PICTURE_BYTES, art_path, save_picture
+from app.artwork import HASH_PATTERN, MAX_PICTURE_BYTES, CantFetch, art_path, fetch_picture, save_picture
 from app.series import (
     LIBRARY_SORTS, MAX_ABOUT, SERIES_SORTS, about_of, about_row, all_series, episode_art,
     follow_rename, in_genre, library_order, most_played, one_series, read_source,
@@ -1092,6 +1093,35 @@ def author_url(name: str) -> str:
     return book_list_url("authors")(name)
 
 
+async def picture_from_form(request: Request) -> tuple[str | None, str | None]:
+    """The picture sent from a picture page (``_picture_form.html``): a
+    file chosen or pasted ("Upload"), or one fetched from its web address
+    ("Fetch"). Saved in the data folder: (its hash, None), else (None, what
+    went wrong). The address typed is kept for the page shown again."""
+    form = await read_request_form(request)
+    upload, url = form.get("picture"), str(form.get("url", "")).strip()
+    chosen = hasattr(upload, "read") and bool(getattr(upload, "filename", ""))
+    via = "url" if form.get("via") == "url" or (url and not chosen) else "file"
+    request.state.picture_url = url
+    if via == "url":
+        if not url:
+            return None, "Paste a picture's web address first."
+        try:
+            data = await run_in_threadpool(fetch_picture, url)
+        except CantFetch as error:
+            return None, str(error)
+        unreadable = "What's at that address isn't a picture the app can read."
+    else:
+        data = await upload.read(MAX_PICTURE_BYTES + 1) if hasattr(upload, "read") else b""
+        if not data:
+            return None, "Please choose a picture first."
+        unreadable = "That file isn't a picture the app can read. Try a JPEG, PNG or WebP picture."
+    if len(data) > MAX_PICTURE_BYTES:
+        return None, f"That picture is too big (the limit is {MAX_PICTURE_BYTES // 1_000_000} MB)."
+    art_hash = save_picture(data, upload_dir())
+    return (art_hash, None) if art_hash else (None, unreadable)
+
+
 @app.get("/audiobooks/authors/picture", response_class=HTMLResponse)
 def author_picture_page(request: Request, name: str = "", error: str | None = None):
     """Upload a picture for an author, or remove one."""
@@ -1106,15 +1136,8 @@ def author_picture_page(request: Request, name: str = "", error: str | None = No
 async def upload_author_picture(request: Request, name: str = ""):
     with Session(get_engine()) as session:
         spelled = author_or_404(session, name).name
-    upload = (await read_request_form(request)).get("picture")
-    data = await upload.read(MAX_PICTURE_BYTES + 1) if hasattr(upload, "read") else b""
-    if not data:
-        error = "Please choose a picture first."
-    elif len(data) > MAX_PICTURE_BYTES:
-        error = f"That picture is too big (the limit is {MAX_PICTURE_BYTES // 1_000_000} MB)."
-    elif (art_hash := save_picture(data, upload_dir())) is None:
-        error = "That file isn't a picture the app can read. Try a JPEG, PNG or WebP picture."
-    else:
+    art_hash, error = await picture_from_form(request)
+    if art_hash:
         with Session(get_engine()) as session:
             audiobooks.set_author_picture(session, spelled, art_hash)
             session.commit()
@@ -1192,15 +1215,8 @@ def book_cover_page(request: Request, book_id: int, error: str | None = None):
 async def upload_book_cover(request: Request, book_id: int):
     with Session(get_engine()) as session:
         book_or_404(session, book_id)
-    upload = (await read_request_form(request)).get("picture")
-    data = await upload.read(MAX_PICTURE_BYTES + 1) if hasattr(upload, "read") else b""
-    if not data:
-        error = "Please choose a picture first."
-    elif len(data) > MAX_PICTURE_BYTES:
-        error = f"That picture is too big (the limit is {MAX_PICTURE_BYTES // 1_000_000} MB)."
-    elif (art_hash := save_picture(data, upload_dir())) is None:
-        error = "That file isn't a picture the app can read. Try a JPEG, PNG or WebP picture."
-    else:
+    art_hash, error = await picture_from_form(request)
+    if art_hash:
         with Session(get_engine()) as session:
             audiobooks.set_cover(book_or_404(session, book_id), art_hash)
             session.commit()
@@ -2558,15 +2574,8 @@ def series_picture_page(request: Request, name: str = "", error: str | None = No
 async def upload_series_picture(request: Request, name: str = ""):
     with Session(get_engine()) as session:
         series_or_404(session, name)
-    upload = (await read_request_form(request)).get("picture")
-    data = await upload.read(MAX_PICTURE_BYTES + 1) if hasattr(upload, "read") else b""
-    if not data:
-        error = "Please choose a picture first."
-    elif len(data) > MAX_PICTURE_BYTES:
-        error = f"That picture is too big (the limit is {MAX_PICTURE_BYTES // 1_000_000} MB)."
-    elif (art_hash := save_picture(data, upload_dir())) is None:
-        error = "That file isn't a picture the app can read. Try a JPEG, PNG or WebP picture."
-    else:
+    art_hash, error = await picture_from_form(request)
+    if art_hash:
         with Session(get_engine()) as session:
             set_uploaded_picture(session, name, art_hash)
             session.commit()
@@ -3491,15 +3500,8 @@ def feed_picture_page(request: Request, feed_id: int, error: str | None = None):
 async def upload_feed_picture(request: Request, feed_id: int):
     with Session(get_engine()) as session:
         get_feed(session, feed_id)
-    upload = (await read_request_form(request)).get("picture")
-    data = await upload.read(MAX_PICTURE_BYTES + 1) if hasattr(upload, "read") else b""
-    if not data:
-        error = "Please choose a picture first."
-    elif len(data) > MAX_PICTURE_BYTES:
-        error = f"That picture is too big (the limit is {MAX_PICTURE_BYTES // 1_000_000} MB)."
-    elif (art_hash := save_picture(data, upload_dir())) is None:
-        error = "That file isn't a picture the app can read. Try a JPEG, PNG or WebP picture."
-    else:
+    art_hash, error = await picture_from_form(request)
+    if art_hash:
         with Session(get_engine()) as session:
             feed = get_feed(session, feed_id)
             feed.art_hash, feed.updated_at = art_hash, utcnow()
