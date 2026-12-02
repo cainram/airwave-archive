@@ -302,4 +302,20 @@
     const text = event.dataTransfer.getData("text/uri-list").split("\n")[0] || event.dataTransfer.getData("text/plain");
     if (looksLikeAddress(text)) useAddress(form, text);
   });
+
+  // Filing a book (the Audiobooks inbox): typing a series that has books
+  // ticks that series' genres (only ticks: nothing already ticked goes).
+  document.addEventListener("change", function (event) {
+    if (!event.target.matches || !event.target.matches("#series")) return;
+    const form = event.target.form;
+    const box = form && form.querySelector("[data-series-genres]");
+    if (!box) return;
+    let map = {};
+    try { map = JSON.parse(box.dataset.seriesGenres); } catch (e) { return; }
+    const wanted = (map[event.target.value.trim().replace(/\s+/g, " ").toLowerCase()] || [])
+      .map(function (g) { return g.toLowerCase(); });
+    box.querySelectorAll('input[name="genre"]').forEach(function (tick) {
+      if (wanted.indexOf(tick.value.toLowerCase()) !== -1) tick.checked = true;
+    });
+  });
 })();

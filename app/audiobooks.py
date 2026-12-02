@@ -42,9 +42,9 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import convert
+from app import convert, genres as radio_genres
 from app.artwork import save_picture
-from app.db import AuthorAbout, AuthorPicture, Book, BookSeriesAbout, BookChapter, BookFile, BookListening, InboxItem, utcnow
+from app.db import AuthorAbout, AuthorPicture, Book, BookGenre, BookSeriesAbout, BookChapter, BookFile, BookListening, InboxItem, utcnow
 from app.inbox import UNSAFE, item_path, move_into
 from app.scanner import AUDIO_EXTENSIONS, find_audio_files, read_audio
 
@@ -61,6 +61,8 @@ LEADING_NUMBER = re.compile(r"^\s*(\d+)")
 CHAPTER_WORD = re.compile(r"^\s*(?:chapter|chap\.?|ch\.?)\s*\d+\s*(?:[-–—.:_)]+\s*|\s)(\S.*)$", re.IGNORECASE)
 NUMBERED_TITLE = re.compile(
     r"^\s*(?:(?:chapter|chap\.?|ch\.?|part|track)\s*)?\d+\s*(?:[-–—.:_)]+\s*|\s)(\S.*)$", re.IGNORECASE)
+# A genre tag saying "this is an audiobook" (a sign of one in the inbox).
+BOOK_GENRES = ("audiobook", "audio book", "audiobooks", "spoken word", "speech")
 SCAN_EVERY = 30          # seconds between automatic scans
 LOCK = threading.RLock()
 _last_scan = 0.0
@@ -428,6 +430,92 @@ def set_about(session: Session, what: str, name: str, text: str, source: str | N
         row.text, row.source, row.updated_at = text, source, utcnow()
 
 
+# ------------------------------------------------------------------- genres
+#
+# Each book can have genres from the owner's own list, apart from radio's
+# (the same tidying, from app/genres.py). A genre is in use while a book
+# with something to play has it.
+
+def genres_in_use(session: Session) -> list[str]:
+    """Every audiobook genre in use, A–Z (ignoring capitals)."""
+    return [g for g, _ in genre_counts(session)]
+
+
+def genre_counts(session: Session) -> list[tuple[str, int]]:
+    """Every genre in use, with how many books have it, A–Z."""
+    found: Counter = Counter()
+    for book in all_books(session):
+        found.update(book.genres)
+    return sorted(found.items(), key=lambda row: row[0].casefold())
+
+
+def spelled_genre(session: Session, typed: str) -> str | None:
+    """The genre in use that matches what was typed, apart from capitals."""
+    key = radio_genres.tidy(typed).casefold()
+    return next((g for g in genres_in_use(session) if g.casefold() == key), None) if key else None
+
+
+def books_in_genre(session: Session, genre: str) -> list[Book]:
+    """The books with this genre, by title."""
+    return [b for b in all_books(session) if genre in b.genres]
+
+
+def series_genres(books: list[Book]) -> list[str]:
+    """The genres of a series (or any books): every one its books have."""
+    return sorted({g for b in books for g in b.genres}, key=str.casefold)
+
+
+def series_genre_map(session: Session) -> dict[str, list[str]]:
+    """Each series' genres, under its name in lower case (for the inbox
+    form: a book filed in a series starts with them ticked)."""
+    return {g.name.casefold(): found for g in series_list(session)
+            if (found := series_genres(g.books))}
+
+
+def read_genres(form) -> list[str]:
+    """The genres ticked and typed on a book's form (tidied, no doubles)."""
+    wanted = [str(g) for g in form.getlist("genre")] if hasattr(form, "getlist") else []
+    wanted += radio_genres.parse_typed(str(form.get("new_genres", "")))
+    found: dict[str, str] = {}
+    for genre in wanted:
+        if genre := radio_genres.tidy(genre):
+            found.setdefault(genre.casefold(), genre)
+    return list(found.values())
+
+
+def set_book_genres(session: Session, book: Book, wanted: list[str]) -> None:
+    """Give a book exactly these genres. One that matches a genre in use
+    apart from capitals takes its spelling ("sci-fi" -> "Sci-Fi")."""
+    spelling = {g.casefold(): g for g in genres_in_use(session)}
+    chosen: dict[str, str] = {}
+    for genre in wanted:
+        if genre := radio_genres.tidy(genre):
+            chosen.setdefault(genre.casefold(), spelling.get(genre.casefold(), genre))
+    book.genre_rows = [r for r in book.genre_rows if chosen.get(r.genre.casefold()) == r.genre]
+    have = {r.genre for r in book.genre_rows}
+    book.genre_rows += [BookGenre(genre=g) for g in chosen.values() if g not in have]
+
+
+# Genre tags that only say "this is an audiobook" (or nothing useful):
+# never offered as a book's genre.
+NOT_GENRES = set(BOOK_GENRES) | {
+    "books & spoken", "books and spoken", "spoken", "spoken & audio", "books", "book", "other",
+    "unknown", "genre", "podcast", "audio", "librivox", "general"}
+
+
+def tag_genres(items: list[InboxItem]) -> list[str]:
+    """Genres named in waiting files' genre tags, worth offering (unticked)
+    on the filing form: not "Audiobook", "Speech" and the like. A tag can
+    name several ("Science Fiction; Adventure")."""
+    found: dict[str, str] = {}
+    for item in items:
+        for part in re.split(r"[;/,]", item.tags.get("genre") or ""):
+            genre = radio_genres.tidy(part)
+            if genre and genre.casefold() not in NOT_GENRES and not genre.isdigit():
+                found.setdefault(genre.casefold(), genre)
+    return sorted(found.values(), key=str.casefold)
+
+
 def series_list(session: Session) -> list[Group]:
     """Every series, with its books in order."""
     groups = _groups(all_books(session), lambda b: b.series)
@@ -557,7 +645,6 @@ class Waiting:
 
 # LibriVox's file names: "beastsoftarzan_01_burroughs_64kb.mp3".
 LIBRIVOX_NAME = re.compile(r"^[a-z0-9]+_\d+_[a-z0-9]+_\d+kb\.\w+$", re.IGNORECASE)
-BOOK_GENRES = ("audiobook", "audio book", "audiobooks", "spoken word", "speech")
 
 
 def _book_genre(item: InboxItem) -> bool:
@@ -664,6 +751,7 @@ def read_form(form) -> tuple[dict, dict]:
     values = {"title": text("title"), "author": text("author"), "narrator": text("narrator"),
               "series": text("series"), "series_number": text("series_number"),
               "year": text("year", 10),
+              "genres": read_genres(form),
               "description": (str(form.get("description", "")).strip()[:MAX_DESCRIPTION] or None)}
     errors = {}
     if not values["title"]:
@@ -718,6 +806,7 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
                 year=int(values["year"]) if values.get("year") else None,
                 description=values["description"], created_at=now, updated_at=now)
     session.add(book)
+    set_book_genres(session, book, values.get("genres") or [])
     session.flush()
     scan(session, root, art_dir, only=folder)
     if chapters:

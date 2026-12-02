@@ -195,6 +195,7 @@ def genre_url(genre: str) -> str:
 
 
 templates.env.filters["genre_url"] = genre_url
+templates.env.filters["book_genre_url"] = lambda genre: f"/audiobooks/genres?name={quote(genre, safe='')}"
 templates.env.filters["progress"] = listening.progress
 templates.env.filters["resume_point"] = listening.resume_point
 templates.env.filters["listened_at"] = listening.listened_at
@@ -943,9 +944,26 @@ def books_page(request: Request, scanned: int | None = None, deleted: str | None
     with Session(get_engine()) as session:
         books_scan(session)
         books = book_rows(audiobooks.all_books(session))
+        genre_list = audiobooks.genre_counts(session)
         session.expunge_all()
     return render(request, "books.html", {"books": books, "scanned": scanned, "deleted": deleted,
+                                          "genre_list": genre_list,
                                           "folder_ready": AUDIOBOOKS_DIR.is_dir()})
+
+
+@app.get("/audiobooks/genres", response_class=HTMLResponse)
+def book_genre_page(request: Request, name: str = ""):
+    """One audiobook genre: its books, as tiles (every genre: the Books page)."""
+    with Session(get_engine()) as session:
+        books_scan(session)
+        genre = audiobooks.spelled_genre(session, name)
+        if genre is None:
+            raise HTTPException(status_code=404, detail="No books have that genre")
+        rows = book_rows(audiobooks.books_in_genre(session, genre))
+        session.expunge_all()
+    if genre != name:
+        return RedirectResponse(templates.env.filters["book_genre_url"](genre), status_code=303)
+    return render(request, "book_genre.html", {"genre": genre, "books": rows})
 
 
 @app.post("/audiobooks/rescan", response_class=HTMLResponse)
@@ -1062,6 +1080,7 @@ def books_by(request: Request, what: str, name: str | None):
                 context.update(group=group, rows=book_rows(group.books))
                 if what == "series":
                     context["feed"] = bookfeeds.the_series_feed(session, group.name)
+                    context["genres"] = audiobooks.series_genres(group.books)
         if "group" in context and what in audiobooks.ABOUT:
             about = audiobooks.about(session, what, context["group"].name)
             context.update(about=about,
@@ -1240,9 +1259,11 @@ def render_book_edit(request: Request, book_id: int, values: dict | None = None,
         if values is None:
             values = {name: str(getattr(book, name) or "") for name in
                       ("title", "author", "narrator", "series", "series_number", "year", "description")}
+            values["genres"] = book.genres
+        known = audiobooks.genres_in_use(session)
         session.expunge_all()
     return render(request, "book_edit.html", {"book": book, "values": values, "errors": errors or {},
-                                              "chapters": chapters or {}},
+                                              "chapters": chapters or {}, "known": known},
                   status_code=400 if errors else 200)
 
 
@@ -1264,6 +1285,7 @@ async def book_edit(request: Request, book_id: int):
     with Session(get_engine()) as session:
         book = book_or_404(session, book_id)
         audiobooks.edit_details(book, values)
+        audiobooks.set_book_genres(session, book, values["genres"])
         audiobooks.set_chapters(book, [(i, title) for i, _, title in rows])
         session.commit()
     bookfeeds.wake()      # (its feed's file is made again)
@@ -1331,10 +1353,13 @@ def render_book_inbox(request: Request, album: str | None = None, rows: list[tup
         if values is None:
             values = {"title": offer.album if offer else "", "author": (offer.author if offer else "") or "",
                       "narrator": "", "series": "", "series_number": "", "year": "",
-                      "description": ""}
+                      "description": "", "genres": []}
         chosen = [(files[i], number, title) for i, number, title in rows]
         rest = [f for i, f in files.items() if i not in {r[0] for r in rows}]
         own = audiobooks.own_titles([f for f, _, _ in chosen])   # what an empty title becomes
+        known = audiobooks.genres_in_use(session)
+        suggested = audiobooks.tag_genres([f.item for f, _, _ in chosen])
+        series_genres = audiobooks.series_genre_map(session)
         session.expunge_all()
     folder = audiobooks.folder_for(values.get("author") or audiobooks.UNKNOWN_AUTHOR,
                                    values.get("title") or "Untitled", values.get("series"),
@@ -1347,6 +1372,7 @@ def render_book_inbox(request: Request, album: str | None = None, rows: list[tup
         "problems": list(problems), "upload_accept": inbox.upload_accept(),
         "album": album, "values": values, "errors": errors, "problem": problem,
         "chosen": chosen, "rest": rest, "folder": folder, "own": own,
+        "known": known, "suggested": suggested, "series_genres": series_genres,
         "seconds": sum(f.item.duration_seconds or 0 for f, _, _ in chosen),
         "folder_ready": AUDIOBOOKS_DIR.is_dir(), **notices,
     }, status_code=400 if errors or problem or problems else 200)

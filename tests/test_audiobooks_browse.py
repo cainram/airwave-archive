@@ -296,3 +296,49 @@ def test_a_series_description(client):
         found = bookfeeds.episodes(session, feed)
         assert bookfeeds.feed_description(session, feed, found) == "A consulting detective in London."
     assert client.get("/audiobooks/series/about", params={"name": "Nobody"}).status_code == 404
+
+
+def genres_of(client, folder):
+    with Session(client.engine) as session:
+        return session.scalar(select(Book).where(Book.folder == folder)).genres
+
+
+def test_genres_for_books(client):
+    shelf(client)
+    study = f"{DOYLE}/Sherlock Holmes/1 - A Study in Scarlet"
+    number = book_id(client, study)
+    form = client.get(f"/audiobooks/books/{number}/edit").text
+    assert "<legend>Genres" in form and 'name="new_genres"' in form and 'name="genre"' not in form
+    sent = client.post(f"/audiobooks/books/{number}/edit", follow_redirects=False, data={
+        "title": "A Study in Scarlet", "author": DOYLE, "series": "Sherlock Holmes", "series_number": "1",
+        "new_genres": "Mystery,  detective fiction , mystery"})
+    assert sent.status_code == 303
+    assert genres_of(client, study) == ["detective fiction", "Mystery"]
+    page = client.get(f"/audiobooks/books/{number}").text
+    assert '<a class="genre" href="/audiobooks/genres?name=Mystery">Mystery</a>' in page
+    # A genre in use is offered as a tick box, and typing it again takes its spelling.
+    emma = book_id(client, "Jane Austen/Emma")
+    form = client.get(f"/audiobooks/books/{emma}/edit").text
+    assert 'name="genre" value="Mystery">' in form and 'value="detective fiction">' in form
+    client.post(f"/audiobooks/books/{emma}/edit", data={
+        "title": "Emma", "author": "Jane Austen", "genre": ["Mystery"], "new_genres": "ROMANCE, DETECTIVE FICTION"})
+    assert genres_of(client, "Jane Austen/Emma") == ["detective fiction", "Mystery", "ROMANCE"]
+    # The Books page lists them with how many books have each; a genre's page has its books.
+    books_page = client.get("/audiobooks/books").text
+    assert 'href="/audiobooks/genres?name=Mystery">Mystery<span class="genre-count" aria-label="2 books">2</span>' in books_page
+    assert tiles(client.get("/audiobooks/genres", params={"name": "Mystery"}).text) == ["Emma", "A Study in Scarlet"]
+    moved = client.get("/audiobooks/genres", params={"name": "mystery"}, follow_redirects=False)
+    assert moved.headers["location"] == "/audiobooks/genres?name=Mystery"
+    assert client.get("/audiobooks/genres", params={"name": "Western"}).status_code == 404
+    assert 'data-paths="/audiobooks/books /audiobooks/genres" aria-current="page"' in client.get(
+        "/audiobooks/genres", params={"name": "Mystery"}).text
+    # A series shows its books' genres.
+    series = client.get("/audiobooks/series", params={"name": "Sherlock Holmes"}).text
+    assert '<p class="genres" aria-label="Genres"><a class="genre" href="/audiobooks/genres?name=detective%20fiction">' in series
+    # Unticking takes one off; a genre no book has drops off the list.
+    client.post(f"/audiobooks/books/{emma}/edit", data={"title": "Emma", "author": "Jane Austen", "genre": ["Mystery"]})
+    assert genres_of(client, "Jane Austen/Emma") == ["Mystery"]
+    assert "ROMANCE" not in client.get("/audiobooks/books").text
+    # Phones get a drop-down; radio's genres are a list of their own.
+    assert '<summary class="button">Genres <span class="muted small">(2)' in client.get("/audiobooks/books", headers=PHONE).text
+    assert "Mystery" not in client.get("/series").text

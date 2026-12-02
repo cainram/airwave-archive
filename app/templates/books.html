@@ -18,6 +18,16 @@
 {% if scanned is not none %}<div class="notice success" role="status">Rescanned the audiobooks folder{% if scanned %}:
   {{ scanned }} new book{{ "" if scanned == 1 else "s" }}{% endif %}.</div>{% endif %}
 {% if deleted %}<div class="notice success" role="status">Deleted “{{ deleted }}”.</div>{% endif %}
+{% if books and genre_list and not mobile %}{% with book_genres = true %}{% include "_genre_list.html" %}{% endwith %}
+{% elif books and genre_list %}
+{# Mobile: every genre in a drop-down (a line of labels grows too long on a phone). #}
+<details class="drop genre-drop">
+  <summary class="button">Genres <span class="muted small">({{ genre_list | length }})</span> <span aria-hidden="true">▾</span></summary>
+  <nav class="drop-list" aria-label="Genres">
+    {% for genre, count in genre_list %}<a href="{{ genre | book_genre_url }}">{{ genre }} <span class="muted small">· {{ count }} book{{ "" if count == 1 else "s" }}</span></a>{% endfor %}
+  </nav>
+</details>
+{% endif %}
 {% if books %}
 <ul class="tiles">{% include "_book_tiles.html" %}</ul>
 {% elif mobile %}
