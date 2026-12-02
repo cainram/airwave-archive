@@ -1,7 +1,8 @@
 # Airwave Archive
 
-A self-hosted library, player and calendar for recorded radio: old-time
-radio, talk radio and other broadcasts.
+A self-hosted library, player and calendar for recorded radio (old-time
+radio, talk radio and other broadcasts), with audiobooks alongside.
+Podcasts are planned as the third kind.
 
 Think of it as a music library built around radio. It knows about
 original air dates (even partial ones, such as just a year), series,
@@ -39,6 +40,21 @@ promise of support or of acting on feature requests.
 - **A mobile version** for listening on a phone: the same library, with
   the curating tools left out.
 - **Light and dark themes.**
+
+### Audiobooks
+
+Choose **Audiobooks** in the drop-down at the top: it has its own home
+page, menu, inbox, feeds and search, apart from radio's.
+
+- **Books in their own folder**, one per book (`Author/Title`, or
+  `Author/Series/1 - Title`), as AudioBookshelf lays them out.
+- **An inbox for books.** Upload a book's files or a LibriVox zip, check
+  its details and chapters, and it's filed into its folder.
+- **Your place in every book**, Continue listening, and finished books.
+- **Authors, series, readers and genres**, with pictures, short
+  biographies and series descriptions.
+- **Podcast feeds** of one book, a whole series, or books you choose:
+  each book is one MP3 with chapter marks inside.
 
 ### Podcast feeds
 
