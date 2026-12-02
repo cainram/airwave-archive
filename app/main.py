@@ -346,7 +346,7 @@ MANAGING_PAGES = {
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
     "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html",
-    "book_delete.html", "book_feed_picks.html",
+    "book_delete.html", "book_feed_picks.html", "author_about.html",
 }
 
 
@@ -1055,6 +1055,9 @@ def books_by(request: Request, what: str, name: str | None):
                 group, series, others = found
                 context.update(group=group, others=book_rows(others),
                                series=[{"name": s.name, "rows": book_rows(s.books)} for s in series])
+                about = audiobooks.author_about(session, group.name)
+                context.update(about=about,
+                               about_credit=source_name(about.source) if about and about.source else None)
         else:
             group = (audiobooks.in_series if what == "series" else audiobooks.read_by)(session, name)
             if group:
@@ -1143,6 +1146,38 @@ async def upload_author_picture(request: Request, name: str = ""):
             session.commit()
         return go_to(request, author_url(spelled))
     return author_picture_page(request, name, error)
+
+
+def render_author_about(request: Request, name: str, text: str, source: str, error: str | None = None):
+    return render(request, "author_about.html", {
+        "name": name, "text": text, "source": source, "error": error, "max_about": MAX_ABOUT,
+        # (opened by the browser: the app never contacts Wikipedia itself)
+        "search": "https://en.wikipedia.org/w/index.php?" + urlencode({"search": name}),
+    }, status_code=400 if error else 200)
+
+
+@app.get("/audiobooks/authors/about", response_class=HTMLResponse)
+def author_about_page(request: Request, name: str = ""):
+    """Write (or paste) a short biography of an author, and its source."""
+    with Session(get_engine()) as session:
+        spelled = author_or_404(session, name).name
+        row = audiobooks.author_about(session, spelled)
+        text, source = (row.text, row.source or "") if row else ("", "")
+    return render_author_about(request, spelled, text, source)
+
+
+@app.post("/audiobooks/authors/about", response_class=HTMLResponse)
+async def save_author_about(request: Request, name: str = ""):
+    form = await read_request_form(request)
+    text, typed_source = str(form.get("about", "")), str(form.get("source", ""))
+    source, error = read_source(typed_source)
+    with Session(get_engine()) as session:
+        spelled = author_or_404(session, name).name
+        if error:
+            return render_author_about(request, spelled, text, typed_source, error)
+        audiobooks.set_author_about(session, spelled, text, source)
+        session.commit()
+    return go_to(request, author_url(spelled))
 
 
 @app.post("/audiobooks/authors/picture/remove")
