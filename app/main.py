@@ -346,7 +346,7 @@ MANAGING_PAGES = {
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
     "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html",
-    "book_delete.html", "book_feed_picks.html", "author_about.html",
+    "book_delete.html", "book_feed_picks.html", "book_about.html",
 }
 
 
@@ -1055,15 +1055,17 @@ def books_by(request: Request, what: str, name: str | None):
                 group, series, others = found
                 context.update(group=group, others=book_rows(others),
                                series=[{"name": s.name, "rows": book_rows(s.books)} for s in series])
-                about = audiobooks.author_about(session, group.name)
-                context.update(about=about,
-                               about_credit=source_name(about.source) if about and about.source else None)
+
         else:
             group = (audiobooks.in_series if what == "series" else audiobooks.read_by)(session, name)
             if group:
                 context.update(group=group, rows=book_rows(group.books))
                 if what == "series":
                     context["feed"] = bookfeeds.the_series_feed(session, group.name)
+        if "group" in context and what in audiobooks.ABOUT:
+            about = audiobooks.about(session, what, context["group"].name)
+            context.update(about=about,
+                           about_credit=source_name(about.source) if about and about.source else None)
         session.expunge_all()
     if "group" not in context:
         raise HTTPException(status_code=404, detail="No books by that name")
@@ -1094,6 +1096,10 @@ def author_or_404(session: Session, name: str) -> audiobooks.Group:
 
 def author_url(name: str) -> str:
     return book_list_url("authors")(name)
+
+
+def book_series_url(name: str) -> str:
+    return book_list_url("series")(name)
 
 
 async def picture_from_form(request: Request) -> tuple[str | None, str | None]:
@@ -1148,36 +1154,64 @@ async def upload_author_picture(request: Request, name: str = ""):
     return author_picture_page(request, name, error)
 
 
-def render_author_about(request: Request, name: str, text: str, source: str, error: str | None = None):
-    return render(request, "author_about.html", {
-        "name": name, "text": text, "source": source, "error": error, "max_about": MAX_ABOUT,
+def book_series_or_404(session: Session, name: str) -> audiobooks.Group:
+    found = audiobooks.in_series(session, name) if name else None
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such series")
+    return found
+
+
+def render_book_about(request: Request, what: str, name: str, text: str, source: str,
+                      error: str | None = None):
+    """The page for an author's biography or a series' description."""
+    return render(request, "book_about.html", {
+        "what": what, "name": name, "text": text, "source": source, "error": error,
+        "max_about": MAX_ABOUT, "back": author_url(name) if what == "authors" else book_series_url(name),
         # (opened by the browser: the app never contacts Wikipedia itself)
         "search": "https://en.wikipedia.org/w/index.php?" + urlencode({"search": name}),
     }, status_code=400 if error else 200)
 
 
-@app.get("/audiobooks/authors/about", response_class=HTMLResponse)
-def author_about_page(request: Request, name: str = ""):
-    """Write (or paste) a short biography of an author, and its source."""
+def book_about_page(request: Request, what: str, name: str):
+    """Write (or paste) an author's biography or a series' description."""
     with Session(get_engine()) as session:
-        spelled = author_or_404(session, name).name
-        row = audiobooks.author_about(session, spelled)
+        spelled = (author_or_404 if what == "authors" else book_series_or_404)(session, name).name
+        row = audiobooks.about(session, what, spelled)
         text, source = (row.text, row.source or "") if row else ("", "")
-    return render_author_about(request, spelled, text, source)
+    return render_book_about(request, what, spelled, text, source)
 
 
-@app.post("/audiobooks/authors/about", response_class=HTMLResponse)
-async def save_author_about(request: Request, name: str = ""):
+async def save_book_about(request: Request, what: str, name: str):
     form = await read_request_form(request)
     text, typed_source = str(form.get("about", "")), str(form.get("source", ""))
     source, error = read_source(typed_source)
     with Session(get_engine()) as session:
-        spelled = author_or_404(session, name).name
+        spelled = (author_or_404 if what == "authors" else book_series_or_404)(session, name).name
         if error:
-            return render_author_about(request, spelled, text, typed_source, error)
-        audiobooks.set_author_about(session, spelled, text, source)
+            return render_book_about(request, what, spelled, text, typed_source, error)
+        audiobooks.set_about(session, what, spelled, text, source)
         session.commit()
-    return go_to(request, author_url(spelled))
+    return go_to(request, author_url(spelled) if what == "authors" else book_series_url(spelled))
+
+
+@app.get("/audiobooks/authors/about", response_class=HTMLResponse)
+def author_about_page(request: Request, name: str = ""):
+    return book_about_page(request, "authors", name)
+
+
+@app.post("/audiobooks/authors/about", response_class=HTMLResponse)
+async def save_author_about(request: Request, name: str = ""):
+    return await save_book_about(request, "authors", name)
+
+
+@app.get("/audiobooks/series/about", response_class=HTMLResponse)
+def book_series_about_page(request: Request, name: str = ""):
+    return book_about_page(request, "series", name)
+
+
+@app.post("/audiobooks/series/about", response_class=HTMLResponse)
+async def save_book_series_about(request: Request, name: str = ""):
+    return await save_book_about(request, "series", name)
 
 
 @app.post("/audiobooks/authors/picture/remove")

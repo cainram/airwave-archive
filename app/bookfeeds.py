@@ -535,6 +535,9 @@ def feed_description(session: Session, feed: Feed, found: list[Episode]) -> str:
     if feed.kind == KIND:
         return description(found[0].book) if found else "This book is no longer in the library."
     if feed.kind == SERIES_KIND:
+        from app.audiobooks import about     # here, to avoid a circular import
+        if (written := about(session, "series", feed.series or "")) is not None:
+            return written.text
         authors = list(dict.fromkeys(e.book.author for e in found if e.book.author))
         by = f", by {' and '.join(authors)}" if authors else ""
         return f"The {feed.series} series{by}: one book per episode, in order. From Airwave Archive."

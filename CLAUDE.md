@@ -248,7 +248,8 @@ These come from the plan and should not be changed without the owner's OK:
   the folder layout (Author/Title, Author/Series/N - Title), scanning it,
   chapter order, filing a book from the inbox (files sharing an album),
   where you are in each book, browsing by author, series and reader
-  (authors' pictures and short biographies), and editing a book's details (with the year first published), chapter
+  (authors' pictures and short biographies, series' descriptions), and
+  editing a book's details (with the year first published), chapter
   titles and cover (in the app only), and deleting a whole book (after
   the confirmation page)
 - `app/kinds.py`: the three kinds of media (radio, audiobooks, podcasts):
