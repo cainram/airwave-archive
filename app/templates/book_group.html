@@ -14,6 +14,28 @@
       {%- if what == "series" and group.author %}By <a href="{{ group.author | author_url }}">{{ group.author }}</a> · {% endif -%}
       {%- if what == "readers" %}Reads {% endif -%}
       {{ group.books | length }} book{{ "" if group.books | length == 1 else "s" }} · {{ group.seconds | duration }}</p>
+    {% if what == "authors" %}
+    {% if about %}
+    {% set credit %}{% if about_credit %}<p class="series-about-source muted small">Source:
+      <a href="{{ about.source }}" target="_blank" rel="noopener noreferrer">{{ about_credit }}</a></p>{% endif %}{% endset %}
+    {% if mobile %}
+    <details class="about-fold">
+      <summary class="button">About this author</summary>
+      <p class="series-about">{{ about.text }}</p>
+      {{ credit }}
+    </details>
+    {% else %}
+    {# Three lines, with "more" to open the rest (pages.js). #}
+    <div class="about-wrap three-lines" data-about>
+      <p class="series-about">{{ about.text }}</p>
+      {{ credit }}
+      <button class="more-button" type="button" aria-expanded="true" hidden>less</button>
+    </div>
+    {% endif %}
+    {% elif not mobile %}
+    <p class="add-about small"><a href="/audiobooks/authors/about?name={{ group.name | urlencode }}">Add a biography</a></p>
+    {% endif %}
+    {% endif %}
   </div>
   {% if what == "series" and not mobile %}
   <div class="actions">
@@ -35,6 +57,7 @@
       <summary class="button"><span aria-hidden="true">☰</span>Actions</summary>
       <div class="drop-list">
         <a href="/audiobooks/authors/picture?name={{ group.name | urlencode }}">{{ "Change picture…" if group.picture else "Add a picture…" }}</a>
+        <a href="/audiobooks/authors/about?name={{ group.name | urlencode }}">{{ "Edit biography…" if about else "Add a biography…" }}</a>
       </div>
     </details>
   </div>

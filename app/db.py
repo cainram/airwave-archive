@@ -75,7 +75,8 @@ DB_FILENAME = "airwave.db"
 #  37: feeds of audiobooks (feeds.book_id)
 #  38: feeds of a book series, and of chosen books (feed_books table)
 #  39: the year a book was first published (books.year)
-SCHEMA_VERSION = 39
+#  40: a few lines about each audiobook author (author_about table)
+SCHEMA_VERSION = 40
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -380,6 +381,19 @@ class AuthorPicture(Base):
     name: Mapped[str] = mapped_column(primary_key=True)   # casefolded
     art_hash: Mapped[str]
     uploaded_at: Mapped[datetime]   # UTC
+
+
+class AuthorAbout(Base):
+    """A short biography of an audiobook author, written (or pasted) by
+    the owner, and where it came from. Under the author's name in lower
+    case, like their picture. (Version 40.)"""
+
+    __tablename__ = "author_about"
+
+    name: Mapped[str] = mapped_column(primary_key=True)   # casefolded
+    text: Mapped[str]
+    source: Mapped[str | None]     # a web address
+    updated_at: Mapped[datetime]   # UTC
 
 
 class BookFile(Base):

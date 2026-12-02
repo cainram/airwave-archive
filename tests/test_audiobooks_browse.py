@@ -235,3 +235,34 @@ def test_an_authors_picture(client):
                                           headers=PHONE).text
     assert "Add a picture…" not in client.get("/audiobooks/authors", params={"name": "Jane Austen"},
                                               headers=PHONE).text
+
+
+def test_an_authors_biography(client):
+    shelf(client)
+    page = client.get("/audiobooks/authors", params={"name": "Jane Austen"}).text
+    assert 'href="/audiobooks/authors/about?name=Jane%20Austen">Add a biography</a>' in page
+    assert "Add a biography…" in page
+    form = client.get("/audiobooks/authors/about", params={"name": "jane austen"}).text
+    assert "<h1>About Jane Austen</h1>" in form and "search=Jane+Austen" in form
+    # A wrong source: nothing saved, what was typed stays.
+    bad = client.post("/audiobooks/authors/about", params={"name": "Jane Austen"},
+                      data={"about": "An English novelist.", "source": "not an address"})
+    assert bad.status_code == 400 and "An English novelist." in bad.text
+    sent = client.post("/audiobooks/authors/about", params={"name": "jane austen"}, follow_redirects=False,
+                       data={"about": "Jane Austen was an English novelist.[1]\r\n\r\nShe wrote six novels.[2]",
+                             "source": "https://en.wikipedia.org/wiki/Jane_Austen"})
+    assert sent.status_code == 303 and sent.headers["location"] == "/audiobooks/authors?name=Jane%20Austen"
+    page = client.get("/audiobooks/authors", params={"name": "Jane Austen"}).text
+    assert '<div class="about-wrap three-lines" data-about>' in page
+    assert "Jane Austen was an English novelist.\n\nShe wrote six novels.</p>" in page
+    assert ">Wikipedia</a>" in page and "Edit biography…" in page and "Add a biography</a>" not in page
+    # Any capitals find it; the phone gets a button that opens it.
+    phone = client.get("/audiobooks/authors", params={"name": "JANE AUSTEN"}, headers=PHONE).text
+    assert '<summary class="button">About this author</summary>' in phone and "Edit biography" not in phone
+    # Another author has none; emptying it takes it off.
+    assert "She wrote six novels" not in client.get("/audiobooks/authors", params={"name": DOYLE}).text
+    client.post("/audiobooks/authors/about", params={"name": "Jane Austen"}, data={"about": "  ", "source": ""})
+    assert "Add a biography</a>" in client.get("/audiobooks/authors", params={"name": "Jane Austen"}).text
+    assert client.get("/audiobooks/authors/about", params={"name": "Nobody"}).status_code == 404
+    assert "Use a computer" in client.get("/audiobooks/authors/about", params={"name": "Jane Austen"},
+                                          headers=PHONE).text

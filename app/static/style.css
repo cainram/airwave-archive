@@ -123,6 +123,7 @@ code { font-size: 0.9em; color: var(--accent); }
 .about-wrap.is-folded .series-about {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }
+.about-wrap.three-lines.is-folded .series-about { -webkit-line-clamp: 3; line-clamp: 3; }
 .about-wrap.is-folded .series-about-source { display: none; }
 .more-button {
   background: none; border: 0; padding: 0; margin: 2px 0 0; font: inherit; font-size: 0.9rem;
