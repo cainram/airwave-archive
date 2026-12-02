@@ -1,7 +1,10 @@
-{# The search box in the top bar. Search is radio's for now: the other
-   kinds have nothing to search yet, so it's hidden there. Sent with every
-   page (see _partial.html), since the kind can change. #}
-<form id="search-box" class="search-box" action="/search" method="get" role="search"
-      {%- if kind and kind != "radio" %} hidden{% endif %}{% if oob %} hx-swap-oob="true"{% endif %}>
-  <input type="search" name="q" placeholder="Search" aria-label="Search titles, series, people, notes">
+{# The search box in the top bar. Each kind searches only itself: radio
+   (/search) and audiobooks (/audiobooks/search); podcasts have nothing to
+   search yet, so it's hidden there. Sent with every page (see
+   _partial.html), since the kind can change. #}
+{% set books = kind == "audiobooks" %}
+<form id="search-box" class="search-box" action="{{ '/audiobooks/search' if books else '/search' }}" method="get" role="search"
+      {%- if kind == "podcasts" %} hidden{% endif %}{% if oob %} hx-swap-oob="true"{% endif %}>
+  <input type="search" name="q" placeholder="{{ 'Search audiobooks' if books else 'Search' }}"
+         aria-label="{{ 'Search books, authors, series, genres' if books else 'Search titles, series, people, notes' }}">
 </form>

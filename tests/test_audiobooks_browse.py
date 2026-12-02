@@ -371,3 +371,47 @@ def test_recently_added_in_a_genre(client):
     assert re.findall(r'>Recently added in ([^<]+?) <', home) == ["Adventure", "Science Fiction", "Mystery"]
     mystery = home.split("Recently added in Mystery")[1].split("</section>")[0]
     assert tiles(mystery) == ["The Sign of Four", "A Study in Scarlet"]       # newest first
+
+
+def test_searching_audiobooks(client):
+    shelf(client)
+    with Session(client.engine) as session:
+        books = {b.title: b for b in session.scalars(select(Book))}
+        books["The Lost World"].description = "Professor Challenger's expedition to a plateau in Amazonia."
+        books["The Lost World"].year = 1912
+        books["Emma"].narrator = "Moira Fogarty"
+        audiobooks.set_book_genres(session, books["The Lost World"], ["Science Fiction"])
+        books["Emma"].chapters[0].title = "Mr. Knightley's Visit"
+        session.commit()
+
+    def found(q):
+        page = client.get("/audiobooks/search", params={"q": q}).text
+        return {heading: tiles(part.split("</ul>")[0])
+                for heading, part in re.findall(r"<h2>(\w+)[^<]*(?:<span[^>]*>[^<]*</span>)?</h2>\s*(.*?)(?=<h2>|$)", page, re.S)}
+
+    doyle = found("doyle")
+    assert doyle["Authors"] == ["Arthur Conan Doyle"] and set(doyle) == {"Authors", "Books"}
+    assert set(doyle["Books"]) == {"A Study in Scarlet", "The Sign of Four", "The Lost World"}
+    holmes = found("holmes")
+    assert holmes["Series"] == ["Sherlock Holmes"] and set(holmes) == {"Series", "Books"}
+    assert set(holmes["Books"]) == {"A Study in Scarlet", "The Sign of Four"}
+    assert found("plateau AMAZONIA") == {"Books": ["The Lost World"]}       # the description, any capitals
+    assert found("1912")["Books"] == ["The Lost World"]
+    assert found("knightley")["Books"] == ["Emma"]                            # a chapter title
+    assert found("fogarty")["Books"] == ["Emma"]                              # the reader
+    page = client.get("/audiobooks/search", params={"q": "science"}).text
+    assert 'href="/audiobooks/genres?name=Science%20Fiction">Science Fiction<span class="genre-count"' in page
+    assert found("science")["Books"] == ["The Lost World"]
+    assert "Nothing found for <strong>radio</strong>" in client.get("/audiobooks/search", params={"q": "radio"}).text
+    assert "Type a few words" in client.get("/audiobooks/search").text
+
+
+def test_each_kinds_search_stays_apart(client, tmp_path):
+    shelf(client)
+    # Radio has a recording named "emma", and its series "Suspense".
+    from test_export import make_mp3
+    make_mp3(tmp_path / "library" / "Suspense" / "emma.mp3")
+    radio = client.get("/search", params={"q": "emma"}).text
+    assert "/audiobooks/books/" not in radio
+    books = client.get("/audiobooks/search", params={"q": "suspense"}).text
+    assert "Nothing found" in books and "/files/" not in books

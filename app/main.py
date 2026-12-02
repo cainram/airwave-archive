@@ -967,6 +967,20 @@ def book_genre_page(request: Request, name: str = ""):
     return render(request, "book_genre.html", {"genre": genre, "books": rows})
 
 
+@app.get("/audiobooks/search", response_class=HTMLResponse)
+def book_search_page(request: Request, q: str = ""):
+    """Audiobooks' search: authors, series, genres and books (never radio)."""
+    q = q.strip()[:200]
+    with Session(get_engine()) as session:
+        found = audiobooks.search(session, q) if q else None
+        context = {"q": q, "found": found}
+        if found:
+            context.update(authors=found.authors, series=found.series, genre_list=found.genres,
+                           books=book_rows(found.books))
+        session.expunge_all()
+    return render(request, "book_search.html", context)
+
+
 @app.post("/audiobooks/rescan", response_class=HTMLResponse)
 def books_rescan(request: Request):
     """Look through the whole audiobooks folder again, reading every file."""
