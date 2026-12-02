@@ -1,7 +1,8 @@
 {% extends layout %}
 {% block title %}Audiobooks · Airwave Archive{% endblock %}
 {% block content %}
-{# Audiobooks' home page: Continue listening, Recently added, Finished. #}
+{# Audiobooks' home page: Continue listening, Recently added (and in the
+   genres with the newest books), Finished. #}
 <div class="home">
 <h1 class="visually-hidden">Audiobooks</h1>
 {% from "_art.html" import picture %}
@@ -35,6 +36,12 @@
   <ul class="shelf">{% with books = recent %}{% include "_book_tiles.html" %}{% endwith %}</ul>
 </section>
 {% endif %}
+{% for genre, books in by_genre %}
+<section class="shelf-section" aria-labelledby="genre-books-heading-{{ loop.index }}">
+  <h2 id="genre-books-heading-{{ loop.index }}"><a href="{{ genre | book_genre_url }}">Recently added in {{ genre }} <span aria-hidden="true">›</span></a></h2>
+  <ul class="shelf">{% include "_book_tiles.html" %}</ul>
+</section>
+{% endfor %}
 {% if done %}
 <section class="shelf-section" aria-labelledby="finished-books-heading">
   <h2 id="finished-books-heading">Finished</h2>

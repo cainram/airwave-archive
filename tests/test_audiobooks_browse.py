@@ -342,3 +342,32 @@ def test_genres_for_books(client):
     # Phones get a drop-down; radio's genres are a list of their own.
     assert '<summary class="button">Genres <span class="muted small">(2)' in client.get("/audiobooks/books", headers=PHONE).text
     assert "Mystery" not in client.get("/series").text
+
+
+def test_recently_added_in_a_genre(client):
+    shelf(client)
+    from datetime import timedelta
+    with Session(client.engine) as session:
+        books = {b.title: b for b in session.scalars(select(Book))}
+        first = min(b.created_at for b in books.values())
+        # Added in this order, oldest first.
+        for n, title in enumerate(("A Study in Scarlet", "The Sign of Four", "The Lost World", "Emma")):
+            books[title].created_at = first + timedelta(minutes=n)
+        given = {"A Study in Scarlet": ["Mystery"], "The Sign of Four": ["Mystery"],
+                 "The Lost World": ["Adventure", "Science Fiction"], "Emma": ["Romance"]}
+        for title, genres in given.items():
+            audiobooks.set_book_genres(session, books[title], genres)
+        session.commit()
+    home = client.get("/audiobooks").text
+    headings = re.findall(r'<h2 id="genre-books-heading-\d">.*?>Recently added in ([^<]+?) <', home)
+    assert headings == ["Romance", "Adventure", "Science Fiction"]      # newest books' genres, three of them
+    assert 'href="/audiobooks/genres?name=Romance">Recently added in Romance' in home
+    adventure = home.split("Recently added in Adventure")[1].split("</section>")[0]
+    assert tiles(adventure) == ["The Lost World"]
+    with Session(client.engine) as session:
+        audiobooks.set_book_genres(session, session.scalar(select(Book).where(Book.title == "Emma")), [])
+        session.commit()
+    home = client.get("/audiobooks").text
+    assert re.findall(r'>Recently added in ([^<]+?) <', home) == ["Adventure", "Science Fiction", "Mystery"]
+    mystery = home.split("Recently added in Mystery")[1].split("</section>")[0]
+    assert tiles(mystery) == ["The Sign of Four", "A Study in Scarlet"]       # newest first
