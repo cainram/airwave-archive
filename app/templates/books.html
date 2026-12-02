@@ -17,6 +17,7 @@
 </section>
 {% if scanned is not none %}<div class="notice success" role="status">Rescanned the audiobooks folder{% if scanned %}:
   {{ scanned }} new book{{ "" if scanned == 1 else "s" }}{% endif %}.</div>{% endif %}
+{% if deleted %}<div class="notice success" role="status">Deleted “{{ deleted }}”.</div>{% endif %}
 {% if books %}
 <ul class="tiles">{% include "_book_tiles.html" %}</ul>
 {% elif mobile %}

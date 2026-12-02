@@ -506,6 +506,8 @@ def episode_lines(book: Book) -> list[str]:
         lines.append(f"Read by {book.narrator}")
     if book.series:
         lines.append(f"{book.series}{', book ' + book.series_number if book.series_number else ''}")
+    if book.year:
+        lines.append(f"First published {book.year}")
     if book.description:
         lines.append(book.description)
     p = plan(book)

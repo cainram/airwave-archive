@@ -833,3 +833,90 @@ def test_a_feed_of_chosen_books(client):
     # Deleting the feed leaves the books.
     client.post(f"/feeds/{feed_id}/delete", data={"confirm": "yes"})
     assert len(books(client)) == 3
+
+
+# ------------------------------------------------------- the year, deleting
+
+def test_the_year_first_published(client):
+    number, _ = a_book(client)
+    form = client.get(f"/audiobooks/books/{number}/edit").text
+    assert 'name="year"' in form and "Year first published" in form
+    data = {"title": "At the Earth's Core", "author": "Edgar Rice Burroughs"}
+    for wrong in ("1914a", "19145", "2999"):
+        sent = client.post(f"/audiobooks/books/{number}/edit", data={**data, "year": wrong})
+        assert sent.status_code == 400 and "A year, like 1912." in sent.text
+    client.post(f"/audiobooks/books/{number}/edit", data={**data, "year": " 1914 "})
+    with Session(client.engine) as session:
+        assert session.get(Book, number).year == 1914
+    assert "First published 1914 ·" in client.get(f"/audiobooks/books/{number}").text
+    assert 'value="1914"' in client.get(f"/audiobooks/books/{number}/edit").text
+    client.post(f"/audiobooks/books/{number}/edit", data=data)          # emptied
+    with Session(client.engine) as session:
+        assert session.get(Book, number).year is None
+    from app import bookfeeds
+    with Session(client.engine) as session:
+        book = session.get(Book, number)
+        book.year = 1914
+        assert "First published 1914" in bookfeeds.episode_lines(book)
+
+
+def test_filing_a_book_with_its_year(client):
+    librivox(client.inbox)
+    client.get("/audiobooks/inbox")
+    assert 'name="year"' in client.get("/audiobooks/inbox").text
+    file_book(client, year="1914")
+    with Session(client.engine) as session:
+        assert session.scalar(select(Book)).year == 1914
+
+
+def test_deleting_a_book(client):
+    ids = two_in_a_series(client)
+    folder = client.books / "Edgar Rice Burroughs" / "Pellucidar" / "1 - At the Earth's Core"
+    cover(folder / "cover.jpg")
+    (folder / "extra").mkdir()
+    (folder / "extra" / "notes.txt").write_text("keep")
+    core = ids["At the Earth's Core"]
+    feed = client.post(f"/audiobooks/books/{core}/feed", follow_redirects=False)
+    feed_id = int(re.search(r"/audiobooks/feeds/(\d+)", feed.headers["location"])[1])
+    client.post("/audiobooks/series/feed", data={"name": "Pellucidar"})
+    assert f'href="/audiobooks/books/{core}/delete"' in client.get(f"/audiobooks/books/{core}").text
+    page = client.get(f"/audiobooks/books/{core}/delete").text
+    assert "This deletes 4 files" in page and "<code>cover.jpg</code>" in page
+    assert "earthscore_00_burroughs_64kb.mp3" in page and "<code>extra</code>" in page
+    assert "is deleted too" in page and "It leaves the feed" in page
+    # Only with the confirmation.
+    assert client.post(f"/audiobooks/books/{core}/delete").status_code == 400
+    assert (folder / "cover.jpg").is_file()
+    sent = client.post(f"/audiobooks/books/{core}/delete", data={"confirm": "yes"}, follow_redirects=False)
+    assert sent.headers["location"] == "/audiobooks/books?deleted=At%20the%20Earth%27s%20Core"
+    assert "Deleted “At the Earth&#39;s Core”." in client.get(sent.headers["location"]).text
+    assert sorted(p.name for p in folder.iterdir()) == ["extra"]       # a folder inside is left
+    assert (client.books / "Edgar Rice Burroughs" / "Pellucidar" / "2 - Pellucidar").is_dir()
+    with Session(client.engine) as session:
+        from app.db import Feed
+        assert session.get(Book, core) is None and session.get(Feed, feed_id) is None
+        assert session.scalar(select(Feed).where(Feed.kind == "book_series")) is not None
+    assert client.get(f"/audiobooks/books/{core}").status_code == 404
+    # A book alone in its author's folder: the emptied folders go too.
+    emma = ids["Emma"]
+    client.post(f"/audiobooks/books/{emma}/delete", data={"confirm": "yes"})
+    assert not (client.books / "Jane Austen").exists()
+    assert client.books.is_dir()
+
+
+def test_deleting_a_book_already_gone(client):
+    number, _ = a_book(client)
+    import shutil
+    shutil.rmtree(client.books / "Edgar Rice Burroughs")
+    page = client.get(f"/audiobooks/books/{number}/delete").text
+    assert "already empty or gone" in page
+    client.post(f"/audiobooks/books/{number}/delete", data={"confirm": "yes"})
+    with Session(client.engine) as session:
+        assert session.get(Book, number) is None
+    assert client.books.is_dir()
+
+
+def test_deleting_is_for_a_computer(client):
+    number, _ = a_book(client)
+    assert "Delete the book" not in client.get(f"/audiobooks/books/{number}", headers=PHONE).text
+    assert "Use a computer" in client.get(f"/audiobooks/books/{number}/delete", headers=PHONE).text

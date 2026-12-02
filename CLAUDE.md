@@ -145,6 +145,12 @@ These come from the plan and should not be changed without the owner's OK:
   the same format are joined without re-encoding; only odd ones out are
   re-encoded, once, at the best quality. The parts are deleted once the
   joined file has been checked (`app/joining.py`).
+  The same goes for the **audiobooks folder**: the app only reads it
+  and files books into it from the inbox. The one exception (owner's
+  choice, 2026-12-02): **deleting a whole book**, only after a page
+  listing every file in its folder that will go. Folders inside it are
+  left; only folders left completely empty are removed
+  (`audiobooks.delete_book`).
 - **Never invent air dates or times.** If only the year is known, store only
   the year. If the time is unknown, show "time unknown".
 - **One person per server, self-hosted** (like an iPhone or iPad: each copy
@@ -240,7 +246,9 @@ These come from the plan and should not be changed without the owner's OK:
   the folder layout (Author/Title, Author/Series/N - Title), scanning it,
   chapter order, filing a book from the inbox (files sharing an album),
   where you are in each book, browsing by author, series and reader, and
-  editing a book's details, chapter titles and cover (in the app only)
+  editing a book's details (with the year first published), chapter
+  titles and cover (in the app only), and deleting a whole book (after
+  the confirmation page)
 - `app/kinds.py`: the three kinds of media (radio, audiobooks, podcasts):
   their order (set in Settings), which kind a page belongs to (by its
   address), and which kind "/" opens on (the browser's last, in a cookie)

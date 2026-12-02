@@ -74,7 +74,8 @@ DB_FILENAME = "airwave.db"
 #  36: an inbox for each kind (inbox_items.kind: which one; files in inbox/<kind>)
 #  37: feeds of audiobooks (feeds.book_id)
 #  38: feeds of a book series, and of chosen books (feed_books table)
-SCHEMA_VERSION = 38
+#  39: the year a book was first published (books.year)
+SCHEMA_VERSION = 39
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -349,6 +350,7 @@ class Book(Base):
     narrator: Mapped[str | None]
     series: Mapped[str | None]
     series_number: Mapped[str | None]   # text: "2", "2.5"
+    year: Mapped[int | None]            # first published (not the recording's)
     description: Mapped[str | None]
     art_hash: Mapped[str | None]        # its cover (from the folder or the files)
     cover_hash: Mapped[str | None]      # a cover the owner uploaded (used instead)
@@ -767,6 +769,9 @@ def _migrate(conn) -> None:
     # Version 33: a cover uploaded for a book.
     if "cover_hash" not in _columns(conn, "books"):
         conn.exec_driver_sql("ALTER TABLE books ADD COLUMN cover_hash VARCHAR")
+    # Version 39: the year a book was first published.
+    if "year" not in _columns(conn, "books"):
+        conn.exec_driver_sql("ALTER TABLE books ADD COLUMN year INTEGER")
     # Version 20: converting inbox files.
     inbox_columns = _columns(conn, "inbox_items")
     for column, kind in (("convert_status", "VARCHAR"), ("convert_progress", "FLOAT"),
