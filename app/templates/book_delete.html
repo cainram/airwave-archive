@@ -1,0 +1,60 @@
+{% extends layout %}
+{% block title %}Delete {{ book.title }} · Airwave Archive{% endblock %}
+{% block content %}
+{#- Before deleting a whole book (audiobooks.delete_book): every file that
+    will go from the audiobooks folder, and the feeds it's in. -#}
+<nav class="back"><a class="button" href="/audiobooks/books/{{ book.id }}">← Back without deleting</a></nav>
+<h1>Delete “{{ book.title }}”</h1>
+
+{% if problems %}
+<div class="notice error" role="alert">
+  <strong>Not everything could be deleted, so the book is still here.</strong>
+  <ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if plan.folder is none %}
+<div class="notice error" role="alert">The book's folder <strong>{{ book.folder }}</strong> isn't inside the
+  audiobooks folder, so the app won't delete it.</div>
+{% else %}
+<div class="notice error" role="alert">
+  {% if plan.files %}
+  <strong>This deletes {{ plan.files | length }} file{{ "" if plan.files | length == 1 else "s" }}
+  ({{ plan.size | size }}) from your audiobooks folder, for good.</strong>
+  {% else %}
+  <strong>The book's folder is already empty or gone: it's only removed from the app.</strong>
+  {% endif %}
+  Its details, chapter titles and where you are in it are removed from the app too.
+  It can't be undone here: only your backups can bring it back.
+</div>
+
+{% if plan.files %}
+<h2>In the folder <code>{{ book.folder }}</code></h2>
+<ul class="delete-files">
+  {% for name, size in plan.files %}
+  <li><code>{{ name }}</code> <span class="muted small">{{ size | size }}</span></li>
+  {% endfor %}
+</ul>
+<p class="muted small">The folder goes too once it's empty, and so do the author's and series' folders
+  if nothing else is left in them.
+  {%- if plan.kept %} The folder{{ "" if plan.kept | length == 1 else "s" }} inside it
+  ({% for name in plan.kept %}<code>{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %})
+  {{ "is" if plan.kept | length == 1 else "are" }} left as {{ "it is" if plan.kept | length == 1 else "they are" }}.{% endif %}</p>
+{% endif %}
+
+{% if own_feed or other_feeds %}
+<h2>Podcast feeds</h2>
+<ul>
+  {% if own_feed %}<li>Its own feed <a href="/audiobooks/feeds/{{ own_feed.id }}">{{ book.title }}</a> is deleted too:
+    its address stops working.</li>{% endif %}
+  {% for id, title in other_feeds %}<li>It leaves the feed <a href="/audiobooks/feeds/{{ id }}">{{ title }}</a>.</li>{% endfor %}
+</ul>
+{% endif %}
+
+<form method="post" action="/audiobooks/books/{{ book.id }}/delete" class="form-buttons delete-confirm">
+  <input type="hidden" name="confirm" value="yes">
+  <button class="button danger" type="submit">Delete permanently</button>
+  <a class="button" href="/audiobooks/books/{{ book.id }}">Cancel</a>
+</form>
+{% endif %}
+{% endblock %}

@@ -444,6 +444,7 @@ def edit_details(book: Book, values: dict) -> None:
     book.narrator = values["narrator"]
     book.series = values["series"]
     book.series_number = values["series_number"] if values["series"] else None
+    book.year = int(values["year"]) if values["year"] else None
     book.description = values["description"]
     book.updated_at = utcnow()
 
@@ -636,6 +637,7 @@ def read_form(form) -> tuple[dict, dict]:
         return " ".join(str(form.get(name, "")).split())[:limit] or None
     values = {"title": text("title"), "author": text("author"), "narrator": text("narrator"),
               "series": text("series"), "series_number": text("series_number"),
+              "year": text("year", 10),
               "description": (str(form.get("description", "")).strip()[:MAX_DESCRIPTION] or None)}
     errors = {}
     if not values["title"]:
@@ -644,6 +646,9 @@ def read_form(form) -> tuple[dict, dict]:
         errors["series_number"] = "A number, like 2 or 2.5."
     elif values["series_number"] and not values["series"]:
         errors["series_number"] = "Give the series' name too, or leave this empty."
+    if values["year"] and not (values["year"].isdigit() and len(values["year"]) <= 4
+                               and int(values["year"]) <= utcnow().year):
+        errors["year"] = "A year, like 1912."
     return values, errors
 
 
@@ -684,6 +689,7 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
     book = Book(folder=folder, title=values["title"], author=author,
                 narrator=values["narrator"], series=values["series"],
                 series_number=values["series_number"] if values["series"] else None,
+                year=int(values["year"]) if values.get("year") else None,
                 description=values["description"], created_at=now, updated_at=now)
     session.add(book)
     session.flush()
@@ -821,3 +827,74 @@ def finished_books(session: Session, limit: int = 12) -> list[Book]:
         select(Book).join(BookListening).where(BookListening.finished.is_(True))
         .order_by(BookListening.finished_at.desc())).unique()
         if any(not f.missing for f in b.files)][:limit]
+
+
+# ------------------------------------------------------------------ deleting
+#
+# Deleting a whole book (owner's choice, 2026-12-02): only after a page
+# listing every file that will go. Everything directly in the book's
+# folder is deleted (its audio, cover and any other files); folders inside
+# it are left alone (they may be other books). The emptied folder goes,
+# and so do the author's and series' folders above it if that leaves them
+# empty. Then the book is removed from the app, with its own podcast feed.
+
+@dataclass
+class DeletePlan:
+    book: Book
+    folder: Path | None               # None: not inside the audiobooks folder
+    files: list[tuple[str, int]]      # (name, size): everything to delete
+    kept: list[str]                   # folders inside it, left alone
+
+    @property
+    def size(self) -> int:
+        return sum(size for _, size in self.files)
+
+
+def book_folder(root: Path, book: Book) -> Path | None:
+    """The book's folder, or None if that wouldn't be inside the
+    audiobooks folder (so it's never touched)."""
+    top = root.resolve()
+    folder = (root / book.folder).resolve()
+    return folder if top in folder.parents else None
+
+
+def delete_plan(book: Book, root: Path) -> DeletePlan:
+    folder = book_folder(root, book)
+    files, kept = [], []
+    if folder is not None and folder.is_dir():
+        for path in sorted(folder.iterdir(), key=lambda p: _natural(p.name)):
+            if path.is_dir() and not path.is_symlink():
+                kept.append(path.name)
+            else:
+                files.append((path.name, path.lstat().st_size))
+    return DeletePlan(book, folder, files, kept)
+
+
+def delete_book(session: Session, book: Book, root: Path) -> list[str]:
+    """Delete the book's files (as ``delete_plan`` lists them now) and the
+    book. A file that can't be deleted is named, and the book is kept."""
+    with LOCK:
+        p = delete_plan(book, root)
+        if p.folder is None:
+            return [f"The folder {book.folder} isn't inside the audiobooks folder, so it was left alone."]
+        problems = []
+        for name, _ in p.files:
+            try:
+                (p.folder / name).unlink(missing_ok=True)
+            except OSError as error:
+                problems.append(f"{name}: {error.strerror or error}.")
+        if problems:
+            return problems
+        top, folder = root.resolve(), p.folder
+        while folder != top and top in folder.parents:
+            try:
+                folder.rmdir()                # (only when empty)
+            except OSError:
+                break
+            folder = folder.parent
+        from app import bookfeeds              # here, to avoid a circular import
+        if (feed := bookfeeds.the_feed(session, book)) is not None:
+            session.delete(feed)
+        session.delete(book)
+        session.flush()
+        return []

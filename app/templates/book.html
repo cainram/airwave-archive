@@ -12,7 +12,7 @@
     <p class="book-author"><a href="{{ book.author | author_url }}">{{ book.author }}</a></p>
     {% if book.narrator %}<p class="muted">Read by <a href="{{ book.narrator | reader_url }}">{{ book.narrator }}</a></p>{% endif %}
     {% if book.series %}<p class="muted">{% if book.series_number %}Book {{ book.series_number }} of {% endif %}<a href="{{ book.series | book_series_url }}"><em>{{ book.series }}</em></a></p>{% endif %}
-    <p class="muted small">{{ seconds | duration }} · {{ chapters | length }} chapter{{ "" if chapters | length == 1 else "s" }}</p>
+    <p class="muted small">{% if book.year %}First published {{ book.year }} · {% endif %}{{ seconds | duration }} · {{ chapters | length }} chapter{{ "" if chapters | length == 1 else "s" }}</p>
     {% if progress %}
     <p class="book-progress small"><span class="muted">In</span> {{ progress.chapter.title }}
       <span class="muted">· {{ progress | time_left }}</span></p>
@@ -38,6 +38,7 @@
           {% else %}<form method="post" action="/audiobooks/books/{{ book.id }}/feed">
             <button type="submit">Make a podcast feed</button>
           </form>{% endif %}
+          <a class="danger" href="/audiobooks/books/{{ book.id }}/delete">Delete the book…</a>
         </div>
       </details>
       {% endif %}

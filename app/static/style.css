@@ -162,6 +162,7 @@ a.button { display: inline-block; text-decoration: none; }
   background: var(--panel); color: var(--text); width: 100%;
 }
 .edit-form textarea { resize: vertical; }
+.edit-form input.short { width: 8em; }
 .air-date { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 14px; margin-top: 18px; }
 .air-date legend { font-weight: 600; padding: 0 6px; }
 .date-parts { display: flex; flex-wrap: wrap; gap: 0 12px; }

@@ -1992,7 +1992,14 @@ Each step is something to see and try on its own, on a branch with a
    episode per book, each its own MP3 with chapters, made once per book
    and shared by every feed it's in. Chosen books keep library order
    (author, series, title); a book added later is dated then, so it shows
-   as new. Questions
+   as new.
+   *Also asked for (owner, 2026-12-02):* a book's **year first
+   published** (database version 39, `books.year`: typed when filing or
+   editing, shown on its page and in its feed episode's notes; never
+   guessed from the files, whose dates are the recording's), and
+   **deleting a whole book** (☰ Actions → "Delete the book…": a page
+   lists every file in its folder first; its own feed goes too, and it
+   leaves series and chosen-books feeds). Questions
    to answer with one book in a test feed, on the iPhone and the Mac:
    does Podcasts play M4B (probably, if sent as M4A), show chapters
    inside the file, group seasons as hoped, keep the place in a 20-hour

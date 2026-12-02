@@ -345,6 +345,7 @@ MANAGING_PAGES = {
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
     "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html",
+    "book_delete.html", "book_feed_picks.html",
 }
 
 
@@ -936,13 +937,13 @@ async def mark_book(request: Request, book_id: int):
 
 
 @app.get("/audiobooks/books", response_class=HTMLResponse)
-def books_page(request: Request, scanned: int | None = None):
+def books_page(request: Request, scanned: int | None = None, deleted: str | None = None):
     """Every book, as cover tiles."""
     with Session(get_engine()) as session:
         books_scan(session)
         books = book_rows(audiobooks.all_books(session))
         session.expunge_all()
-    return render(request, "books.html", {"books": books, "scanned": scanned,
+    return render(request, "books.html", {"books": books, "scanned": scanned, "deleted": deleted,
                                           "folder_ready": AUDIOBOOKS_DIR.is_dir()})
 
 
@@ -982,6 +983,43 @@ def make_book_feed(request: Request, book_id: int):
         feed_id = feed.id
     bookfeeds.wake()
     return go_to(request, f"/audiobooks/feeds/{feed_id}" + ("?made=1" if made else ""))
+
+
+def render_book_delete(request: Request, book_id: int, problems: list[str] | None = None):
+    """The page before deleting a book: every file that will go, and the
+    feeds it leaves."""
+    with Session(get_engine()) as session:
+        book = book_or_404(session, book_id)
+        plan = audiobooks.delete_plan(book, AUDIOBOOKS_DIR)
+        own = bookfeeds.the_feed(session, book)
+        others = [(f.id, bookfeeds.feed_title(session, f)) for f in bookfeeds.all_feeds(session)
+                  if f is not own and any(e.book.id == book.id for e in bookfeeds.episodes(session, f))]
+        session.expunge_all()
+    return render(request, "book_delete.html", {"book": book, "plan": plan, "own_feed": own,
+                                                "other_feeds": others, "problems": problems or []},
+                  status_code=400 if problems else 200)
+
+
+@app.get("/audiobooks/books/{book_id}/delete", response_class=HTMLResponse)
+def book_delete_page(request: Request, book_id: int):
+    return render_book_delete(request, book_id)
+
+
+@app.post("/audiobooks/books/{book_id}/delete", response_class=HTMLResponse)
+async def book_delete(request: Request, book_id: int):
+    """Delete a whole book: its files from the audiobooks folder, for good,
+    and the book from the app (only after the page above)."""
+    if str((await read_request_form(request)).get("confirm", "")) != "yes":
+        raise HTTPException(status_code=400, detail="Please confirm on the delete page first")
+    with Session(get_engine()) as session:
+        book = book_or_404(session, book_id)
+        title = book.title
+        problems = audiobooks.delete_book(session, book, AUDIOBOOKS_DIR)
+        session.commit()
+    if problems:
+        return render_book_delete(request, book_id, problems)
+    bookfeeds.wake()      # (its feed's file is deleted)
+    return go_to(request, with_query("/audiobooks/books", deleted=quote(title, safe="")))
 
 
 @app.get("/audiobooks/files/{file_id}/audio")
@@ -1108,8 +1146,8 @@ def render_book_edit(request: Request, book_id: int, values: dict | None = None,
         for chapter in book.chapters:
             chapter.file   # (read now, for the page)
         if values is None:
-            values = {name: getattr(book, name) or "" for name in
-                      ("title", "author", "narrator", "series", "series_number", "description")}
+            values = {name: str(getattr(book, name) or "") for name in
+                      ("title", "author", "narrator", "series", "series_number", "year", "description")}
         session.expunge_all()
     return render(request, "book_edit.html", {"book": book, "values": values, "errors": errors or {},
                                               "chapters": chapters or {}},
@@ -1207,7 +1245,8 @@ def render_book_inbox(request: Request, album: str | None = None, rows: list[tup
             rows = [(i, str(n), title) for n, (i, _, title) in enumerate(rows, start=1)]
         if values is None:
             values = {"title": offer.album if offer else "", "author": (offer.author if offer else "") or "",
-                      "narrator": "", "series": "", "series_number": "", "description": ""}
+                      "narrator": "", "series": "", "series_number": "", "year": "",
+                      "description": ""}
         chosen = [(files[i], number, title) for i, number, title in rows]
         rest = [f for i, f in files.items() if i not in {r[0] for r in rows}]
         own = audiobooks.own_titles([f for f, _, _ in chosen])   # what an empty title becomes

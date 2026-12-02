@@ -1,8 +1,9 @@
 {#- A book's details as form fields (filing a book from the inbox, and
     editing one): book_fields(values, errors, rows). -#}
-{% macro field(name, label, values, errors, hint=none, optional=false) %}
+{% macro field(name, label, values, errors, hint=none, optional=false, maxlength=200, numeric=false) %}
 <label for="{{ name }}">{{ label }}{% if optional %} <span class="muted">(optional)</span>{% endif %}</label>
-<input id="{{ name }}" name="{{ name }}" type="text" value="{{ values[name] or '' }}" maxlength="200"
+<input id="{{ name }}" name="{{ name }}" type="text" value="{{ values[name] or '' }}" maxlength="{{ maxlength }}"
+       {%- if numeric %} inputmode="numeric" class="short"{% endif %}
        {% if errors[name] %}aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
 {% if errors[name] %}<p id="{{ name }}-error" class="field-error">{{ errors[name] }}</p>{% endif %}
 {% if hint %}<p class="muted small">{{ hint }}</p>{% endif %}
@@ -12,6 +13,7 @@
 {{ field("title", "Title", values, errors) }}
 {{ field("author", "Author", values, errors, "Empty: “Unknown author”. For a book by several, “Various”.") }}
 {{ field("narrator", "Read by", values, errors, "Often not in the files: LibriVox books name their readers on the book's page at librivox.org.", true) }}
+{{ field("year", "Year first published", values, errors, "When the book first came out, like 1912 (not the year of this recording).", true, 4, true) }}
 <div class="book-series">
   <div>{{ field("series", "Series", values, errors, "Most books aren't in one.", true) }}</div>
   <div>{{ field("series_number", "Book number in the series", values, errors, none, true) }}</div>
