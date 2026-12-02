@@ -540,6 +540,14 @@ mark { background: var(--mark); color: var(--text); border-radius: 2px; padding:
   background: var(--panel); color: var(--text); width: 100%;
 }
 @media (pointer: coarse) { .upload-form input[type="text"] { min-height: 44px; } }
+.picture-form > label[for="url"], .picture-form .picture-or { margin-top: 14px; }
+.picture-form .picture-or { font-weight: 600; margin-bottom: 0; }
+.picture-address { display: flex; gap: 8px; }
+.picture-address input { flex: 1; min-width: 0; }
+.picture-paste { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.picture-preview { display: flex; align-items: center; gap: 12px; }
+.picture-preview[hidden] { display: none; }
+.picture-preview img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
 
 /* The inbox. */
 .inbox-upload progress { width: 100%; height: 14px; }

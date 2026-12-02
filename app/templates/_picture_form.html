@@ -1,0 +1,33 @@
+{#- The form on the picture pages (series, feed, book cover, author): a
+    picture file to upload (chosen, pasted with Ctrl+V or dropped: see
+    pages.js), or a picture's web address for the app to fetch
+    (artwork.fetch_picture). The server takes whichever button was pressed. -#}
+{% macro picture_form(action, cancel, label) %}
+<form class="upload-form picture-form" method="post" action="{{ action }}" enctype="multipart/form-data"
+      data-picture-form>
+  <label for="picture">{{ label }}</label>
+  <input id="picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp">
+  <p class="muted small">A JPEG, PNG or WebP picture. A square one looks best.</p>
+  <p class="picture-or">Or paste a copied picture</p>
+  <div class="picture-paste">
+    <button class="button" type="button" data-paste-picture>Paste picture</button>
+    <span class="muted small" data-paste-note role="status">After right-clicking a picture in your browser and choosing “Copy Image”.</span>
+  </div>
+  <div class="picture-preview" data-picture-preview hidden>
+    <img alt="The picture to upload">
+    <span class="muted small" data-picture-note></span>
+  </div>
+  <div class="form-buttons">
+    <button class="button primary" type="submit" name="via" value="file">Upload</button>
+    <a class="button" href="{{ cancel }}">Cancel</a>
+  </div>
+
+  <label for="url">Or fetch it from the web</label>
+  <div class="picture-address">
+    <input id="url" name="url" type="text" inputmode="url" autocomplete="off" placeholder="https://…"
+           value="{{ request.state.picture_url or '' }}" data-enter-clicks="#fetch-picture">
+    <button id="fetch-picture" class="button" type="submit" name="via" value="url">Fetch</button>
+  </div>
+  <p class="muted small">Right-click a picture on a web page, choose “Copy Image Address”, and paste it here.</p>
+</form>
+{% endmacro %}

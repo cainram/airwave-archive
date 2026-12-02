@@ -12,7 +12,9 @@ files, like a show's logo, is stored only once.
 
 Pictures can also be uploaded for a series. Those are kept in the data
 folder (``uploaded-artwork/``), never in the library, and can't be made
-again by a scan, so they belong in backups.
+again by a scan, so they belong in backups. Instead of a file, the owner
+can give a picture's web address (``fetch_picture``: the app downloads
+it, only then) or paste a copied picture (pages.js).
 
 Which picture is shown:
 
@@ -29,7 +31,11 @@ import hashlib
 import io
 import logging
 import re
+import urllib.error
+import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote_to_bytes, urljoin, urlsplit
 
 from PIL import Image, ImageOps
 
@@ -141,3 +147,101 @@ def folder_art(folder_pictures: dict[str, str], folder: str) -> str | None:
         if candidate in folder_pictures:
             return folder_pictures[candidate]
     return None
+
+
+# ------------------------------------------------- a picture from the web
+#
+# The owner pastes a picture's address and presses Fetch: the app downloads
+# it (nothing else ever goes to the internet). Some sites turn away
+# programs, so it asks the way a browser would. An address of a web page
+# rather than a picture is followed to the page's own main picture (the
+# one shown when it's shared), else a picture on it called a cover. "data:" addresses, which
+# hold the picture itself (Google Images gives those), need no download.
+
+FETCH_TIMEOUT = 15        # seconds
+BROWSER = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+           "Chrome/130.0 Safari/537.36")
+PAGE_BYTES = 2_000_000    # enough of a web page to find its picture
+
+
+class CantFetch(Exception):
+    """The picture couldn't be downloaded: the message says why, plainly."""
+
+
+class _PagePicture(HTMLParser):
+    """Finds a web page's main picture (og:image, twitter:image), else the
+    first picture on it called a cover (LibriVox's book pages)."""
+
+    def __init__(self):
+        super().__init__()
+        self.main: str | None = None
+        self.cover: str | None = None
+
+    @property
+    def found(self) -> str | None:
+        return self.main or self.cover
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: v or "" for k, v in attrs}
+        if tag == "meta" and self.main is None:
+            if (a.get("property") or a.get("name") or "").lower() in (
+                    "og:image", "og:image:url", "og:image:secure_url", "twitter:image"):
+                self.main = a.get("content", "").strip() or None
+        elif tag == "img" and self.cover is None and a.get("src", "").strip():
+            if "cover" in " ".join((a.get("alt", ""), a.get("class", ""), a.get("id", ""))).lower():
+                self.cover = a["src"].strip()
+
+
+def _open(url: str):
+    """(Tests replace this.)"""
+    request = urllib.request.Request(url, headers={
+        "User-Agent": BROWSER, "Accept": "image/avif,image/webp,image/*,*/*;q=0.8"})
+    return urllib.request.urlopen(request, timeout=FETCH_TIMEOUT)
+
+
+def _data_address(url: str) -> bytes:
+    head, _, body = url.partition(",")
+    if not head.lower().startswith("data:image/"):
+        raise CantFetch("That address doesn't hold a picture.")
+    try:
+        return base64.b64decode(body) if head.lower().endswith(";base64") else unquote_to_bytes(body)
+    except ValueError:
+        raise CantFetch("That picture's address is damaged. Try copying it again.") from None
+
+
+def fetch_picture(url: str, follow_page: bool = True) -> bytes:
+    """Download a picture from its web address (http, https, or data:).
+    Raises CantFetch with a plain reason."""
+    url = url.strip()
+    if url.lower().startswith("data:"):
+        return _data_address(url)
+    parts = urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        raise CantFetch("That isn't a web address: it should start with https:// (or http://).")
+    try:
+        with _open(url) as response:
+            kind = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if kind in ("text/html", "application/xhtml+xml"):
+                page = response.read(PAGE_BYTES).decode(
+                    response.headers.get_content_charset() or "utf-8", "replace")
+                finder = _PagePicture()
+                finder.feed(page)
+                if follow_page and finder.found:
+                    return fetch_picture(urljoin(response.geturl(), finder.found), follow_page=False)
+                raise CantFetch("That address is a web page, not a picture. Right-click the picture "
+                                "itself and choose “Copy Image Address” (or “Copy Image”, then paste it here).")
+            data = response.read(MAX_PICTURE_BYTES + 1)
+    except CantFetch:
+        raise
+    except urllib.error.HTTPError as error:
+        refused = " Some sites turn the app away: copy the picture itself and paste it here instead." \
+            if error.code in (401, 403, 429) else ""
+        raise CantFetch(f"The site said no (error {error.code}).{refused}") from None
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        reason = getattr(error, "reason", None) or error
+        if "timed out" in str(reason):
+            raise CantFetch("The site took too long to answer.") from None
+        raise CantFetch(f"The app couldn't reach that address ({reason}).") from None
+    if len(data) > MAX_PICTURE_BYTES:
+        raise CantFetch(f"That picture is too big (the limit is {MAX_PICTURE_BYTES // 1_000_000} MB).")
+    return data

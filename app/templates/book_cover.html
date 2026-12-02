@@ -1,5 +1,6 @@
 {% extends layout %}
 {% from "_art.html" import picture %}
+{% from "_picture_form.html" import picture_form with context %}
 {% block title %}Cover for {{ book.title }} · Airwave Archive{% endblock %}
 {% block content %}
 <nav class="back"><a class="button" href="/audiobooks/books/{{ book.id }}">← Back to {{ book.title }}</a></nav>
@@ -22,16 +23,7 @@
   </div>
 </section>
 
-<form class="upload-form" method="post" action="/audiobooks/books/{{ book.id }}/cover"
-      enctype="multipart/form-data">
-  <label for="picture">{{ "Choose a different cover" if book.cover_hash else "Choose a cover" }}</label>
-  <input id="picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp" required>
-  <p class="muted small">A JPEG, PNG or WebP picture. A square one looks best.</p>
-  <div class="form-buttons">
-    <button class="button primary" type="submit">Upload</button>
-    <a class="button" href="/audiobooks/books/{{ book.id }}">Cancel</a>
-  </div>
-</form>
+{{ picture_form("/audiobooks/books/" ~ book.id ~ "/cover", "/audiobooks/books/" ~ book.id, "Choose a different cover" if book.cover_hash else "Choose a cover") }}
 
 {% if book.cover_hash %}
 <form method="post" action="/audiobooks/books/{{ book.id }}/cover/remove"
