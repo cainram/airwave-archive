@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 
 from app import convert
 from app.artwork import save_picture
-from app.db import AuthorAbout, AuthorPicture, Book, BookChapter, BookFile, BookListening, InboxItem, utcnow
+from app.db import AuthorAbout, AuthorPicture, Book, BookSeriesAbout, BookChapter, BookFile, BookListening, InboxItem, utcnow
 from app.inbox import UNSAFE, item_path, move_into
 from app.scanner import AUDIO_EXTENSIONS, find_audio_files, read_audio
 
@@ -402,24 +402,28 @@ def set_author_picture(session: Session, name: str, art_hash: str | None) -> Non
     row.art_hash, row.uploaded_at = art_hash, utcnow()
 
 
-def author_about(session: Session, name: str) -> AuthorAbout | None:
-    """An author's biography and its source (None if there's none)."""
-    return session.get(AuthorAbout, name.casefold())
+ABOUT = {"authors": AuthorAbout, "series": BookSeriesAbout}
 
 
-def set_author_about(session: Session, name: str, text: str, source: str | None = None) -> None:
-    """Save an author's biography (tidied like a series' "About" text) and
-    its source; no text takes both off. ``source`` should be checked first
-    (series.read_source)."""
+def about(session: Session, what: str, name: str) -> AuthorAbout | BookSeriesAbout | None:
+    """An author's biography or a series' description (``what``: "authors"
+    or "series") and its source; None if there's none."""
+    return session.get(ABOUT[what], name.casefold())
+
+
+def set_about(session: Session, what: str, name: str, text: str, source: str | None = None) -> None:
+    """Save an author's biography or a series' description (tidied like a
+    radio series' "About" text) and its source; no text takes both off.
+    ``source`` should be checked first (series.read_source)."""
     from app.series import MAX_ABOUT, MAX_SOURCE, tidy_about
     text = tidy_about(text)[:MAX_ABOUT].strip()
     source = (source or "").strip()[:MAX_SOURCE] or None
-    row = author_about(session, name)
+    row = about(session, what, name)
     if not text:
         if row is not None:
             session.delete(row)
     elif row is None:
-        session.add(AuthorAbout(name=name.casefold(), text=text, source=source, updated_at=utcnow()))
+        session.add(ABOUT[what](name=name.casefold(), text=text, source=source, updated_at=utcnow()))
     elif (row.text, row.source) != (text, source):
         row.text, row.source, row.updated_at = text, source, utcnow()
 

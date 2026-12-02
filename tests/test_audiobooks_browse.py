@@ -266,3 +266,33 @@ def test_an_authors_biography(client):
     assert client.get("/audiobooks/authors/about", params={"name": "Nobody"}).status_code == 404
     assert "Use a computer" in client.get("/audiobooks/authors/about", params={"name": "Jane Austen"},
                                           headers=PHONE).text
+
+
+def test_a_series_description(client):
+    shelf(client)
+    page = client.get("/audiobooks/series", params={"name": "Sherlock Holmes"}).text
+    assert 'href="/audiobooks/series/about?name=Sherlock%20Holmes">Add a description</a>' in page
+    assert "Add a description…" in page
+    form = client.get("/audiobooks/series/about", params={"name": "sherlock holmes"}).text
+    assert "<h1>About Sherlock Holmes</h1>" in form and "About this series" in form
+    assert 'href="/audiobooks/series?name=Sherlock%20Holmes">Cancel' in form
+    sent = client.post("/audiobooks/series/about", params={"name": "sherlock holmes"}, follow_redirects=False,
+                       data={"about": "A consulting detective in London.[3]", "source": ""})
+    assert sent.status_code == 303 and sent.headers["location"] == "/audiobooks/series?name=Sherlock%20Holmes"
+    page = client.get("/audiobooks/series", params={"name": "Sherlock Holmes"}).text
+    assert '<div class="about-wrap three-lines" data-about>' in page
+    assert "A consulting detective in London.</p>" in page and "Edit description…" in page
+    phone = client.get("/audiobooks/series", params={"name": "Sherlock Holmes"}, headers=PHONE).text
+    assert '<summary class="button">About this series</summary>' in phone
+    # Kept apart from the author's biography, and from radio series.
+    assert "consulting detective" not in client.get("/audiobooks/authors", params={"name": DOYLE}).text
+    assert client.get("/series/about", params={"name": "Sherlock Holmes"}).status_code == 404
+    # The series' podcast feed starts with it.
+    from app import bookfeeds
+    from app.db import Feed
+    client.post("/audiobooks/series/feed", data={"name": "Sherlock Holmes"})
+    with Session(client.engine) as session:
+        feed = session.scalar(select(Feed).where(Feed.kind == "book_series"))
+        found = bookfeeds.episodes(session, feed)
+        assert bookfeeds.feed_description(session, feed, found) == "A consulting detective in London."
+    assert client.get("/audiobooks/series/about", params={"name": "Nobody"}).status_code == 404

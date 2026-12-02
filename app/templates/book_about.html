@@ -1,14 +1,18 @@
 {% extends layout %}
+{#- An audiobook author's biography, or a series' description (`what`). -#}
 {% block title %}About {{ name }} · Airwave Archive{% endblock %}
 {% block content %}
-<nav class="back"><a class="button" href="{{ name | author_url }}">← Back to {{ name }}</a></nav>
+{% set author = what == "authors" %}
+<nav class="back"><a class="button" href="{{ back }}">← Back to {{ name }}</a></nav>
 <h1>About {{ name }}</h1>
-<p class="muted">A short biography, shown on the author's page above their books.</p>
+<p class="muted">{% if author %}A short biography, shown on the author's page above their books.
+  {%- else %}A description of the series, shown on its page above its books.
+  The series' podcast feed uses it too.{% endif %}</p>
 
 {% if error %}<div class="notice error" role="alert">Nothing was saved yet: {{ error }}</div>{% endif %}
-<form class="upload-form" method="post" action="/audiobooks/authors/about?name={{ name | urlencode }}">
+<form class="upload-form" method="post" action="/audiobooks/{{ what }}/about?name={{ name | urlencode }}">
   <div class="label-row">
-    <label for="about">About this author</label>
+    <label for="about">{{ "About this author" if author else "About this series" }}</label>
     {# Opened by the browser, in a new tab: the app itself never contacts Wikipedia. #}
     <a class="button" href="{{ search }}" target="_blank" rel="noopener noreferrer">Search Wikipedia <span aria-hidden="true">↗</span></a>
   </div>
@@ -22,7 +26,7 @@
     Wikipedia asks to be credited when its words are used.</p>
   <div class="form-buttons">
     <button class="button primary" type="submit">Save</button>
-    <a class="button" href="{{ name | author_url }}">Cancel</a>
+    <a class="button" href="{{ back }}">Cancel</a>
   </div>
 </form>
 {% endblock %}

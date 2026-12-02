@@ -76,7 +76,8 @@ DB_FILENAME = "airwave.db"
 #  38: feeds of a book series, and of chosen books (feed_books table)
 #  39: the year a book was first published (books.year)
 #  40: a few lines about each audiobook author (author_about table)
-SCHEMA_VERSION = 40
+#  41: a description of each audiobook series (book_series_about table)
+SCHEMA_VERSION = 41
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -389,6 +390,19 @@ class AuthorAbout(Base):
     case, like their picture. (Version 40.)"""
 
     __tablename__ = "author_about"
+
+    name: Mapped[str] = mapped_column(primary_key=True)   # casefolded
+    text: Mapped[str]
+    source: Mapped[str | None]     # a web address
+    updated_at: Mapped[datetime]   # UTC
+
+
+class BookSeriesAbout(Base):
+    """A description of an audiobook series, written (or pasted) by the
+    owner, and where it came from. Under the series' name in lower case.
+    (Version 41.) Radio series have their own (SeriesAbout)."""
+
+    __tablename__ = "book_series_about"
 
     name: Mapped[str] = mapped_column(primary_key=True)   # casefolded
     text: Mapped[str]

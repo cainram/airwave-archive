@@ -14,13 +14,13 @@
       {%- if what == "series" and group.author %}By <a href="{{ group.author | author_url }}">{{ group.author }}</a> · {% endif -%}
       {%- if what == "readers" %}Reads {% endif -%}
       {{ group.books | length }} book{{ "" if group.books | length == 1 else "s" }} · {{ group.seconds | duration }}</p>
-    {% if what == "authors" %}
+    {% if what in ("authors", "series") %}
     {% if about %}
     {% set credit %}{% if about_credit %}<p class="series-about-source muted small">Source:
       <a href="{{ about.source }}" target="_blank" rel="noopener noreferrer">{{ about_credit }}</a></p>{% endif %}{% endset %}
     {% if mobile %}
     <details class="about-fold">
-      <summary class="button">About this author</summary>
+      <summary class="button">{{ "About this author" if what == "authors" else "About this series" }}</summary>
       <p class="series-about">{{ about.text }}</p>
       {{ credit }}
     </details>
@@ -33,7 +33,7 @@
     </div>
     {% endif %}
     {% elif not mobile %}
-    <p class="add-about small"><a href="/audiobooks/authors/about?name={{ group.name | urlencode }}">Add a biography</a></p>
+    <p class="add-about small"><a href="/audiobooks/{{ what }}/about?name={{ group.name | urlencode }}">{{ "Add a biography" if what == "authors" else "Add a description" }}</a></p>
     {% endif %}
     {% endif %}
   </div>
@@ -47,6 +47,7 @@
           <input type="hidden" name="name" value="{{ group.name }}">
           <button type="submit">Make a podcast feed</button>
         </form>{% endif %}
+        <a href="/audiobooks/series/about?name={{ group.name | urlencode }}">{{ "Edit description…" if about else "Add a description…" }}</a>
       </div>
     </details>
   </div>
