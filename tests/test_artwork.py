@@ -328,6 +328,7 @@ def test_fetching_a_picture_from_its_address(client, web):
     sites["https://example.org/red.jpg"] = (picture("red"), "image/jpeg")
     form = client.get("/series/picture?name=Campbell%20Playhouse").text
     assert 'name="url"' in form and ">Fetch</button>" in form and "data-picture-form" in form
+    assert "data-paste-picture>Paste picture</button>" in form
     sent = fetch(client, "Campbell Playhouse", "  https://example.org/red.jpg ")
     assert sent.status_code == 303 and asked == ["https://example.org/red.jpg"]
     assert colour_of(client, picture_urls(series_tile(client, "Campbell Playhouse"))[0])[0] > 200

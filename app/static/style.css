@@ -543,6 +543,7 @@ mark { background: var(--mark); color: var(--text); border-radius: 2px; padding:
 .picture-form > label[for="url"] { margin-top: 14px; }
 .picture-address { display: flex; gap: 8px; }
 .picture-address input { flex: 1; min-width: 0; }
+.picture-paste { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .picture-preview { display: flex; align-items: center; gap: 12px; }
 .picture-preview[hidden] { display: none; }
 .picture-preview img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }

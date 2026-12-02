@@ -7,8 +7,11 @@
       data-picture-form>
   <label for="picture">{{ label }}</label>
   <input id="picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp">
-  <p class="muted small">A JPEG, PNG or WebP picture. A square one looks best. You can also copy a
-    picture in your browser (right-click it → Copy Image) and press Ctrl+V (⌘V on a Mac) here.</p>
+  <div class="picture-paste">
+    <button class="button" type="button" data-paste-picture>Paste picture</button>
+    <span class="muted small" data-paste-note role="status">After right-clicking a picture in your browser and choosing “Copy Image”.</span>
+  </div>
+  <p class="muted small">A JPEG, PNG or WebP picture. A square one looks best.</p>
   <div class="picture-preview" data-picture-preview hidden>
     <img alt="The picture to upload">
     <span class="muted small" data-picture-note></span>

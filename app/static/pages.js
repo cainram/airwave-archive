@@ -231,7 +231,10 @@
     if (!form || !event.clipboardData) return;
     const file = imageIn(event.clipboardData.items);
     if (file) {
-      if (usePicture(form, file, "Pasted. Press Upload to use it.")) event.preventDefault();
+      if (usePicture(form, file, "Pasted. Press Upload to use it.")) {
+        event.preventDefault();
+        pasteNote(form, "");
+      }
       return;
     }
     const typing = event.target.closest && event.target.closest("input, textarea");
@@ -239,7 +242,47 @@
     if (!typing && looksLikeAddress(text)) {
       event.preventDefault();
       useAddress(form, text);
+      pasteNote(form, "That's a picture's address: press Fetch to use it.");
+    } else if (!typing) {
+      pasteNote(form, "There's no picture on the clipboard. Right-click a picture in your browser and choose “Copy Image” first.");
     }
+  });
+  // "Paste picture": read the clipboard where the browser allows it (only
+  // on a secure, https address, after asking once); otherwise say to press
+  // Ctrl+V, which the paste handler above catches.
+  function pasteNote(form, text) {
+    const note = form.querySelector("[data-paste-note]");
+    if (note) note.textContent = text;
+  }
+  const PASTE_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘V" : "Ctrl+V";
+  document.addEventListener("click", function (event) {
+    const button = event.target.closest && event.target.closest("[data-paste-picture]");
+    if (!button) return;
+    const form = button.closest("[data-picture-form]");
+    const askToPress = function () {
+      pasteNote(form, "Now press " + PASTE_KEYS + " to paste it.");
+      button.focus();
+    };
+    if (!(navigator.clipboard && navigator.clipboard.read && window.isSecureContext)) { askToPress(); return; }
+    navigator.clipboard.read().then(function (items) {
+      for (const item of items) {
+        const kind = item.types.find(function (t) { return t.indexOf("image/") === 0; });
+        if (kind) {
+          return item.getType(kind).then(function (blob) {
+            const file = new File([blob], "pasted." + kind.split("/")[1], { type: kind });
+            if (usePicture(form, file, "Pasted. Press Upload to use it.")) pasteNote(form, "");
+          });
+        }
+      }
+      return navigator.clipboard.readText().then(function (text) {
+        if (looksLikeAddress(text)) {
+          useAddress(form, text);
+          pasteNote(form, "That's a picture's address: press Fetch to use it.");
+        } else {
+          pasteNote(form, "There's no picture on the clipboard. Right-click a picture in your browser and choose “Copy Image” first.");
+        }
+      });
+    }).catch(askToPress);
   });
   document.addEventListener("change", function (event) {
     const form = event.target.closest && event.target.closest("[data-picture-form]");
