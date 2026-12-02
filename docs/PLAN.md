@@ -388,7 +388,12 @@ episodes, exporting chosen series), **v26.11.2** (2026-11-27: the
 "On this day" feed, the Settings page; its notes mention, vaguely, that
 a larger upgrade has started) and **v26.11.3** (2026-11-28: skipping a
 rolling feed's first episodes; its notes say work has begun on
-audiobook support). Everything
+audiobook support) and **v26.12.0** (2026-12-02: audiobooks, with
+radio, audiobooks and podcasts as three kinds in one app, each with its
+own inbox, feeds and search; audiobook feeds; pictures fetched or
+pasted from the web. The owner then turns to filling their own
+audiobook library on their main machine to test it, and development
+goes quiet for a while). Everything
 after that is on `main`, waiting for the next version (only when the
 owner asks for one).
 
@@ -1594,7 +1599,7 @@ on first run. Built automatically by GitHub for each release.
 ### Later — Going public
 - ✅ The GitHub repository is public (2026-11-10), with **Issues**,
   **Discussions** and the **Wiki** off, since there's no support channel.
-- ✅ Finished versions are published on GitHub **Releases** (v1.0, v2.0, v26.11.0, v26.11.1, v26.11.2, v26.11.3).
+- ✅ Finished versions are published on GitHub **Releases** (v1.0, v2.0, v26.11.0, v26.11.1, v26.11.2, v26.11.3, v26.12.0).
   Still to come there: the desktop installers and a ready-made Docker
   image.
 - **airwavearchive.org** (in progress: its own public repository,
