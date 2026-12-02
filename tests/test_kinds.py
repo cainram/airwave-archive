@@ -60,11 +60,15 @@ def test_each_kind_has_its_own_home_and_menu(client):
     assert switch(books)[0] == "Audiobooks"
     assert menu(books) == ["Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
     assert 'href="/audiobooks" data-paths="/ /audiobooks=" aria-current="page">Home' in books
-    assert re.search(r'id="search-box"[^>]* hidden', books)     # nothing to search yet
+    # Each kind searches only itself; podcasts have nothing to search yet.
+    assert '<form id="search-box" class="search-box" action="/audiobooks/search"' in books
+    assert not re.search(r'id="search-box"[^>]* hidden', books)
     shows = client.get("/podcasts").text
     assert "Podcasts are on their way." in shows and switch(shows)[0] == "Podcasts"
+    assert re.search(r'id="search-box"[^>]* hidden', shows)
     radio = client.get("/radio").text
     assert switch(radio)[0] == "Radio" and menu(radio)[1] == "Series"
+    assert '<form id="search-box" class="search-box" action="/search"' in radio
     assert not re.search(r'id="search-box"[^>]* hidden', radio)
 
 
@@ -74,7 +78,11 @@ def test_the_app_opens_on_the_kind_used_last(client):
     front = client.get("/").text
     assert "No audiobooks yet." in front and switch(front)[0] == "Audiobooks"
     # Shared pages stay in the kind you came from.
-    assert switch(client.get("/search?q=x").text)[0] == "Audiobooks"
+    assert switch(client.get("/settings").text)[0] == "Audiobooks"
+    # Searching belongs to a kind: radio's search is radio's.
+    assert switch(client.get("/search?q=x").text)[0] == "Radio"
+    assert switch(client.get("/audiobooks/search?q=x").text)[0] == "Audiobooks"
+    client.get("/audiobooks")
     assert menu(client.get("/settings").text) == ["Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
     assert client.cookies.get(kinds.KIND_COOKIE) == "audiobooks"
     # Each kind has its own inbox: radio's belongs to radio.
@@ -157,7 +165,7 @@ def test_moving_between_kinds_inside_the_app(client):
     part = client.get("/audiobooks", headers=HTMX).text
     assert '<nav id="menu" class="menu" hx-swap-oob="true">' in part
     assert re.search(r'<details id="kind-switch"[^>]*hx-swap-oob="true"', part)
-    assert re.search(r'<form id="search-box"[^>]* hidden hx-swap-oob="true"', part)
+    assert re.search(r'<form id="search-box"[^>]*action="/audiobooks/search"[^>]*hx-swap-oob="true"', part)
     assert 'data-page-kind="audiobooks"' in part
 
 

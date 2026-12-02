@@ -507,6 +507,52 @@ def set_book_genres(session: Session, book: Book, wanted: list[str]) -> None:
     book.genre_rows += [BookGenre(genre=g) for g in chosen.values() if g not in have]
 
 
+# ------------------------------------------------------------------ search
+#
+# Audiobooks' own search (radio's is app/search.py): few enough books to
+# look through directly. Every word typed must match, in any order, and
+# capitals and accents don't matter.
+
+def _folded(text: str) -> str:
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in plain if not unicodedata.combining(c)).casefold()
+
+
+def search_words(typed: str) -> list[str]:
+    return re.findall(r"\w+", _folded(typed))
+
+
+def _matches(words: list[str], *texts) -> bool:
+    found = _folded(" ".join(str(t) for t in texts if t))
+    return bool(words) and all(w in found for w in words)
+
+
+@dataclass
+class Found:
+    authors: list[Group]
+    series: list[Group]
+    genres: list[tuple[str, int]]
+    books: list[Book]
+
+    def __bool__(self) -> bool:
+        return bool(self.authors or self.series or self.genres or self.books)
+
+
+def search(session: Session, typed: str) -> Found:
+    """Authors, series and genres whose names match, and books whose
+    title, author, reader, series, year, genres, description or chapter
+    titles do."""
+    words = search_words(typed)
+    books = [b for b in all_books(session)
+             if _matches(words, b.title, b.author, b.narrator, b.series, b.year, b.description,
+                         *b.genres, *(c.title for c in b.chapters))]
+    return Found(authors=[g for g in authors(session) if _matches(words, g.name)],
+                 series=[g for g in series_list(session) if _matches(words, g.name)],
+                 genres=[(g, n) for g, n in genre_counts(session) if _matches(words, g)],
+                 books=books)
+
+
 # Genre tags that only say "this is an audiobook" (or nothing useful):
 # never offered as a book's genre.
 NOT_GENRES = set(BOOK_GENRES) | {

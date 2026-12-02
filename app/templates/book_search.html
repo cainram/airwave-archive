@@ -1,0 +1,53 @@
+{% extends layout %}
+{% from "_art.html" import picture %}
+{#- Audiobooks' search (audiobooks.search): authors, series, genres and
+    books. Radio has its own (search.html). -#}
+{% block title %}{% if q %}“{{ q }}” · {% endif %}Search · Audiobooks · Airwave Archive{% endblock %}
+{% block content %}
+<h1>Search audiobooks</h1>
+<form class="search-page-form" action="/audiobooks/search" method="get" role="search">
+  <input type="search" name="q" value="{{ q }}" aria-label="Search for"
+         placeholder="A title, author, reader, series, genre, chapter…" autofocus>
+  <button class="button primary" type="submit">Search</button>
+</form>
+
+{% macro group_tiles(groups, what) %}
+<ul class="tiles tiles-small">
+  {% for g in groups %}
+  <li>
+    <a class="tile book-tile" href="{{ (g.name | author_url) if what == 'authors' else (g.name | book_series_url) }}">
+      {{ picture(g.cover, g.name) }}
+      <span class="tile-name">{{ g.name }}</span>
+      {% if what == "series" and g.author %}<span class="muted small">{{ g.author }}</span>{% endif %}
+      <span class="muted small">{{ g.books | length }} book{{ "" if g.books | length == 1 else "s" }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% if not q %}
+<p class="muted">Type a few words: a book's title, its author or reader, a series, a genre, a year,
+  or words from its description or chapter titles. Every word must match, in any order, and
+  the end of a word can be left off ("burr" finds Burroughs).</p>
+{% elif not found %}
+<div class="notice">Nothing found for <strong>{{ q }}</strong>. Try fewer words, or shorter ones.</div>
+{% else %}
+{% if genre_list %}
+<h2>Genres</h2>
+{% with book_genres = true %}{% include "_genre_list.html" %}{% endwith %}
+{% endif %}
+{% if authors %}
+<h2>Authors</h2>
+{{ group_tiles(authors, "authors") }}
+{% endif %}
+{% if series %}
+<h2>Series</h2>
+{{ group_tiles(series, "series") }}
+{% endif %}
+{% if books %}
+<h2>Books <span class="muted small">({{ books | length }})</span></h2>
+{% with numbered = false %}<ul class="tiles">{% include "_book_tiles.html" %}</ul>{% endwith %}
+{% endif %}
+{% endif %}
+{% endblock %}

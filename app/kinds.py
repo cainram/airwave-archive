@@ -42,8 +42,9 @@ DEFAULT_ORDER = ["radio", "audiobooks", "podcasts"]   # a new install: radio fir
 KIND_COOKIE = "airwave-kind"
 COOKIE_YEARS = 10
 
-# Pages every kind shares: they don't change which kind you're in.
-SHARED = ("/settings", "/advanced", "/search", "/view", "/health",
+# Pages every kind shares: they don't change which kind you're in. (Each
+# kind searches only itself: /search is radio's, /audiobooks/search books'.)
+SHARED = ("/settings", "/advanced", "/view", "/health",
           "/art", "/audio", "/listening", "/static", "/import-example.csv")
 
 

@@ -249,7 +249,8 @@ These come from the plan and should not be changed without the owner's OK:
   chapter order, filing a book from the inbox (files sharing an album),
   where you are in each book, browsing by author, series and reader
   (authors' pictures and short biographies, series' descriptions),
-  genres for books (their own list, apart from radio's), and
+  genres for books (their own list, apart from radio's), searching
+  audiobooks (each kind searches only itself: `/search` is radio's), and
   editing a book's details (with the year first published), chapter
   titles and cover (in the app only), and deleting a whole book (after
   the confirmation page)
