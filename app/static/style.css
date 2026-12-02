@@ -540,7 +540,8 @@ mark { background: var(--mark); color: var(--text); border-radius: 2px; padding:
   background: var(--panel); color: var(--text); width: 100%;
 }
 @media (pointer: coarse) { .upload-form input[type="text"] { min-height: 44px; } }
-.picture-form > label[for="url"] { margin-top: 14px; }
+.picture-form > label[for="url"], .picture-form .picture-or { margin-top: 14px; }
+.picture-form .picture-or { font-weight: 600; margin-bottom: 0; }
 .picture-address { display: flex; gap: 8px; }
 .picture-address input { flex: 1; min-width: 0; }
 .picture-paste { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
