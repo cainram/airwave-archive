@@ -889,10 +889,11 @@ def audiobooks_home(request: Request):
         books_scan(session)
         unfinished = book_rows([b for b, _ in audiobooks.continue_listening(session)])
         recent = book_rows(audiobooks.recently_added(session))
+        by_genre = [(genre, book_rows(books)) for genre, books in audiobooks.recently_added_by_genre(session)]
         done = book_rows(audiobooks.finished_books(session))
         session.expunge_all()
     return render(request, "books_home.html", {"kind": "audiobooks", "unfinished": unfinished,
-                                               "recent": recent, "done": done,
+                                               "recent": recent, "by_genre": by_genre, "done": done,
                                                "folder_ready": AUDIOBOOKS_DIR.is_dir()})
 
 

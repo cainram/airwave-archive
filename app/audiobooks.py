@@ -321,10 +321,21 @@ def all_books(session: Session) -> list[Book]:
                   key=lambda b: (_sort_title(b.title), b.author or ""))
 
 
-def recently_added(session: Session, limit: int = 12) -> list[Book]:
+def recently_added(session: Session, limit: int | None = 12) -> list[Book]:
     books = [b for b in session.scalars(select(Book).order_by(Book.created_at.desc(), Book.id.desc()))
              if any(not f.missing for f in b.files)]
     return books[:limit]
+
+
+def recently_added_by_genre(session: Session, rows: int = 3, limit: int = 12) -> list[tuple[str, list[Book]]]:
+    """The home page's "Recently added in [genre]" rows: the genres with
+    the books added most recently (up to ``rows`` of them), each with its
+    books newest first, like "Recently added"."""
+    by_genre: dict[str, list[Book]] = {}
+    for book in recently_added(session, limit=None):
+        for genre in book.genres:
+            by_genre.setdefault(genre, []).append(book)
+    return [(genre, books[:limit]) for genre, books in list(by_genre.items())[:rows]]
 
 
 def _sort_title(title: str) -> list:
