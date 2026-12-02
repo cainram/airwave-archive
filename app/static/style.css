@@ -504,8 +504,11 @@ a.genre:hover, a.genre:focus-visible { background: var(--accent); color: var(--a
 .back .button { font-size: 0.95rem; }
 
 /* Search: the box in the top bar, and the results page. */
-.top-tools { margin-left: auto; flex: 0 1 340px; display: flex; align-items: center; gap: 12px; }
-.search-box { flex: 1; min-width: 0; }
+/* The box is the same comfortable width in every kind: when the menu
+   leaves too little room beside it, the tools go onto a line of their own
+   (the top bar wraps) rather than the box shrinking. */
+.top-tools { margin-left: auto; flex: 0 0 auto; display: flex; align-items: center; gap: 12px; }
+.search-box { flex: none; width: 20rem; }
 .search-box input, .search-page-form input {
   width: 100%; font: inherit; padding: 8px 12px; border: 1px solid var(--line);
   border-radius: 20px; background: var(--bg); color: var(--text);
@@ -524,7 +527,8 @@ a.genre:hover, a.genre:focus-visible { background: var(--accent); color: var(--a
 .snippet { margin: 4px 0 0; font-size: 0.9rem; color: var(--muted); overflow-wrap: break-word; }
 mark { background: var(--mark); color: var(--text); border-radius: 2px; padding: 0 1px; }
 @media (max-width: 600px) {
-  .top-tools { flex: 1 1 100%; margin-left: 0; }
+  .top-tools { flex: 1 1 100%; margin-left: 0; flex-wrap: wrap; }
+  .search-box { flex: 1 1 100%; width: auto; min-width: 0; }   /* a line of its own */
 }
 @media (pointer: coarse) {
   .search-box input, .search-page-form input { min-height: 44px; }
