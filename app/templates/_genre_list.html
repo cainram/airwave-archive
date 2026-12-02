@@ -1,5 +1,6 @@
-{#- Every genre in use, each a label linking to its page, with how many series have it. -#}
+{#- Every genre in use, each a label linking to its page, with how many
+    series have it (radio), or books (audiobooks: `book_genres` set). -#}
 <nav class="genre-list" aria-label="Genres">
   <span class="genre-list-name">Genres</span>
-  {% for genre, count in genre_list %}<a class="genre" href="{{ genre | genre_url }}">{{ genre }}<span class="genre-count" aria-label="{{ count }} series">{{ count }}</span></a>{% endfor %}
+  {% for genre, count in genre_list %}<a class="genre" href="{{ (genre | book_genre_url) if book_genres else (genre | genre_url) }}">{{ genre }}<span class="genre-count" aria-label="{{ count }} {{ ('book' if count == 1 else 'books') if book_genres else 'series' }}">{{ count }}</span></a>{% endfor %}
 </nav>

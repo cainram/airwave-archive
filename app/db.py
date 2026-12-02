@@ -77,7 +77,8 @@ DB_FILENAME = "airwave.db"
 #  39: the year a book was first published (books.year)
 #  40: a few lines about each audiobook author (author_about table)
 #  41: a description of each audiobook series (book_series_about table)
-SCHEMA_VERSION = 41
+#  42: genres for audiobooks (book_genres table)
+SCHEMA_VERSION = 42
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -365,6 +366,13 @@ class Book(Base):
         back_populates="book", cascade="all, delete-orphan", order_by="BookChapter.position")
     listening: Mapped[BookListening | None] = relationship(
         cascade="all, delete-orphan", uselist=False, lazy="joined")
+    genre_rows: Mapped[list[BookGenre]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin")
+
+    @property
+    def genres(self) -> list[str]:
+        """Its genres, A–Z (ignoring capitals)."""
+        return sorted((g.genre for g in self.genre_rows), key=str.casefold)
 
     @property
     def cover(self) -> str | None:
@@ -395,6 +403,17 @@ class AuthorAbout(Base):
     text: Mapped[str]
     source: Mapped[str | None]     # a web address
     updated_at: Mapped[datetime]   # UTC
+
+
+class BookGenre(Base):
+    """One genre the owner gave an audiobook ("Science Fiction"). A book
+    can have several, or none. Audiobooks' genres are their own list,
+    apart from radio's (SeriesGenre). (Version 42.)"""
+
+    __tablename__ = "book_genres"
+
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), primary_key=True)
+    genre: Mapped[str] = mapped_column(primary_key=True, index=True)
 
 
 class BookSeriesAbout(Base):

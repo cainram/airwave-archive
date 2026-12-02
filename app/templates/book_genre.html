@@ -1,0 +1,14 @@
+{% extends layout %}
+{#- One audiobook genre: its books as tiles. -#}
+{% block title %}{{ genre }} · Audiobooks · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="/audiobooks/books">← All books</a></nav>
+<section class="summary">
+  <div>
+    <h1>{{ genre }}</h1>
+    <p class="muted">{{ books | length }} book{{ "" if books | length == 1 else "s" }}
+      · {{ books | sum(attribute="seconds") | duration }} of listening</p>
+  </div>
+</section>
+{% with numbered = false %}<ul class="tiles">{% include "_book_tiles.html" %}</ul>{% endwith %}
+{% endblock %}

@@ -384,6 +384,11 @@ a.genre:hover, a.genre:focus-visible { background: var(--accent); color: var(--a
   border-radius: 8px; padding: 10px 14px; margin: 0 0 8px; }
 .genre-ticks legend { font-weight: 600; padding: 0 4px; }
 .genre-ticks label { font-weight: normal; }
+.edit-form .book-genre-ticks { margin: 10px 0 0; }
+.edit-form .book-genre-ticks label { margin-top: 0; }
+.edit-form .book-genre-ticks input[type="checkbox"] { width: auto; min-height: 0; margin: 0; }
+.book-genre-ticks .new-genres { flex-basis: 100%; display: grid; gap: 6px; }
+.book-genre-ticks .new-genres label { font-weight: 600; }
 
 /* Tiles / List switch. */
 .view-switch { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }

@@ -18,8 +18,29 @@
   <div>{{ field("series", "Series", values, errors, "Most books aren't in one.", true) }}</div>
   <div>{{ field("series_number", "Book number in the series", values, errors, none, true) }}</div>
 </div>
+{{ genre_fields(values) }}
 <label for="description">Description <span class="muted">(optional)</span></label>
 <textarea id="description" name="description" rows="{{ rows }}" maxlength="4000">{{ values.description or '' }}</textarea>
+{% endmacro %}
+
+{#- A book's genres: tick boxes for the genres in use (and any the files'
+    tags name, marked), and a box to type new ones. On the inbox form,
+    typing a series that has genres ticks them (pages.js). -#}
+{% macro genre_fields(values) %}
+{% set ticked = values.genres or [] %}
+{% set offered = ((known or []) + (suggested or []) + ticked) | unique | sort | list %}
+<fieldset class="genre-ticks book-genre-ticks"{% if series_genres %} data-series-genres='{{ series_genres | tojson }}'{% endif %}>
+  <legend>Genres <span class="muted">(optional)</span></legend>
+  {% for genre in offered %}
+  <label class="tick-all"><input type="checkbox" name="genre" value="{{ genre }}"{% if genre in ticked %} checked{% endif %}>
+    {{ genre }}{% if genre in (suggested or []) and genre not in (known or []) %} <span class="muted small">(in the files' tags)</span>{% endif %}</label>
+  {% endfor %}
+  <div class="new-genres">
+    <label for="new_genres">{{ "Add a new genre" if offered else "Type a genre" }}</label>
+    <input id="new_genres" name="new_genres" type="text" maxlength="200" autocomplete="off">
+    <p class="muted small">Like <em>Science Fiction</em> or <em>Mystery</em>. To add several, put commas between them.</p>
+  </div>
+</fieldset>
 {% endmacro %}
 
 {#- One chapter as a card, like the inbox's: a Play button, the file's

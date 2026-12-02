@@ -920,3 +920,32 @@ def test_deleting_is_for_a_computer(client):
     number, _ = a_book(client)
     assert "Delete the book" not in client.get(f"/audiobooks/books/{number}", headers=PHONE).text
     assert "Use a computer" in client.get(f"/audiobooks/books/{number}/delete", headers=PHONE).text
+
+
+def test_filing_a_book_with_genres(client):
+    # A book already in the series, with genres.
+    librivox(client.books / "Edgar Rice Burroughs" / "Pellucidar" / "2 - Pellucidar", chapters=("01 - One",))
+    client.get("/audiobooks/books")
+    with Session(client.engine) as session:
+        audiobooks.set_book_genres(session, session.scalar(select(Book)), ["Science Fiction", "Adventure"])
+        session.commit()
+    for n, title in enumerate(("Prologue", "Toward the Eternal Fires")):
+        tagged_mp3(client.inbox / f"core_{n}.mp3", title=title, artist="Edgar Rice Burroughs",
+                   album="At the Earth's Core", genre="Speech; Lost Worlds")
+    page = client.get("/audiobooks/inbox").text
+    # The genres in use, and one named in the tags (not "Speech"), offered unticked.
+    assert 'name="genre" value="Adventure">' in page and 'name="genre" value="Science Fiction">' in page
+    assert "Lost Worlds <span class=\"muted small\">(in the files' tags)</span>" in page
+    assert 'value="Speech"' not in page
+    # The series' genres, for ticking when the series is typed.
+    assert "data-series-genres='{\"pellucidar\": [\"Adventure\", \"Science Fiction\"]}'" in page
+    sent = file_book(client, series="Pellucidar", series_number="1",
+                     genre=["Science Fiction", "Lost Worlds"], new_genres="hollow earth")
+    assert sent.status_code == 303
+    with Session(client.engine) as session:
+        book = session.scalar(select(Book).where(Book.title == "At the Earth's Core"))
+        assert book.genres == ["hollow earth", "Lost Worlds", "Science Fiction"]
+        number = book.id
+    # Deleting the book takes its genres too.
+    client.post(f"/audiobooks/books/{number}/delete", data={"confirm": "yes"})
+    assert "Lost Worlds" not in client.get("/audiobooks/books").text

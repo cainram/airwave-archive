@@ -12,6 +12,7 @@
     <p class="book-author"><a href="{{ book.author | author_url }}">{{ book.author }}</a></p>
     {% if book.narrator %}<p class="muted">Read by <a href="{{ book.narrator | reader_url }}">{{ book.narrator }}</a></p>{% endif %}
     {% if book.series %}<p class="muted">{% if book.series_number %}Book {{ book.series_number }} of {% endif %}<a href="{{ book.series | book_series_url }}"><em>{{ book.series }}</em></a></p>{% endif %}
+    {% if book.genres %}<p class="genres" aria-label="Genres">{% for g in book.genres %}<a class="genre" href="{{ g | book_genre_url }}">{{ g }}</a>{% endfor %}</p>{% endif %}
     <p class="muted small">{% if book.year %}First published {{ book.year }} · {% endif %}{{ seconds | duration }} · {{ chapters | length }} chapter{{ "" if chapters | length == 1 else "s" }}</p>
     {% if progress %}
     <p class="book-progress small"><span class="muted">In</span> {{ progress.chapter.title }}
