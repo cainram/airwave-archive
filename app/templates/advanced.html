@@ -1,19 +1,22 @@
 {% extends layout %}
-{% block title %}Advanced · Airwave Archive{% endblock %}
+{% block title %}Advanced · Radio · Airwave Archive{% endblock %}
 {% block content %}
-{# Reached from Settings (the red "Advanced Tools" link), or by typing the address. #}
+{#- Radio's Advanced page (reached from Settings while in radio). Each
+    kind has its own: audiobooks' is books_advanced.html. -#}
 <nav class="back"><a class="button" href="/settings">← Settings</a></nav>
-<div class="danger-bar" role="alert">
-  <strong>These tools change your library files, use with extreme caution.</strong>
-  You're on your own here: keep backups, and take a snapshot first.
-</div>
 <h1>Advanced</h1>
-<p class="muted">Tools that work on the whole library: {{ episodes }} episode{{ "" if episodes == 1 else "s" }},
+<p class="muted">Tools that work on your whole radio library: {{ episodes }} episode{{ "" if episodes == 1 else "s" }},
   {{ files }} file{{ "" if files == 1 else "s" }}. Each one shows what it will do and asks before it starts.
   To work on one series or a few episodes, use the menus on the series pages instead.</p>
 
+<h2 class="advanced-group">These change your files</h2>
+<div class="danger-bar" role="alert">
+  <strong>Use these with extreme caution.</strong>
+  They change your library's own files, and you're on your own here: keep backups, and take a snapshot first.
+</div>
+
 <section class="tag-plan advanced-tool">
-  <h2>Write details into every file</h2>
+  <h3>Write details into every file</h3>
   <p>Writes each episode's details into its files' own tags, so other players can show them. The sound
     isn't touched; files already up to date are skipped. Runs in the background, and can be stopped.</p>
   {% if busy %}
@@ -24,7 +27,7 @@
 </section>
 
 <section class="tag-plan advanced-tool">
-  <h2>Rename and organize every file</h2>
+  <h3>Rename and organize every file</h3>
   <p>Names each recording from its episode's details, in a folder per series, like
     <code>Gunsmoke/Gunsmoke - 1952-09-13 - Home Surgery.mp3</code>. Files without an air date or a title
     keep their names. Runs in the background, can be stopped, and can be put back afterwards from
@@ -37,7 +40,7 @@
 </section>
 
 <section class="tag-plan advanced-tool">
-  <h2>Convert odd formats in the whole library</h2>
+  <h3>Convert odd formats in the whole library</h3>
   <p>Converts files that don't play everywhere (video files, RealAudio, WMA, Ogg, Opus, FLAC, WAV, AIFF)
     to MP3, and deletes each original once its new file has been checked.</p>
   {% if not can_convert %}
@@ -52,15 +55,16 @@
 </section>
 
 <section class="tag-plan advanced-tool">
-  <h2>Join multi-part episodes</h2>
+  <h3>Join multi-part episodes</h3>
   <p>Joins each episode's parts ("Hour 1", "Hour 2"...) into one file, with a chapter at each part, and
     deletes the parts once the new file has been checked. Parts in the same format are joined without
     touching the sound; only odd ones out are re-encoded.</p>
   <p><a class="button" href="/advanced/join">Choose series…</a></p>
 </section>
 
+<h2 class="advanced-group">This one doesn't</h2>
 <section class="tag-plan advanced-tool">
-  <h2>Export chosen series</h2>
+  <h3>Export chosen series</h3>
   <p>Tick any number of series and download them together as one zip of tagged copies, the same as
     exporting a single series. Your library's files aren't changed.</p>
   <p><a class="button" href="/advanced/export">Choose series…</a></p>

@@ -949,3 +949,53 @@ def test_filing_a_book_with_genres(client):
     # Deleting the book takes its genres too.
     client.post(f"/audiobooks/books/{number}/delete", data={"confirm": "yes"})
     assert "Lost Worlds" not in client.get("/audiobooks/books").text
+
+
+# ------------------------------------------------------------ Advanced pages
+
+def test_each_kind_has_its_own_advanced_page(client):
+    from app import kinds
+    client.get("/audiobooks")
+    settings = client.get("/settings").text
+    assert 'href="/audiobooks/advanced">Advanced Tools for Audiobooks</a>' in settings
+    page = client.get("/audiobooks/advanced").text
+    assert "<h2>Podcast feed files</h2>" in page and "Write details into every file" not in page
+    assert "No audiobook feed has a book in it yet" in page
+    assert 'data-paths="/settings /advanced /audiobooks/advanced /podcasts/advanced" aria-label="Settings"' in page
+    assert 'aria-current="page"' in page.split("settings-cog")[1].split("</a>")[0]
+    # Radio's Advanced page is radio's: it shows radio's menu, wherever you came from.
+    radio = client.get("/advanced").text
+    assert re.search(r'aria-label="Kind of media: Radio"', radio)
+    assert client.cookies.get(kinds.KIND_COOKIE) == "radio"
+    assert 'href="/advanced">Advanced Tools for Radio</a>' in client.get("/settings").text
+    client.get("/podcasts")
+    assert 'href="/podcasts/advanced">Advanced Tools for Podcasts</a>' in client.get("/settings").text
+    assert "Nothing here yet" in client.get("/podcasts/advanced").text
+    assert "Use a computer" in client.get("/audiobooks/advanced", headers=PHONE).text
+
+
+def test_making_the_feed_files_again(client, monkeypatch):
+    from app import bookfeeds
+    ids = two_in_a_series(client)
+    sent = client.post("/audiobooks/series/feed", data={"name": "Pellucidar"}, follow_redirects=False)
+    feed_id = int(re.search(r"/audiobooks/feeds/(\d+)", sent.headers["location"])[1])
+    made_up_files(client, feed_id)
+    (bookfeeds.made_folder() / ".making-abc.mp3").write_bytes(b"half")     # not counted
+    page = client.get("/audiobooks/advanced").text
+    assert "<strong>2 files, 60 bytes</strong>" in page and "for 2 books in your feeds" in page
+    assert "hx-get" not in page.split('class="feed-files"')[1].split(">")[0]   # nothing to wait for
+    sent = client.post("/audiobooks/advanced/remake", follow_redirects=False)
+    assert sent.headers["location"] == "/audiobooks/advanced?remade=2"
+    assert bookfeeds.REMAKE == {ids["At the Earth's Core"], ids["Pellucidar"]}
+    page = client.get(sent.headers["location"]).text
+    assert "2 books are being made again, one at a time." in page
+    box = client.get("/audiobooks/advanced/feed-files").text
+    assert 'hx-get="/audiobooks/advanced/feed-files"' in box and "2  to make" in box
+    # The builder makes them again, although their files are there.
+    made = []
+    monkeypatch.setattr(bookfeeds, "make_file", lambda p, progress=None: made.append(p.book_id))
+    while bookfeeds.build_waiting(client.engine):
+        pass
+    assert sorted(made) == sorted(ids[t] for t in ("At the Earth's Core", "Pellucidar"))
+    assert bookfeeds.REMAKE == set()
+    assert "hx-get" not in client.get("/audiobooks/advanced/feed-files").text

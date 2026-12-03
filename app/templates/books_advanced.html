@@ -1,0 +1,32 @@
+{% extends layout %}
+{% block title %}Advanced · Audiobooks · Airwave Archive{% endblock %}
+{% block content %}
+{#- Audiobooks' Advanced page (reached from Settings while in audiobooks).
+    Radio's is advanced.html. -#}
+<nav class="back"><a class="button" href="/settings">← Settings</a></nav>
+<h1>Advanced</h1>
+<p class="muted">Behind-the-scenes tools for audiobooks.</p>
+{% if remade is not none %}<div class="notice success" role="status">{% if remade %}The files of
+  {{ remade }} book{{ "" if remade == 1 else "s" }} are being made again, one at a time.{% else %}There are no
+  files to make: no audiobook feed has a book in it.{% endif %}</div>{% endif %}
+
+<section class="advanced-tool">
+  <h2>Podcast feed files</h2>
+  <p>Each book in an audiobook podcast feed has one file made from it: the whole book as one MP3, with its
+    chapters marked inside. They're kept in the app's data folder (<code>book-feeds</code>); your books'
+    own files are never changed. Each takes about as much room as its book, and a book in several feeds
+    is made only once.</p>
+  {% include "_book_feed_files.html" %}
+  {% if not can_make %}
+  <p class="muted">Files can't be made: ffmpeg isn't installed.</p>
+  {% elif summary.books %}
+  <form method="post" action="/audiobooks/advanced/remake"
+        hx-confirm="Make the files of all {{ summary.books }} book{{ '' if summary.books == 1 else 's' }} again? It runs in the background, one book at a time.">
+    <button class="button" type="submit">Make them again</button>
+  </form>
+  <p class="muted small">For when a book plays wrongly in your podcast app. Each old file is sent until its
+    new one is ready. A podcast app that has already downloaded a book keeps its copy: delete the
+    download there to get the new one.</p>
+  {% endif %}
+</section>
+{% endblock %}

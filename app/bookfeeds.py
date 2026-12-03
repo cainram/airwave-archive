@@ -311,6 +311,7 @@ class Status:
 
 
 STATUS: dict[int, Status] = {}
+REMAKE: set[int] = set()   # books whose file is to be made again (Advanced page)
 _WAKE = threading.Event()
 _started = False
 
@@ -442,7 +443,7 @@ def build_waiting(engine: Engine) -> bool:
         for book_id in sorted(books_wanted(session)):
             book = session.get(Book, book_id)
             p = plan(book) if book else None
-            if p is None or (made_folder() / p.name).is_file():
+            if p is None or ((made_folder() / p.name).is_file() and book_id not in REMAKE):
                 continue
             if (found := STATUS.get(p.book_id)) and found.fingerprint == p.fingerprint and not found.busy:
                 continue        # failed: waits for "Try again"
@@ -461,7 +462,52 @@ def build_waiting(engine: Engine) -> bool:
     except Exception as error:   # noqa: BLE001 (any failure is shown on the feed's page)
         log.exception("Couldn't make the file of book %s", todo.book_id)
         state.error, state.busy = str(error) or "Something went wrong.", False
+    finally:
+        REMAKE.discard(todo.book_id)
     return True
+
+
+# ------------------------------------------------- the Advanced page's view
+
+@dataclass
+class FilesSummary:
+    """The made files, for audiobooks' Advanced page."""
+    books: int                 # books some feed holds
+    files: int                 # their files made
+    size: int                  # bytes, all made files
+    waiting: int               # still to make (or make again)
+    failed: int
+    making: tuple[str, float] | None   # (book title, progress) being made now
+
+
+def files_summary(session: Session) -> FilesSummary:
+    folder = made_folder()
+    made = [p for p in folder.glob("*.mp3") if not p.name.startswith(TEMPORARY)] if folder.is_dir() else []
+    wanted = books_wanted(session)
+    waiting = failed = 0
+    making = None
+    for book_id in wanted:
+        book = session.get(Book, book_id)
+        found = status(book)
+        if found and found.busy:
+            making = (book.title, found.progress)
+        elif found and found.error:
+            failed += 1
+        elif book_id in REMAKE or (plan(book) is not None and not up_to_date(book)):
+            waiting += 1
+    return FilesSummary(books=len(wanted), files=len(made), size=sum(p.stat().st_size for p in made),
+                        waiting=waiting, failed=failed, making=making)
+
+
+def remake_all(session: Session) -> int:
+    """Make every feed's book files again (one at a time, in the
+    background). Each old file is sent until its new one is ready."""
+    wanted = books_wanted(session)
+    for book_id in wanted:
+        STATUS.pop(book_id, None)
+    REMAKE.update(wanted)
+    wake()
+    return len(wanted)
 
 
 def start(get_engine: Callable[[], Engine]) -> None:

@@ -1,0 +1,16 @@
+{#- The audiobook feeds' made files (bookfeeds.files_summary): how many,
+    how much room, and how making them is going. Asks again every few
+    seconds while any are being made. -#}
+{% set s = summary %}
+<div class="feed-files"{% if (s.making or s.waiting) and can_make is not false %} hx-get="/audiobooks/advanced/feed-files"
+     hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML"{% endif %}>
+  {% if not s.books %}
+  <p class="muted">No audiobook feed has a book in it yet, so there are no files.</p>
+  {% else %}
+  <p><strong>{{ s.files }} file{{ "" if s.files == 1 else "s" }}, {{ s.size | size }}</strong>,
+    for {{ s.books }} book{{ "" if s.books == 1 else "s" }} in your feeds.</p>
+  {% if s.making %}<p>Making “{{ s.making[0] }}” now: {{ (s.making[1] * 100) | round | int }}%</p>{% endif %}
+  {% if s.waiting %}<p class="muted">{{ s.waiting }} {{ "more" if s.making else "" }} to make.</p>{% endif %}
+  {% if s.failed %}<p class="field-error">{{ s.failed }} couldn't be made: its feed's page says why, with Try again.</p>{% endif %}
+  {% endif %}
+</div>
