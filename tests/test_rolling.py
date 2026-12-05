@@ -88,6 +88,14 @@ def test_every_few_days_counts_from_the_first_publish():
         "Saturday, November 7th at 8:00 PM"
 
 
+def test_on_demand_never_releases_on_its_own():
+    feed = daily()
+    feed.roll_every = "demand"
+    assert rolling.release_times(feed, datetime(2026, 11, 1), datetime(2026, 12, 31)) == []
+    assert rolling.next_release(feed, datetime(2026, 11, 1)) is None
+    assert rolling.schedule_words(feed) == "On demand: episodes come out only when you release them"
+
+
 def test_how_the_next_release_is_described():
     feed = daily("18:00")
     now = datetime(2026, 11, 22, 15)             # Sunday, 10 AM in New York
@@ -100,10 +108,10 @@ def test_how_the_next_release_is_described():
 # ------------------------------------------------------------ in the app
 
 def make_rolling(client, series="Suspense", start="2", time="06:00", zone="America/New_York",
-                 skip="0") -> int:
+                 skip="0", every="day") -> int:
     sent = client.post("/feeds", data={"series": series, "title": series, "release": "rolling",
                                        "roll_time": time, "roll_zone": zone, "roll_start": start,
-                                       "roll_skip": skip},
+                                       "roll_skip": skip, "roll_every": every},
                        follow_redirects=False)
     assert sent.status_code == 303
     return int(re.search(r"/feeds/(\d+)", sent.headers["location"])[1])
@@ -281,6 +289,7 @@ def test_pause_and_resume(client):
     page = client.post(f"/feeds/{feed_id}/pause", data={"paused": "1"}).text
     assert "Paused. Nothing more comes out" in page and "Paused: 1 of 4 out." in page
     assert ">Resume<" in page and "Pause releases" not in page
+    assert page.index("Paused: 1 of 4 out.") < page.index(">Resume<")     # (on the page, not in Actions)
     assert "(paused)" in client.get("/feeds").text
     # Three days paused: nothing comes out, and resuming doesn't let the missed ones out.
     go_back_in_time(client, feed_id, 3)
@@ -292,6 +301,31 @@ def test_pause_and_resume(client):
     client.post(f"/feeds/{feed_id}/pause", data={"paused": "1"})
     client.post(f"/feeds/{feed_id}/release", data={"count": "1"})
     assert titles(client, feed_id) == ["The Hitchhiker", "Sorry, Wrong Number"]
+
+
+def test_an_on_demand_feed(client):
+    page = client.get("/feeds/new?series=Suspense").text
+    assert page.index('value="demand"') < page.index('value="day"')         # first in the list
+    feed_id = make_rolling(client, start="1", every="demand")
+    assert "then the rest when you release them" in client.get(f"/feeds/{feed_id}").text
+    client.post(f"/feeds/{feed_id}/publish", data={"published": "1"})
+    go_back_in_time(client, feed_id, 30)
+    assert titles(client, feed_id) == ["The Hitchhiker"]                    # a month: nothing more
+    page = client.get(f"/feeds/{feed_id}").text
+    assert "1 of 4 out." in page and "when you release it." in page
+    assert "On demand: episodes come out only when you release them." in page
+    assert "Release more now" in page and "Pause releases" not in page     # nothing to pause
+    client.post(f"/feeds/{feed_id}/release", data={"count": "2"})
+    assert len(titles(client, feed_id)) == 3
+    # Back to a schedule later: carries on from now, without a month's worth at once.
+    edit = client.get(f"/feeds/{feed_id}/edit").text
+    assert re.search(r'<option value="demand"\s+selected>', edit)
+    go_back_in_time(client, feed_id, 30)
+    client.post(f"/feeds/{feed_id}/edit", data={"title": "Suspense", "release": "rolling",
+                                                "roll_every": "day", "roll_time": "06:00",
+                                                "roll_zone": "America/New_York"})
+    assert len(titles(client, feed_id)) == 3
+    assert "Pause releases" in client.get(f"/feeds/{feed_id}").text
 
 
 def test_letting_everything_out(client):
