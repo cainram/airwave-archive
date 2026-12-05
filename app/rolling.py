@@ -45,7 +45,9 @@ DEFAULT_START = 1
 MAX_START = 999
 MAX_AT_ONCE = 999        # "Release more now"
 MAX_SKIP = 99999
-EVERY = ("day", "weekdays", "weekend", "week", "days")
+# "demand": On demand (owner's idea, 2026-12-05): nothing comes out on its
+# own, only when you press "Release more now" on the feed's page.
+EVERY = ("demand", "day", "weekdays", "weekend", "week", "days")
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 DEFAULT_WEEKDAY = 5      # Saturday
 DEFAULT_DAYS = 2
@@ -145,6 +147,8 @@ def _local_day(feed: Feed, moment: datetime) -> date:
 
 def _is_release_day(feed: Feed, day: date) -> bool:
     every = feed.roll_every or "day"
+    if every == "demand":
+        return False
     if every == "weekdays":
         return day.weekday() < 5
     if every == "weekend":          # "Weekend Warrior" (owner's idea, 2026-11-22)
@@ -217,6 +221,8 @@ def schedule_words(feed: Feed) -> str:
     (Monday to Friday), every Saturday, every 3 days."""
     at = _time_of_day(feed).strftime("%I:%M %p").lstrip("0")
     every = feed.roll_every or "day"
+    if every == "demand":
+        return "On demand: episodes come out only when you release them"
     if every == "weekdays":
         often = "every weekday (Monday to Friday)"
     elif every == "weekend":
@@ -415,5 +421,5 @@ def status(session: Session, feed: Feed, episodes: list[Episode],
             "paused": feed.roll_paused, "skipped": len(skipped(session, feed)),
             "next_episode": queue[0] if queue else None,
             "next_when": when_words(feed, nxt, now) if nxt and queue else None,
-            "schedule": schedule_words(feed),
+            "schedule": schedule_words(feed), "on_demand": feed.roll_every == "demand",
             "started": feed.roll_checked_at is not None}
