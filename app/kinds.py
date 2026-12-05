@@ -30,6 +30,11 @@ class Kind:
     label: str      # as shown
     home: str       # its home page (the drop-down's link)
 
+    @property
+    def advanced(self) -> str:
+        """Its Advanced page (radio's is the original /advanced)."""
+        return "/advanced" if self.name == "radio" else f"{self.home}/advanced"
+
 
 KINDS = {
     "radio": Kind("radio", "Radio", "/radio"),
@@ -43,8 +48,9 @@ KIND_COOKIE = "airwave-kind"
 COOKIE_YEARS = 10
 
 # Pages every kind shares: they don't change which kind you're in. (Each
-# kind searches only itself: /search is radio's, /audiobooks/search books'.)
-SHARED = ("/settings", "/advanced", "/view", "/health",
+# kind searches only itself, and has its own Advanced page: /search and
+# /advanced are radio's, /audiobooks/search and /audiobooks/advanced books'.)
+SHARED = ("/settings", "/view", "/health",
           "/art", "/audio", "/listening", "/static", "/import-example.csv")
 
 

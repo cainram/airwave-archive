@@ -45,5 +45,7 @@
   </div>
 </form>
 
-<p class="advanced-link"><a class="button danger" href="/advanced">Advanced Tools</a></p>
+{# Each kind has its own Advanced page: this opens the one you're in. #}
+{% set here = kind_list | selectattr("name", "equalto", kind) | first %}
+<p class="advanced-link"><a class="button danger" href="{{ here.advanced }}">Advanced Tools for {{ here.label }}</a></p>
 {% endblock %}

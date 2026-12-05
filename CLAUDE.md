@@ -44,8 +44,11 @@ it. Airwave Archive exists to be the calm alternative. So:
   choose or configure.
 - **Behind-the-scenes tools** (maintenance, bulk fixes, diagnostics,
   anything that "needs to exist" but isn't part of everyday use) should
-  be suggested for the **Advanced page** (`/advanced`, reached from
-  Settings), not added to the everyday pages.
+  be suggested for the **Advanced page**, not added to the everyday
+  pages. Each kind has its own (owner's choice, 2026-12-03): radio's
+  `/advanced`, audiobooks' `/audiobooks/advanced`, podcasts'
+  `/podcasts/advanced`; Settings' "Advanced Tools" button opens the one
+  for the kind you're in.
 - The mobile version is stricter still: listening only.
 - **Built for collectors who curate** (owner, 2026-12-01): usually
   people add one series or book at a time and fill in pictures,

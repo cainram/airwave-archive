@@ -347,7 +347,8 @@ MANAGING_PAGES = {
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
     "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html",
-    "book_delete.html", "book_feed_picks.html", "book_about.html",
+    "book_delete.html", "book_feed_picks.html", "book_about.html", "books_advanced.html",
+    "podcasts_advanced.html",
 }
 
 
@@ -2330,8 +2331,9 @@ def all_episodes_with_files(session: Session) -> list[Episode]:
 
 @app.get("/advanced", response_class=HTMLResponse)
 def advanced_page(request: Request):
-    """Power-user tools that work on the whole library at once. Reached only
-    by typing the address: nothing links here (owner's request, 2026-11-07)."""
+    """Radio's Advanced page: power-user tools that work on the whole
+    library at once. Reached from Settings (Advanced Tools, while in
+    radio). Each kind has its own (audiobooks: /audiobooks/advanced)."""
     with Session(get_engine()) as session:
         files = session.scalar(select(func.count(AudioFile.id)).where(AudioFile.missing.is_(False)))
         episodes = session.scalar(select(func.count(Episode.id))
@@ -2340,6 +2342,37 @@ def advanced_page(request: Request):
     return render(request, "advanced.html", {"files": files, "episodes": episodes,
                                              "busy": tagwriting.busy(), "renaming": renaming.busy(),
                                              **convert_info})
+
+
+@app.get("/audiobooks/advanced", response_class=HTMLResponse)
+def audiobooks_advanced_page(request: Request, remade: int | None = None):
+    """Audiobooks' Advanced page: the files made for their podcast feeds."""
+    with Session(get_engine()) as session:
+        summary = bookfeeds.files_summary(session)
+    return render(request, "books_advanced.html", {"summary": summary, "remade": remade,
+                                                   "can_make": convert.available()})
+
+
+@app.get("/audiobooks/advanced/feed-files", response_class=HTMLResponse)
+def audiobooks_feed_files(request: Request):
+    """The feed files' box, asked for every few seconds while files are made."""
+    with Session(get_engine()) as session:
+        summary = bookfeeds.files_summary(session)
+    return templates.TemplateResponse(request, "_book_feed_files.html", {"summary": summary})
+
+
+@app.post("/audiobooks/advanced/remake")
+def audiobooks_remake_files(request: Request):
+    """Make every audiobook feed's files again, in the background."""
+    with Session(get_engine()) as session:
+        count = bookfeeds.remake_all(session)
+    return go_to(request, f"/audiobooks/advanced?remade={count}")
+
+
+@app.get("/podcasts/advanced", response_class=HTMLResponse)
+def podcasts_advanced_page(request: Request):
+    """Podcasts' Advanced page: nothing yet."""
+    return render(request, "podcasts_advanced.html", {})
 
 
 @app.get("/settings", response_class=HTMLResponse)
