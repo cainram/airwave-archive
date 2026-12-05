@@ -365,8 +365,8 @@ def test_a_few_ticked_are_written_straight_away(series):
 
 def test_the_advanced_page_is_only_reached_from_settings(series):
     page = series.get("/advanced").text
-    assert '<h2 class="advanced-group">These change your files</h2>' in page and "Use these with extreme caution." in page
-    assert page.index("Write details into every file") < page.index("This one doesn't</h2>") \
+    assert '<h2 class="advanced-group">These tools change your files</h2>' in page and "Use these with extreme caution." in page
+    assert page.index("Write details into every file") < page.index("These tools don't change your files</h2>") \
         < page.index("Export chosen series")
     assert 'href="/advanced/tags">Preview…' in page
     assert "15 files" in page                     # Suspense, Art Bell's 2 parts, 12 Escape
