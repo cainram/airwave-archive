@@ -69,11 +69,6 @@
         <a href="/feeds/{{ feed.id }}/picture">Change picture…</a>
         <a href="/feeds/{{ feed.id }}/new-link">New private link…</a>
         {% if rolling and rolling.started %}
-        {% if not rolling.paused %}
-        <form method="post" action="/feeds/{{ feed.id }}/pause">
-          <button type="submit" name="paused" value="1">Pause releases</button>
-        </form>
-        {% endif %}
         <a href="/feeds/{{ feed.id }}/all-at-once">Let everything out (All at once)…</a>
         {% endif %}
         {% if feed.published %}
@@ -107,7 +102,7 @@
   {% if not rolling.started %}
   <p><strong>Rolling.</strong> When it's published, the first {{ feed.roll_start or 0 }}
     episode{{ "" if feed.roll_start == 1 else "s" }} come{{ "s" if feed.roll_start == 1 else "" }} out
-    straight away, then the rest one at a time.</p>
+    straight away, then the rest {{ "when you release them" if rolling.on_demand else "one at a time" }}.</p>
   {% elif not rolling.waiting %}
   <p><strong>All {{ rolling.total }} episode{{ "" if rolling.total == 1 else "s" }} are out.</strong>
     {% if feed.series %}Episodes added to {{ feed.series }} later come out on the schedule.{% endif %}</p>
@@ -117,6 +112,7 @@
   {% else %}
   <p><strong>{{ rolling.out }} of {{ rolling.total }} out.</strong>
     {% if not feed.published %}It's a draft, so nothing more comes out until it's published again.
+    {% elif rolling.on_demand %}Next: <em>{{ rolling.next_episode.title or "Untitled" }}</em>, when you release it.
     {% elif rolling.next_when %}Next: <em>{{ rolling.next_episode.title or "Untitled" }}</em>, {{ rolling.next_when }}.{% endif %}</p>
   {% endif %}
   <p class="muted small">{{ rolling.schedule }}.{% if rolling.skipped %}
@@ -133,6 +129,12 @@
     <input name="count" type="number" min="1" max="{{ [rolling.waiting, max_at_once] | min }}" value="1"
            inputmode="numeric" aria-label="How many">
     <span class="muted small">of the {{ rolling.waiting }} waiting</span>
+  </form>
+  {% endif %}
+  {% if not mobile and rolling.started and not rolling.paused and not rolling.on_demand %}
+  <form class="release-more" method="post" action="/feeds/{{ feed.id }}/pause">
+    <button class="button" type="submit" name="paused" value="1">Pause releases</button>
+    <span class="muted small">Nothing more comes out on schedule until you resume.</span>
   </form>
   {% endif %}
 </section>
