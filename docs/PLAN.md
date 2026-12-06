@@ -1949,6 +1949,10 @@ Each step is something to see and try on its own, on a branch with a
    straight through). Books filed before get their marks from Rescan
    (which reads every file again), unless their one chapter's title was
    typed. Feeds already handled chapters inside a file.
+   Tried the same day: a feed sending the original M4B as it is (to save
+   the copy's space) played on the owner's iPhone, but Apple's Podcasts
+   showed **no chapters**. So M4B books get the MP3 copy with chapter
+   marks like any other book (owner's choice: keep the MP3s).
    *To change (owner, 2026-12-01), before step 4:* **separate inboxes**,
    one per kind, with the guessing kept only as a nudge ("These look
    like an audiobook", one click moves them to the Audiobooks inbox).
