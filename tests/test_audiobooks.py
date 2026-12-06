@@ -669,7 +669,8 @@ def test_a_feed_of_a_book(client):
         "Prologue", "Toward the Eternal Fires", "A Strange World"]
     # (The progress line replaces only itself, never the whole page.)
     assert 'hx-target="this" hx-swap="outerHTML"' in page or "ffmpeg isn't installed" in page
-    assert ('id="book-feed-making"' in page or "ffmpeg isn't installed" in page) and re.search(r'name="published" value="1"\s+disabled', page)
+    assert 'id="book-feed-making"' in page or "ffmpeg isn't installed" in page
+    assert ">Publish when ready</button>" in page or re.search(r'name="published" value="1"\s+disabled', page)
     # Only one feed per book; the book links it now.
     again = client.post(f"/audiobooks/books/{book_id}/feed", follow_redirects=False)
     assert again.headers["location"] == f"/audiobooks/feeds/{feed_id}"
@@ -972,6 +973,56 @@ def test_each_kind_has_its_own_advanced_page(client):
     assert 'href="/podcasts/advanced">Advanced Tools for Podcasts</a>' in client.get("/settings").text
     assert "Nothing here yet" in client.get("/podcasts/advanced").text
     assert "Use a computer" in client.get("/audiobooks/advanced", headers=PHONE).text
+
+
+def test_publish_when_ready(client, monkeypatch):
+    from app import bookfeeds, convert
+    from app.db import Feed
+    monkeypatch.setattr(convert, "available", lambda: True)
+    book_id, feed_page = a_book_with_a_feed(client)
+    feed_id = int(re.search(r"(\d+)", feed_page)[1])
+    page = client.get(feed_page).text
+    assert "press\n  <strong>Publish when ready</strong>" in page
+    assert 'value="ready">Publish when ready</button>' in page and 'value="1"' not in page
+    sent = client.post(f"/feeds/{feed_id}/publish", data={"published": "ready"}, follow_redirects=False)
+    assert sent.headers["location"] == f"/audiobooks/feeds/{feed_id}?published=ready"
+    page = client.get(sent.headers["location"]).text
+    assert "It'll publish itself as soon as the" in page and "Publishes itself when ready" in page
+    assert "Draft" in page
+    # Cancel: an ordinary draft again.
+    sent = client.post(f"/feeds/{feed_id}/publish", data={"published": "0"}, follow_redirects=False)
+    assert sent.headers["location"] == f"/audiobooks/feeds/{feed_id}"
+    assert "Publishes itself" not in client.get(sent.headers["location"]).text
+    # Once the builder has made the file, it publishes the feed.
+    client.post(f"/feeds/{feed_id}/publish", data={"published": "ready"})
+
+    def make(p, progress=None):
+        bookfeeds.made_folder().mkdir(parents=True, exist_ok=True)
+        (bookfeeds.made_folder() / p.name).write_bytes(b"mp3")
+    monkeypatch.setattr(bookfeeds, "make_file", make)
+    while bookfeeds.build_waiting(client.engine):
+        pass
+    with Session(client.engine) as session:
+        feed = session.get(Feed, feed_id)
+        assert feed.published and feed.published_at and not feed.publish_when_ready
+    page = client.get(feed_page.split("?")[0]).text
+    assert "Published" in page and "Publish when ready" not in page
+
+
+def test_publish_when_ready_with_the_file_already_made(client):
+    from app.db import Feed
+    ids = two_in_a_series(client)
+    sent = client.post("/audiobooks/series/feed", data={"name": "Pellucidar"}, follow_redirects=False)
+    feed_id = int(re.search(r"/audiobooks/feeds/(\d+)", sent.headers["location"])[1])
+    made_up_files(client, feed_id)
+    page = client.get(f"/audiobooks/feeds/{feed_id}").text
+    assert ">Publish</button>" in page and "Publish when ready" not in page
+    # (A page left open from before: published straight away.)
+    sent = client.post(f"/feeds/{feed_id}/publish", data={"published": "ready"}, follow_redirects=False)
+    assert sent.headers["location"] == f"/audiobooks/feeds/{feed_id}?published=yes"
+    with Session(client.engine) as session:
+        assert session.get(Feed, feed_id).published
+    assert ids
 
 
 def test_making_the_feed_files_again(client, monkeypatch):

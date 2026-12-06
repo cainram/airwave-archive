@@ -79,7 +79,8 @@ DB_FILENAME = "airwave.db"
 #  41: a description of each audiobook series (book_series_about table)
 #  42: genres for audiobooks (book_genres table)
 #  43: chapters marked inside a book's file, an M4B's (book_chapters.own_title)
-SCHEMA_VERSION = 43
+#  44: an audiobook feed published by itself once its files are made (feeds.publish_when_ready)
+SCHEMA_VERSION = 44
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -526,6 +527,9 @@ class Feed(Base):
     created_at: Mapped[datetime]   # UTC; episodes already there count as added then
     updated_at: Mapped[datetime]   # UTC
     published_at: Mapped[datetime | None]   # UTC
+    # An audiobook feed waiting for its files: published by itself once
+    # they're made ("Publish when ready", app/bookfeeds.py).
+    publish_when_ready: Mapped[bool] = mapped_column(default=False)
     # Rolling feeds (app/rolling.py): episodes come out on a schedule
     # instead of all at once. Each release is written down (FeedRelease).
     rolling: Mapped[bool] = mapped_column(default=False)
@@ -797,6 +801,9 @@ def _migrate(conn) -> None:
     # Version 28: feeds the app makes itself ("On this day").
     if "kind" not in feed_columns:
         conn.exec_driver_sql("ALTER TABLE feeds ADD COLUMN kind VARCHAR")
+    # Version 44: publishing an audiobook feed once its files are made.
+    if "publish_when_ready" not in feed_columns:
+        conn.exec_driver_sql("ALTER TABLE feeds ADD COLUMN publish_when_ready BOOLEAN NOT NULL DEFAULT 0")
     # Version 37: feeds of audiobooks.
     if "book_id" not in feed_columns:
         conn.exec_driver_sql("ALTER TABLE feeds ADD COLUMN book_id INTEGER"

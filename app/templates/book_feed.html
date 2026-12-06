@@ -8,9 +8,13 @@
 <nav class="back"><a class="button" href="/audiobooks/feeds">← All audiobook feeds</a></nav>
 
 {% if just_made %}
-<div class="notice success" role="status">Feed made. It's a draft for now: once the
-  {{ "book's file is" if feed.kind == "book" else "books' files are" }} ready (below), press
-  <strong>Publish</strong> to switch its address on, then add it on your iPhone.</div>
+<div class="notice success" role="status">Feed made. It's a draft for now: press
+  <strong>{{ "Publish when ready" if busy and can_make else "Publish" }}</strong> to switch its address on{% if busy and can_make %}
+  as soon as the {{ "book's file is" if feed.kind == "book" else "books' files are" }} made (below){% endif %},
+  then add it on your iPhone.</div>
+{% elif published_now == "ready" %}
+<div class="notice success" role="status">It'll publish itself as soon as the
+  {{ "book's file is" if feed.kind == "book" else "books' files are" }} made. You can leave this page meanwhile.</div>
 {% elif published_now == "yes" %}
 <div class="notice success" role="status">Published. Podcast apps can read it now: see below for
   how to add it on your iPhone.</div>
@@ -37,9 +41,18 @@
   </div>
   {% if not mobile %}
   <div class="actions">
+    {#- Publish once the files are made; while they're being made, "Publish
+        when ready" publishes it by itself the moment they're done. -#}
     {% if not feed.published %}
     <form method="post" action="/feeds/{{ feed.id }}/publish">
+      {% if feed.publish_when_ready and busy and can_make %}
+      <span class="muted small">Publishes itself when ready</span>
+      <button class="button" type="submit" name="published" value="0">Cancel</button>
+      {% elif busy and can_make %}
+      <button class="button primary" type="submit" name="published" value="ready">Publish when ready</button>
+      {% else %}
       <button class="button primary" type="submit" name="published" value="1"{% if not ready %} disabled{% endif %}>Publish</button>
+      {% endif %}
     </form>
     {% endif %}
     <details class="drop">

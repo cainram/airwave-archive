@@ -3715,10 +3715,28 @@ async def new_link(request: Request, feed_id: int):
 @app.post("/feeds/{feed_id}/publish")
 async def publish_feed(request: Request, feed_id: int):
     """Publish a feed (its address starts working) or take it back to a
-    draft (its address stops working; podcast apps keep what they have)."""
-    publish = str((await read_request_form(request)).get("published", "")) == "1"
+    draft (its address stops working; podcast apps keep what they have).
+    An audiobook feed can also be published "when ready" ("ready"), and
+    "0" cancels that."""
+    wanted = str((await read_request_form(request)).get("published", ""))
+    publish = wanted == "1"
     with Session(get_engine()) as session:
         feed = get_feed(session, feed_id)
+        # "Publish when ready" (an audiobook feed whose files are being
+        # made): now if they're made, else by itself once they are.
+        if wanted == "ready" and bookfeeds.is_it(feed) and not feed.published:
+            if bookfeeds.files_ready(session, feed):
+                publish = True
+            else:
+                feed.publish_when_ready = True
+                feed.updated_at = utcnow()
+                session.commit()
+                return go_to(request, f"{feed_page_url(feed)}?published=ready")
+        if feed.publish_when_ready and not publish and not feed.published:
+            feed.publish_when_ready = False      # (Cancel: it stays a draft)
+            session.commit()
+            return go_to(request, feed_page_url(feed))
+        feed.publish_when_ready = False
         if publish and not feed.published:
             feed.published_at = utcnow()
             rolling.start(session, feed)
