@@ -22,6 +22,13 @@
     if (box.matches('input[form="pick"]')) countTicked();
   });
 
+  // A tick box that saves as soon as it's clicked (Settings: which kinds
+  // of media to show).
+  document.addEventListener("change", function (event) {
+    const box = event.target.closest("[data-save-on-change]");
+    if (box && box.form) box.form.requestSubmit();
+  });
+
   // Upload: "Let me choose any file" turns off the window's file filter
   // (the app still checks what it's given).
   document.addEventListener("change", function (event) {

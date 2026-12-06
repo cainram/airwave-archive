@@ -1,13 +1,19 @@
 {# The kind-of-media drop-down, left of the dark-mode switch: shows the
-   kind you're in and lists all three, in the order set in Settings. Sent
+   kind you're in and lists the ones ticked in Settings, in their order.
+   With only one, there's no drop-down (an empty stand-in keeps its place
+   for htmx). Sent
    with every page (see _partial.html), so it always shows the right kind. #}
+{% if switch_list | length > 1 %}
 {% set current = kind_list | selectattr("name", "equalto", kind) | first %}
 <details id="kind-switch" class="drop kind-switch" data-kind="{{ kind }}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <summary class="button" aria-label="Kind of media: {{ current.label }}" title="Radio, audiobooks or podcasts">
     {{- current.label }} <span aria-hidden="true">▾</span></summary>
   <nav class="drop-list" aria-label="Kinds of media">
-    {% for item in kind_list %}
+    {% for item in switch_list %}
     <a href="{{ item.home }}"{% if item.name == kind %} aria-current="true"{% endif %}>{{ item.label }}</a>
     {% endfor %}
   </nav>
 </details>
+{% else %}
+<span id="kind-switch" hidden data-kind="{{ kind }}"{% if oob %} hx-swap-oob="true"{% endif %}></span>
+{% endif %}

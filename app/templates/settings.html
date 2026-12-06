@@ -6,15 +6,21 @@
 
 <section class="kind-order-section" aria-labelledby="kinds-heading">
   <h2 id="kinds-heading">Radio, audiobooks and podcasts</h2>
-  <p class="muted small">All three are always here. Put them in the order you like: the first is where
-    a new browser opens (after that, each browser opens on the one you used last), and the drop-down
-    at the top lists them in this order.</p>
+  <p class="muted small">Tick the ones you use and put them in the order you like. The first ticked is
+    where a new browser opens (after that, each browser opens on the one you used last), and the
+    drop-down at the top lists the ticked ones in this order.</p>
+  {% set first_shown = kinds_shown | first %}
   <form method="post" action="/settings/kinds">
     <ol class="kind-order">
       {% for item in kind_list %}
-      <li id="kind-{{ item.name }}">
+      {% set on = item.name in kinds_shown %}
+      <li id="kind-{{ item.name }}"{% if not on %} class="kind-hidden"{% endif %}>
+        <input type="checkbox" name="show" value="{{ item.name }}" data-save-on-change
+               aria-label="Show {{ item.label }}"{% if on %} checked{% endif %}
+               {%- if on and kinds_shown | length == 1 %} disabled title="At least one must stay ticked"{% endif %}>
+        {% if on and kinds_shown | length == 1 %}<input type="hidden" name="show" value="{{ item.name }}">{% endif %}
         <a href="{{ item.home }}">{{ item.label }}</a>
-        {% if loop.first %}<span class="muted small">opens first</span>{% endif %}
+        {% if item.name == first_shown %}<span class="muted small">opens first</span>{% endif %}
         <span class="kind-moves">
           <button class="button small-button" type="submit" name="move" value="{{ item.name }}:up"
                   aria-label="Move {{ item.label }} up"{% if loop.first %} disabled{% endif %}>↑</button>
@@ -25,6 +31,11 @@
       {% endfor %}
     </ol>
   </form>
+  {% if kinds_shown | length == 1 %}
+  <p class="notice">Only {{ (kind_list | selectattr("name", "equalto", first_shown) | first).label }} is ticked,
+    so there's no drop-down at the top. To get it back, come back here (the ⚙ cog, top right) and tick
+    another. At least one must stay ticked.</p>
+  {% endif %}
 </section>
 
 <h2>Podcast feeds</h2>

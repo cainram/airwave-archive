@@ -309,20 +309,21 @@ def inbox_waiting(kind: str = "radio") -> int:
         return 0
 
 
-def kind_order() -> list[str]:
-    """The kinds of media in the order set in Settings."""
+def kind_order() -> tuple[list[str], list[str]]:
+    """The kinds of media in the order set in Settings: all of them, and
+    the ones ticked to show."""
     try:
         with Session(get_engine()) as session:
-            return kinds.order(session)
+            return kinds.order(session), kinds.shown(session)
     except Exception:          # never let the top bar stop a page from showing
         log.exception("Couldn't read the order of the kinds")
-        return list(kinds.DEFAULT_ORDER)
+        return list(kinds.DEFAULT_ORDER), list(kinds.DEFAULT_ORDER)
 
 
 def landing_kind(request: Request) -> str:
     """The kind "/" opens on: the one this browser used last, else the
-    first in the Settings order."""
-    return kinds.landing(kind_order(), request.cookies.get(kinds.KIND_COOKIE))
+    first shown in the Settings order."""
+    return kinds.landing(kind_order()[1], request.cookies.get(kinds.KIND_COOKIE))
 
 
 # Mobile version (owner's choice, 2026-11-15): on a phone the app is for
@@ -377,11 +378,13 @@ def render(request: Request, template: str, context: dict, status_code: int = 20
     # Which kind of media this page is in (radio, audiobooks, podcasts):
     # it picks the menu and what the drop-down shows. A shared page (feeds,
     # the inbox, Settings…) stays in the kind this browser used last.
-    order = kind_order()
+    order, shown = kind_order()
     remembered = request.cookies.get(kinds.KIND_COOKIE)
     page_kind = context.get("kind") or kinds.for_path(request.url.path)
-    context["kind"] = page_kind or kinds.landing(order, remembered)
+    context["kind"] = page_kind or kinds.landing(shown, remembered)
     context["kind_list"] = [kinds.KINDS[name] for name in order]
+    context["kinds_shown"] = shown
+    context["switch_list"] = [kinds.KINDS[name] for name in kinds.switch_list(shown, context["kind"])]
     context.setdefault("inbox_waiting", inbox_waiting(context["kind"]))
     if context["mobile"] and template in MANAGING_PAGES:
         template, status_code = "desktop_only.html", 200
@@ -2388,9 +2391,16 @@ def settings_page(request: Request, saved: bool = False):
 @app.post("/settings/kinds", response_class=HTMLResponse)
 async def move_kind(request: Request):
     """Move a kind of media up or down the order ("move" is "radio:up",
-    "podcasts:down" and so on). Saved straight away."""
-    name, _, way = str((await read_request_form(request)).get("move", "")).partition(":")
+    "podcasts:down" and so on), or, without "move", show just the ticked
+    ones ("show"; at least one). Saved straight away."""
+    form = await read_request_form(request)
+    name, _, way = str(form.get("move", "")).partition(":")
     with Session(get_engine()) as session:
+        if not name:
+            if kinds.show_only(session, [str(v) for v in form.getlist("show")]):
+                session.commit()
+                return go_to(request, "/settings?saved=1#kinds-heading")
+            return go_to(request, "/settings")
         if kinds.move(session, name, up=way == "up"):
             session.commit()
     return go_to(request, f"/settings?saved=1#kind-{name}" if name in kinds.KINDS else "/settings")
