@@ -249,7 +249,8 @@ These come from the plan and should not be changed without the owner's OK:
   new feeds
 - `app/audiobooks.py`: audiobooks, in their own folder (`/audiobooks`):
   the folder layout (Author/Title, Author/Series/N - Title), scanning it,
-  chapter order, filing a book from the inbox (files sharing an album),
+  chapter order, chapters marked inside one file (an M4B's: a chapter is
+  a stretch of it), filing a book from the inbox (files sharing an album),
   where you are in each book, browsing by author, series and reader
   (authors' pictures and short biographies, series' descriptions),
   genres for books (their own list, apart from radio's), searching

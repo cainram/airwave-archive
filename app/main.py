@@ -1346,11 +1346,13 @@ def remove_book_cover(request: Request, book_id: int):
 
 def render_book_inbox(request: Request, album: str | None = None, rows: list[tuple[int, str, str]] | None = None,
                       values: dict | None = None, errors: dict | None = None, problem: str | None = None,
-                      problems=(), **notices):
+                      problems=(), typed_marks: dict[int, list[str]] | None = None, **notices):
     """The Audiobooks inbox. One waiting book is open as the filing form
     (``album``, else the first): its details (from the files' tags until
     typed), then a card for each chapter (its number and title, as typed:
-    ``rows`` of (file id, number, title)), like radio's inbox cards. Other
+    ``rows`` of (file id, number, title)), like radio's inbox cards; a
+    file with chapters marked inside (an M4B) has a title box for each
+    (``typed_marks``: file id -> titles as typed). Other
     books waiting are listed to switch to; other files can be added to the
     book. Files that look like radio recordings get a quiet line."""
     errors = errors or {}
@@ -1376,6 +1378,8 @@ def render_book_inbox(request: Request, album: str | None = None, rows: list[tup
         chosen = [(files[i], number, title) for i, number, title in rows]
         rest = [f for i, f in files.items() if i not in {r[0] for r in rows}]
         own = audiobooks.own_titles([f for f, _, _ in chosen])   # what an empty title becomes
+        for f, _, _ in chosen:       # (chapters marked inside a file: an M4B's)
+            f.marks = audiobooks.read_marks(inbox.item_path(INBOX_DIR, f.item))
         known = audiobooks.genres_in_use(session)
         suggested = audiobooks.tag_genres([f.item for f, _, _ in chosen])
         series_genres = audiobooks.series_genre_map(session)
@@ -1391,6 +1395,8 @@ def render_book_inbox(request: Request, album: str | None = None, rows: list[tup
         "problems": list(problems), "upload_accept": inbox.upload_accept(),
         "album": album, "values": values, "errors": errors, "problem": problem,
         "chosen": chosen, "rest": rest, "folder": folder, "own": own,
+        "typed_marks": typed_marks or {},
+        "chapter_count": sum(len(f.marks) or 1 for f, _, _ in chosen),
         "known": known, "suggested": suggested, "series_genres": series_genres,
         "seconds": sum(f.item.duration_seconds or 0 for f, _, _ in chosen),
         "folder_ready": AUDIOBOOKS_DIR.is_dir(), **notices,
@@ -1406,6 +1412,7 @@ class _InboxFile:
         self.tag_title, self.tag_track = tags.get("title"), tags.get("track")
         self.title = audiobooks.chapter_title(self)
         self.playable = audiobooks.is_book_file(item.name) and not convert.needs_converting(item.name)
+        self.marks: list = []      # chapters marked inside it (read for the filing form)
 
 
 @app.get("/audiobooks/inbox/book")
@@ -1428,6 +1435,8 @@ async def inbox_file_book(request: Request):
     rows, chapter_errors = audiobooks.typed_chapters(form, form_ids(form, "ids"))
     values, errors = audiobooks.read_form(form)
     leave, add = form_ids(form, "leave"), form_ids(form, "add")
+    typed_marks = {i: [" ".join(str(t).split())[:audiobooks.MAX_DETAIL] for t in form.getlist(f"mark-{i}")]
+                   for i, _, _ in rows if form.getlist(f"mark-{i}")}
     if leave or add or form.get("refresh"):
         rows = [r for r in rows if r[0] not in leave]
         with Session(get_engine()) as session:
@@ -1435,35 +1444,35 @@ async def inbox_file_book(request: Request):
                                                                 InboxItem.kind == "audiobooks")):
                 if item.id not in {r[0] for r in rows}:
                     rows.append((item.id, "", audiobooks.without_numbers([_InboxFile(item).title])[0]))
-        return render_book_inbox(request, album, rows, values, chapter_errors)
+        return render_book_inbox(request, album, rows, values, chapter_errors, typed_marks=typed_marks)
     errors.update(chapter_errors)
     if not rows:
         errors["ids"] = "Add at least one file to the book."
     if errors:
-        return render_book_inbox(request, album, rows, values, errors)
+        return render_book_inbox(request, album, rows, values, errors, typed_marks=typed_marks)
     try:
         with Session(get_engine()) as session:
             wanted = {r[0] for r in rows}
             items = list(session.scalars(select(InboxItem).where(InboxItem.id.in_(wanted),
                                                                  InboxItem.kind == "audiobooks")))
             if len(items) != len(wanted):
-                return render_book_inbox(request, album, rows, values,
+                return render_book_inbox(request, album, rows, values, typed_marks=typed_marks,
                                         problem="Some of those files aren't in the inbox any more.")
             book = audiobooks.file_from_inbox(session, INBOX_DIR, AUDIOBOOKS_DIR, items, values, art_dir(),
-                                              [(i, title) for i, _, title in rows])
+                                              [(i, title) for i, _, title in rows], typed_marks)
             session.commit()
             book_id = book.id
     except audiobooks.BookFolderTaken as taken:
-        return render_book_inbox(request, album, rows, values, problem=(
+        return render_book_inbox(request, album, rows, values, typed_marks=typed_marks, problem=(
             f"There's already a book in the folder “{taken}”. Change the title or author, "
             "or put it in a series."))
     except audiobooks.CantFile as odd:
-        return render_book_inbox(request, album, rows, values, problem=(
+        return render_book_inbox(request, album, rows, values, typed_marks=typed_marks, problem=(
             f"“{odd}” can't go into a book yet: only files a browser can play (MP3, M4A, M4B…). "
             "Leave it out."))
     except OSError as error:
         log.exception("Couldn't file a book")
-        return render_book_inbox(request, album, rows, values, problem=(
+        return render_book_inbox(request, album, rows, values, typed_marks=typed_marks, problem=(
             "The book couldn't be put in the audiobooks folder. Is the folder set up "
             f"(see the install guide)? ({error.strerror or error})"))
     return go_to(request, f"/audiobooks/books/{book_id}?added=1")

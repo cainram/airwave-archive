@@ -172,8 +172,8 @@ def test_a_book_page(client):
     big = page.split('class="play-button button primary"')[1].split("</button>")[0]
     queue = re.search(r'data-queue="([^"]+)"', big).group(1).split()
     assert len(queue) == 3 and all(q.startswith("/audiobooks/files/") for q in queue)
-    labels = json.loads(re.search(r'data-labels="([^"]+)"', big).group(1).replace("&#34;", '"'))
-    assert labels == ["Prologue", "Toward the Eternal Fires", "A Strange World"]
+    marks = json.loads(re.search(r'data-marks="([^"]+)"', big).group(1).replace("&#34;", '"'))
+    assert marks == [[0, 0.0, "Prologue"], [1, 0.0, "Toward the Eternal Fires"], [2, 0.0, "A Strange World"]]
     assert "data-episode" not in big                     # (no place-keeping yet: 2b)
     # A chapter's button plays from that chapter on.
     third = page.split('aria-label="Play from A Strange World"')[1].split("</button>")[0]

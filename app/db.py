@@ -78,7 +78,8 @@ DB_FILENAME = "airwave.db"
 #  40: a few lines about each audiobook author (author_about table)
 #  41: a description of each audiobook series (book_series_about table)
 #  42: genres for audiobooks (book_genres table)
-SCHEMA_VERSION = 42
+#  43: chapters marked inside a book's file, an M4B's (book_chapters.own_title)
+SCHEMA_VERSION = 43
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -453,8 +454,8 @@ class BookFile(Base):
 
 
 class BookChapter(Base):
-    """A chapter: a whole file (LibriVox: one file per chapter), or later a
-    stretch of one (an M4B file with chapters inside)."""
+    """A chapter: a whole file (LibriVox: one file per chapter), or a
+    stretch of one (an M4B file with chapters marked inside)."""
 
     __tablename__ = "book_chapters"
 
@@ -465,9 +466,21 @@ class BookChapter(Base):
     file_id: Mapped[int] = mapped_column(ForeignKey("book_files.id", ondelete="CASCADE"), index=True)
     start_seconds: Mapped[float] = mapped_column(default=0.0)
     end_seconds: Mapped[float | None]    # None: to the end of the file
+    own_title: Mapped[str | None]        # a marked chapter's title in the file (an empty title goes back to it)
 
     book: Mapped[Book] = relationship(back_populates="chapters")
     file: Mapped[BookFile] = relationship(lazy="joined")
+
+    @property
+    def marked(self) -> bool:
+        """A stretch of its file (one of the chapters marked inside it)."""
+        return self.own_title is not None
+
+    @property
+    def seconds(self) -> float:
+        """How long the chapter is."""
+        end = self.end_seconds if self.end_seconds is not None else (self.file.duration_seconds or 0)
+        return max(0.0, end - (self.start_seconds or 0))
 
 
 class BookListening(Base):
@@ -816,6 +829,9 @@ def _migrate(conn) -> None:
     # Version 33: a cover uploaded for a book.
     if "cover_hash" not in _columns(conn, "books"):
         conn.exec_driver_sql("ALTER TABLE books ADD COLUMN cover_hash VARCHAR")
+    # Version 43: chapters marked inside a book's file.
+    if "own_title" not in _columns(conn, "book_chapters"):
+        conn.exec_driver_sql("ALTER TABLE book_chapters ADD COLUMN own_title VARCHAR")
     # Version 39: the year a book was first published.
     if "year" not in _columns(conn, "books"):
         conn.exec_driver_sql("ALTER TABLE books ADD COLUMN year INTEGER")

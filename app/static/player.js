@@ -6,8 +6,10 @@
 //
 // An episode made of several files has a `data-queue` (the files' web
 // addresses, in order): when one part ends, the next one starts. An
-// audiobook plays its chapters the same way, with their names in
-// `data-labels` (a JSON list) shown under the title.
+// audiobook plays its files the same way, with its chapters in
+// `data-marks` (a JSON list of [file's place in the queue, seconds into
+// it, title]): the chapter playing is shown under the title. An M4B is
+// one file with every chapter marked in it.
 //
 // Continue listening: while an episode plays, its place is sent to the app
 // every few seconds and when paused (`/listening/<episode>`; a button can
@@ -33,7 +35,8 @@
   let current = null; // the Play button's recording (first in its queue)
   let queue = [];      // web addresses still to play, in order
   let numbers = [];    // their part numbers
-  let labels = [];     // or their names (an audiobook's chapters), shown instead
+  let marks = [];      // an audiobook's chapters: [queue place, seconds, title]
+  let shownMark = "";  // the chapter title showing
   let index = 0;       // which one is playing
   let parts = 0;       // how many parts the episode has (0 = just one file)
   let info = {};       // title, link, subtitle of what's playing
@@ -105,7 +108,7 @@
     queue = words(button.dataset.queue);
     if (!queue.length) queue = [current];
     numbers = words(button.dataset.numbers);
-    try { labels = JSON.parse(button.dataset.labels || "[]"); } catch (e) { labels = []; }
+    try { marks = JSON.parse(button.dataset.marks || "[]"); } catch (e) { marks = []; }
     parts = Number(button.dataset.parts || 0);
     info = {
       title: button.dataset.title,
@@ -116,25 +119,40 @@
     art.hidden = true;
     if (info.art) art.src = info.art; else art.removeAttribute("src");
     const place = startingPlace(button);
-    show(place.index);
+    show(place.index, place.at);
     startAt = place.at;
     bar.hidden = false;
     document.body.classList.add("has-player");
   }
 
+  // The audiobook chapter playing: the last to start by now.
+  function markNow(at) {
+    let found = "";
+    marks.forEach(function (m) {
+      if (m[0] < index || (m[0] === index && m[1] <= at + 0.5)) found = m[2];
+    });
+    return found;
+  }
+
   // Put part number `i` of the queue in the player.
-  function show(i) {
+  function show(i, at) {
     index = i;
     audio.src = queue[i];
-    let sub = info.subtitle;
-    if (labels[i]) {
-      sub = sub ? labels[i] + " · " + sub : labels[i];
-    } else if (parts > 1) {
-      const part = "Part " + (numbers[i] || i + 1) + " of " + parts;
-      sub = sub ? part + " · " + sub : part;
-    }
     title.textContent = info.title;
     title.href = info.href;
+    showSubtitle(at || 0);
+  }
+
+  // The line under the title: the chapter (or part) and the subtitle.
+  function showSubtitle(at) {
+    let sub = info.subtitle;
+    shownMark = markNow(at);
+    if (shownMark) {
+      sub = sub ? shownMark + " · " + sub : shownMark;
+    } else if (parts > 1) {
+      const part = "Part " + (numbers[index] || index + 1) + " of " + parts;
+      sub = sub ? part + " · " + sub : part;
+    }
     subtitle.textContent = sub;
     // Lets phones show the title on the lock screen.
     if ("mediaSession" in navigator && window.MediaMetadata) {
@@ -188,6 +206,8 @@
   });
   audio.addEventListener("timeupdate", function () {
     if (!audio.paused && Date.now() - lastSaved > SAVE_EVERY) save(false);
+    // On into the next chapter inside the file (an M4B's): show its title.
+    if (marks.length && startAt === 0 && markNow(audio.currentTime) !== shownMark) showSubtitle(audio.currentTime);
   });
   audio.addEventListener("emptied", showTime);
   seek.addEventListener("input", function () { dragging = true; showTime(); });

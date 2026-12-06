@@ -22,9 +22,11 @@
     title in its file.</p>
   {% for c in book.chapters %}
   {% set typed = chapters.get(c.id) %}
-  {{ chapter_card(c.id, c.file.name, c.file.duration_seconds, typed[0] if typed else loop.index,
+  {{ chapter_card(c.id, c.file.name, c.seconds, typed[0] if typed else loop.index,
                   typed[1] if typed else c.title, errors, size=c.file.size_bytes,
-                  src=none if c.file.missing else "/audiobooks/files/" ~ c.file_id ~ "/audio",
+                  starts=c.start_seconds if c.marked else none, placeholder=c.own_title or "",
+                  src=none if c.file.missing else "/audiobooks/files/" ~ c.file_id ~ "/audio"
+                      ~ ("#t=" ~ c.start_seconds if c.marked and c.start_seconds else ""),
                   problem="Its file can't be found." if c.file.missing else none) }}
   {% endfor %}
   {% endif %}
