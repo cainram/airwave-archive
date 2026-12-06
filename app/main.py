@@ -3139,9 +3139,12 @@ def book_feed_state(session: Session, feed: Feed) -> dict:
         bookfeeds.wake()
     failed = [r for r in rows if r["making"] and r["making"].error]
     busy = [r for r in rows if r["plan"] and not r["current"] and not (r["making"] and r["making"].error)]
+    now_making = next((r for r in busy if r["making"]), None)
     return {"rows": rows, "failed": failed, "busy": busy,
             "ready": sum(1 for r in rows if r["made"]), "can_make": convert.available(),
-            "now_making": next((r for r in busy if r["making"]), None)}
+            "now_making": now_making,
+            # (one file is made at a time: another book's may be ahead)
+            "ahead": bookfeeds.making_now(session) if busy and now_making is None else None}
 
 
 @app.get("/audiobooks/feeds/new", response_class=HTMLResponse)

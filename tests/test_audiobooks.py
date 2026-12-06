@@ -1009,6 +1009,19 @@ def test_publish_when_ready(client, monkeypatch):
     assert "Published" in page and "Publish when ready" not in page
 
 
+def test_waiting_for_another_books_file(client):
+    from app import bookfeeds
+    ids = two_in_a_series(client)
+    sent = client.post(f"/audiobooks/books/{ids['Emma']}/feed", follow_redirects=False)
+    feed_id = int(re.search(r"/audiobooks/feeds/(\d+)", sent.headers["location"])[1])
+    bookfeeds.STATUS[ids["Pellucidar"]] = bookfeeds.Status("whatever", progress=0.45)
+    try:
+        box = client.get(f"/audiobooks/feeds/{feed_id}/making").text
+        assert "Waiting: the file of “Pellucidar” is being made first (45%)." in box
+    finally:
+        bookfeeds.STATUS.clear()
+
+
 def test_publish_when_ready_with_the_file_already_made(client):
     from app.db import Feed
     ids = two_in_a_series(client)

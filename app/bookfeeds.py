@@ -537,6 +537,15 @@ def files_summary(session: Session) -> FilesSummary:
                         waiting=waiting, failed=failed, making=making)
 
 
+def making_now(session: Session) -> tuple[str, float] | None:
+    """The book whose file is being made right now (title, progress), for
+    a page waiting its turn: one file is made at a time."""
+    for book_id, found in list(STATUS.items()):
+        if found.busy and (book := session.get(Book, book_id)) is not None:
+            return book.title, found.progress
+    return None
+
+
 def remake_all(session: Session) -> int:
     """Make every feed's book files again (one at a time, in the
     background). Each old file is sent until its new one is ready."""
