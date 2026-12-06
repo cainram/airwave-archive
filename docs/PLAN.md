@@ -1953,6 +1953,13 @@ Each step is something to see and try on its own, on a branch with a
    the copy's space) played on the owner's iPhone, but Apple's Podcasts
    showed **no chapters**. So M4B books get the MP3 copy with chapter
    marks like any other book (owner's choice: keep the MP3s).
+   **Publish when ready** (owner's request, 2026-12-06; database
+   version 44, `feeds.publish_when_ready`): while an audiobook feed's
+   files are being made, its button says "Publish when ready" instead of
+   a greyed-out "Publish". Pressed, the feed publishes itself the moment
+   the last file is made ("Publishes itself when ready", with Cancel); a
+   book whose file failed doesn't hold the others up. Waiting on the page
+   instead, it reloads when they're done and the button says "Publish".
    *To change (owner, 2026-12-01), before step 4:* **separate inboxes**,
    one per kind, with the guessing kept only as a nudge ("These look
    like an audiobook", one click moves them to the Audiobooks inbox).

@@ -3139,9 +3139,12 @@ def book_feed_state(session: Session, feed: Feed) -> dict:
         bookfeeds.wake()
     failed = [r for r in rows if r["making"] and r["making"].error]
     busy = [r for r in rows if r["plan"] and not r["current"] and not (r["making"] and r["making"].error)]
+    now_making = next((r for r in busy if r["making"]), None)
     return {"rows": rows, "failed": failed, "busy": busy,
             "ready": sum(1 for r in rows if r["made"]), "can_make": convert.available(),
-            "now_making": next((r for r in busy if r["making"]), None)}
+            "now_making": now_making,
+            # (one file is made at a time: another book's may be ahead)
+            "ahead": bookfeeds.making_now(session) if busy and now_making is None else None}
 
 
 @app.get("/audiobooks/feeds/new", response_class=HTMLResponse)
@@ -3715,10 +3718,28 @@ async def new_link(request: Request, feed_id: int):
 @app.post("/feeds/{feed_id}/publish")
 async def publish_feed(request: Request, feed_id: int):
     """Publish a feed (its address starts working) or take it back to a
-    draft (its address stops working; podcast apps keep what they have)."""
-    publish = str((await read_request_form(request)).get("published", "")) == "1"
+    draft (its address stops working; podcast apps keep what they have).
+    An audiobook feed can also be published "when ready" ("ready"), and
+    "0" cancels that."""
+    wanted = str((await read_request_form(request)).get("published", ""))
+    publish = wanted == "1"
     with Session(get_engine()) as session:
         feed = get_feed(session, feed_id)
+        # "Publish when ready" (an audiobook feed whose files are being
+        # made): now if they're made, else by itself once they are.
+        if wanted == "ready" and bookfeeds.is_it(feed) and not feed.published:
+            if bookfeeds.files_ready(session, feed):
+                publish = True
+            else:
+                feed.publish_when_ready = True
+                feed.updated_at = utcnow()
+                session.commit()
+                return go_to(request, f"{feed_page_url(feed)}?published=ready")
+        if feed.publish_when_ready and not publish and not feed.published:
+            feed.publish_when_ready = False      # (Cancel: it stays a draft)
+            session.commit()
+            return go_to(request, feed_page_url(feed))
+        feed.publish_when_ready = False
         if publish and not feed.published:
             feed.published_at = utcnow()
             rolling.start(session, feed)

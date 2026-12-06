@@ -458,6 +458,7 @@ def build_waiting(engine: Engine) -> bool:
 
     try:
         make_file(todo, progress)
+        publish_ready(engine)     # (before the feed's page sees the file done)
         STATUS.pop(todo.book_id, None)
     except Exception as error:   # noqa: BLE001 (any failure is shown on the feed's page)
         log.exception("Couldn't make the file of book %s", todo.book_id)
@@ -465,6 +466,43 @@ def build_waiting(engine: Engine) -> bool:
     finally:
         REMAKE.discard(todo.book_id)
     return True
+
+
+def files_ready(session: Session, feed: Feed) -> bool:
+    """Whether every book in the feed has its file made (and up to date):
+    at least one, and none still to make (one that failed waits for "Try
+    again", so it doesn't hold the others up)."""
+    made = False
+    for e in episodes(session, feed):
+        p = plan(e.book)
+        if p is None:
+            continue
+        if not up_to_date(e.book):
+            found = STATUS.get(e.book.id)
+            if not (found and found.fingerprint == p.fingerprint and found.error):
+                return False
+        made |= ready_file(e.book) is not None
+    return made
+
+
+def publish(feed: Feed) -> None:
+    """Switch the feed's address on."""
+    if not feed.published:
+        feed.published_at = utcnow()
+    feed.published, feed.publish_when_ready = True, False
+    feed.updated_at = utcnow()
+
+
+def publish_ready(engine: Engine) -> None:
+    """Publish the feeds waiting to be published ("Publish when ready")
+    whose files are all made now."""
+    with Session(engine) as session:
+        for feed in session.scalars(select(Feed).where(Feed.publish_when_ready.is_(True))):
+            if feed.published:
+                feed.publish_when_ready = False
+            elif files_ready(session, feed):
+                publish(feed)
+        session.commit()
 
 
 # ------------------------------------------------- the Advanced page's view
@@ -497,6 +535,15 @@ def files_summary(session: Session) -> FilesSummary:
             waiting += 1
     return FilesSummary(books=len(wanted), files=len(made), size=sum(p.stat().st_size for p in made),
                         waiting=waiting, failed=failed, making=making)
+
+
+def making_now(session: Session) -> tuple[str, float] | None:
+    """The book whose file is being made right now (title, progress), for
+    a page waiting its turn: one file is made at a time."""
+    for book_id, found in list(STATUS.items()):
+        if found.busy and (book := session.get(Book, book_id)) is not None:
+            return book.title, found.progress
+    return None
 
 
 def remake_all(session: Session) -> int:

@@ -5,6 +5,7 @@
      hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML">
   {% if now_making %}<strong>Making {{ "the book's file" if total == 1 else "the file of “" ~ now_making.book.title ~ "”" }}…
     {{ (now_making.making.progress * 100) | round | int }}%</strong>
+  {% elif ahead %}<strong>Waiting: the file of “{{ ahead[0] }}” is being made first ({{ (ahead[1] * 100) | round | int }}%).</strong>
   {% else %}<strong>Waiting to make {{ "the book's file" if total == 1 else "the books' files" }}…</strong>{% endif %}
   <progress max="100" value="{{ ((now_making.making.progress if now_making else 0) * 100) | round | int }}"></progress>
   <p class="muted small">{% if total > 1 %}{{ total - busy | length }} of {{ total }} ready. {% endif %}Each book's
