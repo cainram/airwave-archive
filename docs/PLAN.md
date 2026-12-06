@@ -1933,6 +1933,26 @@ Each step is something to see and try on its own, on a branch with a
    against every folder of the owner's library: no radio folder was
    taken for a book, and both LibriVox books were found. Not yet: M4B
    books tried for real (none yet); podcasts.
+   *M4B tried for real (2026-12-06, LibriVox's* The Adventures of
+   Sherlock Holmes*, one 10-hour file with 12 chapters marked inside):*
+   radio's inbox spotted it as a book, but the app didn't read the marks,
+   so it would have been one 10-hour chapter. Now (database version 43,
+   `book_chapters.own_title`) a file with chapters marked inside (M4B,
+   M4A, MP4; LibriVox's MP3s are never looked inside, to keep filing
+   quick) gets a chapter for each: a stretch of the file. The filing
+   form lists them in the file's card, each with a title box (numbers
+   taken off as usual); the book's page plays from any of them; the
+   player's line under the title follows the chapter as the file plays;
+   your place, "heard" ticks and the time left work as before; the edit
+   page shows where each starts, and an emptied title goes back to the
+   file's own. A file's chapters stay together in their order (it plays
+   straight through). Books filed before get their marks from Rescan
+   (which reads every file again), unless their one chapter's title was
+   typed. Feeds already handled chapters inside a file.
+   Tried the same day: a feed sending the original M4B as it is (to save
+   the copy's space) played on the owner's iPhone, but Apple's Podcasts
+   showed **no chapters**. So M4B books get the MP3 copy with chapter
+   marks like any other book (owner's choice: keep the MP3s).
    *To change (owner, 2026-12-01), before step 4:* **separate inboxes**,
    one per kind, with the guessing kept only as a nudge ("These look
    like an audiobook", one click moves them to the Audiobooks inbox).

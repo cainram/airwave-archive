@@ -46,8 +46,12 @@
 {#- One chapter as a card, like the inbox's: a Play button, the file's
     name and length, and its number and title to type. `id` names the
     fields (number-<id>, title-<id>); `leave` adds a "Leave out" button. -#}
+{#- A chapter's card (the inbox's filing form, the edit page). `marks`:
+    the chapters marked inside the file (an M4B's), each with its own
+    title box (`typed`: the titles as typed), instead of the file's one.
+    `starts`: where a marked chapter starts in its file (the edit page). -#}
 {% macro chapter_card(id, name, seconds, number, title, errors, src=none, size=none,
-                      placeholder="", leave=false, problem=none) %}
+                      placeholder="", leave=false, problem=none, marks=none, typed=none, starts=none) %}
 <section class="review-card book-chapter{% if errors['number-' ~ id] or problem %} has-error{% endif %}">
   <input type="hidden" name="{{ 'ids' if leave else 'chapters' }}" value="{{ id }}">
   <div class="review-file inbox-file">
@@ -59,7 +63,7 @@
     </button>
     {% endif %}
     <span>{{ name }}</span>
-    <span class="muted small">{{ seconds | duration }}{% if size %} · {{ size | size }}{% endif %}</span>
+    <span class="muted small">{% if starts is not none %}from {{ starts | duration }} · {% endif %}{{ seconds | duration }}{% if size and starts is none %} · {{ size | size }}{% endif %}</span>
   </div>
   <div class="review-fields chapter-fields">
     <div class="review-field">
@@ -68,12 +72,24 @@
              {% if errors['number-' ~ id] %}aria-invalid="true" aria-describedby="number-{{ id }}-error"{% endif %}>
       {% if errors['number-' ~ id] %}<p id="number-{{ id }}-error" class="field-error">{{ errors['number-' ~ id] }}</p>{% endif %}
     </div>
+    {% if not marks %}
     <div class="review-field">
       <label for="title-{{ id }}">Title</label>
       <input id="title-{{ id }}" name="title-{{ id }}" type="text" maxlength="200" value="{{ title }}"
              {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}>
     </div>
+    {% endif %}
   </div>
+  {% if marks %}
+  <p class="muted small">{{ marks | length }} chapters are marked inside this file:</p>
+  <ol class="marked-chapters">
+    {% for m in marks %}
+    <li><span class="muted small">{{ m.start | duration }}</span>
+      <input name="mark-{{ id }}" type="text" maxlength="200" aria-label="Title of chapter {{ loop.index }}"
+             value="{{ typed[loop.index0] if typed and loop.index0 < typed | length else m.title }}" placeholder="{{ m.title }}"></li>
+    {% endfor %}
+  </ol>
+  {% endif %}
   {% if problem %}<p class="field-error">{{ problem }}</p>{% endif %}
   {% if leave %}
   <div class="form-buttons">

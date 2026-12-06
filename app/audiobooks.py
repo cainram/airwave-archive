@@ -30,8 +30,10 @@ book's folder.
 
 from __future__ import annotations
 
+import json
 import math
 import re
+import subprocess
 import threading
 import time
 from collections import Counter, defaultdict
@@ -152,6 +154,70 @@ def own_titles(files: list) -> dict:
     return dict(zip([f.id for f in files], without_numbers([chapter_title(f) for f in files])))
 
 
+# Files that may have chapters marked inside (an M4B, mostly). MP3s can
+# too, but LibriVox's never do: looking inside each would slow filing.
+MARKED_KINDS = (".m4b", ".m4a", ".mp4")
+MARKS_SECONDS = 60
+
+
+@dataclass
+class Mark:
+    """A chapter marked inside a file."""
+    start: float
+    end: float | None
+    title: str
+
+
+def read_marks(path: Path | None) -> list[Mark]:
+    """The chapters marked inside a file (an M4B's), with their titles
+    tidied as chapter titles are ("01 - A Scandal in Bohemia" -> "A Scandal
+    in Bohemia"). Empty unless there are at least two: one mark is just the
+    whole file."""
+    if path is None or path.suffix.lower() not in MARKED_KINDS:
+        return []
+    marks = []
+    for n, c in enumerate(_marks_inside(path), start=1):
+        try:
+            start, end = float(c.get("start_time") or 0), float(c.get("end_time") or 0) or None
+        except (TypeError, ValueError):
+            continue
+        title = " ".join(str((c.get("tags") or {}).get("title") or "").split())[:MAX_DETAIL]
+        marks.append(Mark(start, end, title or f"Chapter {n}"))
+    marks.sort(key=lambda m: m.start)
+    if len(marks) < 2:
+        return []
+    for mark, title in zip(marks, without_numbers([m.title for m in marks])):
+        mark.title = title or mark.title
+    return marks
+
+
+def _marks_inside(path: Path) -> list[dict]:
+    """ffprobe's list of the chapters marked inside a file (empty if it
+    can't say)."""
+    ffprobe = convert.ffprobe_path()
+    if ffprobe is None:
+        return []
+    try:
+        done = subprocess.run([ffprobe, "-v", "error", "-print_format", "json", "-show_chapters", str(path)],
+                              capture_output=True, timeout=MARKS_SECONDS, check=False)
+        return json.loads(done.stdout or b"{}").get("chapters") or []
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return []
+
+
+def marked_chapters(f: BookFile, marks: list[Mark]) -> list[BookChapter]:
+    """A chapter for each mark inside the file (the last runs to its end)."""
+    return [BookChapter(title=m.title, own_title=m.title, file_id=f.id, position=0,
+                        start_seconds=m.start, end_seconds=None if i == len(marks) - 1 else m.end)
+            for i, m in enumerate(marks)]
+
+
+def own_title(chapter: BookChapter, own: dict) -> str:
+    """What an empty chapter title goes back to: a marked chapter's title in
+    the file, else the file's own (``own``: from ``own_titles``)."""
+    return chapter.own_title if chapter.marked else own.get(chapter.file_id, chapter.title)
+
+
 def is_book_file(name: str) -> bool:
     """Audio a browser can play (files that need converting are left out
     for now)."""
@@ -184,6 +250,7 @@ def _sync_book(session: Session, book: Book, root: Path, entries: list, picture,
     """Bring one book's files and chapters in step with its folder."""
     rows = {f.name: f for f in book.files}
     seen = set()
+    read = set()          # (the files read this time, by id once saved)
     changed = False
     for path, stat in entries:
         seen.add(path.name)
@@ -197,6 +264,7 @@ def _sync_book(session: Session, book: Book, root: Path, entries: list, picture,
         _read_file(row, path, stat, art_dir)
         result.files += 1
         changed = True
+        read.add(row)
     for name, row in rows.items():
         if name not in seen and not row.missing:
             row.missing = True
@@ -205,17 +273,34 @@ def _sync_book(session: Session, book: Book, root: Path, entries: list, picture,
     if not changed and book.chapters:
         return
     session.flush()
-    # Chapters: one per file. Chapters already there keep their order and
-    # titles (they may have been typed); new files go after them, in
-    # listening order.
-    by_file = {c.file_id: c for c in book.chapters}
+    read = {row.id for row in read}
+    # Chapters: one per file, or one per chapter marked inside it (an
+    # M4B's). Chapters already there keep their order and titles (they may
+    # have been typed); new files go after them, in listening order. A file
+    # read again that's still one chapter, untouched, gets its marks (so
+    # Rescan finds them in books filed before the app read them).
+    paths = {path.name: path for path, _ in entries}
+    by_file = defaultdict(list)
+    for c in book.chapters:
+        by_file[c.file_id].append(c)
     chapters = sorted(book.chapters, key=lambda c: c.position)
     titles = own_titles(list(book.files))
     for f in in_order(list(book.files)):
         if f.id not in by_file:
-            chapter = BookChapter(title=titles[f.id], file_id=f.id, position=0)
-            book.chapters.append(chapter)
-            chapters.append(chapter)
+            marks = read_marks(paths.get(f.name))
+            new = marked_chapters(f, marks) if marks else [BookChapter(title=titles[f.id], file_id=f.id, position=0)]
+            book.chapters.extend(new)
+            chapters.extend(new)
+        elif f.id in read and len(by_file[f.id]) == 1 and not by_file[f.id][0].marked \
+                and by_file[f.id][0].title in (titles[f.id], chapter_title(f)):
+            marks = read_marks(paths.get(f.name))
+            if marks:
+                old = by_file[f.id][0]
+                new = marked_chapters(f, marks)
+                at = chapters.index(old)
+                chapters[at:at + 1] = new
+                book.chapters.remove(old)
+                book.chapters.extend(new)
     for position, chapter in enumerate(chapters, start=1):
         chapter.position = position
     # The cover: a picture file in the folder (cover.jpg...), else one
@@ -622,17 +707,29 @@ def edit_details(book: Book, values: dict) -> None:
 
 def set_chapters(book: Book, wanted: list[tuple[int, str]]) -> None:
     """Put a book's chapters in this order (chapter id, title), with these
-    titles; an empty title goes back to the file's own (``own_titles``). Chapters not
-    listed keep their order, after these."""
+    titles; an empty title goes back to its own (``own_title``). Chapters not
+    listed keep their order, after these. The chapters marked inside one
+    file always stay together, in their order in it (where its first is
+    put): the file plays straight through."""
     by_id = {c.id: c for c in book.chapters}
-    own = own_titles([c.file for c in book.chapters])
+    own = own_titles(list({c.file_id: c.file for c in book.chapters}.values()))
     listed = [i for i, _ in wanted if i in by_id]
     rest = [c for c in sorted(book.chapters, key=lambda c: c.position) if c.id not in listed]
     for chapter_id, title in wanted:
         chapter = by_id.get(chapter_id)
         if chapter is not None:
-            chapter.title = " ".join(title.split())[:MAX_DETAIL] or own[chapter.file_id]
-    for position, chapter in enumerate([by_id[i] for i in dict.fromkeys(listed)] + rest, start=1):
+            chapter.title = " ".join(title.split())[:MAX_DETAIL] or own_title(chapter, own)
+    ordered, placed = [], set()
+    for chapter in [by_id[i] for i in dict.fromkeys(listed)] + rest:
+        if chapter.file_id in placed:
+            continue
+        if chapter.marked:
+            placed.add(chapter.file_id)
+            ordered += sorted((c for c in book.chapters if c.file_id == chapter.file_id),
+                              key=lambda c: c.start_seconds or 0)
+        else:
+            ordered.append(chapter)
+    for position, chapter in enumerate(ordered, start=1):
         chapter.position = position
     book.updated_at = utcnow()
 
@@ -672,7 +769,7 @@ def tidy_chapter_titles(session: Session) -> int:
     changed = 0
     for book in session.scalars(select(Book)).unique():
         chapters = list(book.chapters)
-        if not chapters or any(c.title != chapter_title(c.file) for c in chapters):
+        if not chapters or any(c.marked or c.title != chapter_title(c.file) for c in chapters):
             continue
         own = own_titles([c.file for c in chapters])
         if any(c.title != own[c.file_id] for c in chapters):
@@ -833,11 +930,14 @@ class CantFile(Exception):
 
 def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: list[InboxItem],
                     values: dict, art_dir: Path | None = None,
-                    chapters: list[tuple[int, str]] | None = None) -> Book:
+                    chapters: list[tuple[int, str]] | None = None,
+                    marked: dict[int, list[str]] | None = None) -> Book:
     """Move waiting files into a new book's folder and add the book, with
     the details the owner checked, and its chapters in the order and with
-    the titles typed (inbox file id, title). Never replaces anything: a
-    folder that already has a book (or audio) in it is refused."""
+    the titles typed (inbox file id, title). A file with chapters marked
+    inside gets a chapter for each, titled as typed (``marked``: inbox file
+    id -> titles, in order). Never replaces anything: a folder that
+    already has a book (or audio) in it is refused."""
     author = values["author"] or UNKNOWN_AUTHOR
     folder = folder_for(author, values["title"], values["series"], values["series_number"])
     target = root / folder
@@ -867,9 +967,18 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
     session.flush()
     scan(session, root, art_dir, only=folder)
     if chapters:
-        by_name = {c.file.name: c for c in book.chapters}
-        set_chapters(book, [(by_name[names[i]].id, title) for i, title in chapters
-                            if names.get(i) in by_name])
+        by_name = defaultdict(list)
+        for c in sorted(book.chapters, key=lambda c: c.start_seconds or 0):
+            by_name[c.file.name].append(c)
+        wanted = []
+        for i, title in chapters:
+            found = by_name.get(names.get(i), [])
+            if len(found) == 1 and not found[0].marked:
+                wanted.append((found[0].id, title))
+            else:
+                typed = (marked or {}).get(i, [])
+                wanted += [(c.id, typed[n] if n < len(typed) else "") for n, c in enumerate(found)]
+        set_chapters(book, wanted)
         session.flush()
     return book
 
@@ -947,13 +1056,16 @@ def progress(book: Book) -> Progress | None:
     if row is None or row.finished or row.file_id is None:
         return None
     chapters = playable(book)
-    heard, here = 0.0, None
+    # The chapter you're in: the last of the file's that starts by then.
+    mine = [c for c in chapters if c.file_id == row.file_id]
+    here = next((c for c in reversed(mine) if (c.start_seconds or 0) <= row.position + 0.5),
+                mine[0] if mine else None)
+    heard = 0.0
     for chapter in chapters:
-        if chapter.file_id == row.file_id:
-            heard += row.position - chapter.start_seconds
-            here = chapter
+        if chapter is here:
+            heard += max(0.0, row.position - (chapter.start_seconds or 0))
             break
-        heard += (chapter.end_seconds or chapter.file.duration_seconds or 0) - chapter.start_seconds
+        heard += chapter.seconds
     if here is None or (heard < STARTED and here is chapters[0]):
         return None
     total = length(book)

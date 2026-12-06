@@ -60,7 +60,7 @@
     <span class="chapter-title">{{ c.title }}
       {%- if c.position == here %} <span class="badge parts">You're here</span>{% endif %}</span>
     {% if heard %}<span class="chapter-heard" title="Heard"><span aria-hidden="true">✓</span><span class="visually-hidden">heard</span></span>{% endif %}
-    <span class="muted small">{{ c.file.duration_seconds | duration }}</span>
+    <span class="muted small">{{ c.seconds | duration }}</span>
   </li>
   {% endfor %}
 </ol>

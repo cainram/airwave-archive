@@ -3,20 +3,30 @@
     player.js plays the chapters one after another, and reports its place
     to the book's listening address. The book's button picks up where you
     stopped (`resume`, `listened`); a chapter's button (start > 0) starts
-    at that chapter. -#}
+    at that chapter (in its file, for a chapter marked inside one). -#}
 {% set queue = chapters[start:] %}
+{% set first = queue[0] %}
 {% set picks_up = start == 0 and resume %}
+{# The files to play, each once (an M4B is one file with every chapter in
+   it), and where each chapter starts: [file's place in the list, seconds,
+   title], for the title under the player's. #}
+{% set ns = namespace(files=[], marks=[]) %}
+{% for c in queue %}
+{% if c.file_id not in ns.files %}{% set ns.files = ns.files + [c.file_id] %}{% endif %}
+{% set ns.marks = ns.marks + [[ns.files.index(c.file_id), c.start_seconds or 0, c.title]] %}
+{% endfor %}
 <button class="play-button{% if big %} button primary{% endif %}" type="button"
-        aria-label="{{ (('Resume ' if picks_up else 'Play ') ~ book.title) if start == 0 else ('Play from ' ~ queue[0].title) }}"
-        data-play data-src="/audiobooks/files/{{ queue[0].file_id }}/audio"
+        aria-label="{{ (('Resume ' if picks_up else 'Play ') ~ book.title) if start == 0 else ('Play from ' ~ first.title) }}"
+        data-play data-src="/audiobooks/files/{{ first.file_id }}/audio{% if start > 0 and first.start_seconds %}#t={{ first.start_seconds }}{% endif %}"
         data-href="/audiobooks/books/{{ book.id }}"
         data-save-to="/audiobooks/listening/{{ book.id }}"
         {% if listened %}data-listened="{{ listened }}"{% endif %}
-        {% if picks_up %}data-resume-file="{{ resume[0] }}" data-resume-at="{{ resume[1] | round(1) }}"{% endif %}
+        {% if picks_up %}data-resume-file="{{ resume[0] }}" data-resume-at="{{ resume[1] | round(1) }}"
+        {% elif start > 0 and first.start_seconds %}data-resume-file="{{ first.file_id }}" data-resume-at="{{ first.start_seconds }}"{% endif %}
         {% if start > 0 %}data-from-here{% endif %}
         {% if book.cover %}data-art="/art/{{ book.cover }}.jpg"{% endif %}
-        data-queue="{% for c in queue %}/audiobooks/files/{{ c.file_id }}/audio {% endfor %}"
-        data-labels="{{ queue | map(attribute='title') | list | tojson | forceescape }}"
+        data-queue="{% for f in ns.files %}/audiobooks/files/{{ f }}/audio {% endfor %}"
+        data-marks="{{ ns.marks | tojson | forceescape }}"
         data-title="{{ book.title }}" data-subtitle="{{ book.author or '' }}">
   <span class="when-stopped">▶{% if big %} {{ "Resume" if picks_up else "Play" }}{% endif %}</span>
   <span class="when-playing">❚❚{% if big %} Pause{% endif %}</span>
