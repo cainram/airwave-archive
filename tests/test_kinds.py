@@ -126,6 +126,54 @@ def test_the_order_in_settings(client):
         assert kinds.order(session) == ["podcasts", "audiobooks", "radio"]
 
 
+def show(client, *names):
+    return client.post("/settings/kinds", data={"show": list(names)}, follow_redirects=False)
+
+
+def test_ticking_the_kinds_to_show(client):
+    page = client.get("/settings").text
+    assert page.count('data-save-on-change') == 3 and page.count(" checked") == 3   # all, on a new install
+    sent = show(client, "radio", "podcasts")
+    assert sent.status_code == 303 and sent.headers["location"] == "/settings?saved=1#kinds-heading"
+    page = client.get("/radio").text
+    assert switch(page)[1] == ["Radio", "Podcasts"]
+    # Settings still lists all three, the hidden one unticked; its pages still work.
+    page = client.get("/settings").text
+    assert re.findall(r'<li id="kind-(\w+)"', page) == ["radio", "audiobooks", "podcasts"]
+    assert '<li id="kind-audiobooks" class="kind-hidden">' in page
+    assert client.get("/audiobooks/feeds").status_code == 200
+    # Reached by its address, a hidden kind is in the drop-down, so you can get back.
+    assert switch(client.get("/audiobooks").text)[1] == ["Radio", "Podcasts", "Audiobooks"]
+
+
+def test_one_kind_has_no_drop_down(client):
+    show(client, "audiobooks")
+    client.cookies.clear()
+    page = client.get("/").text
+    assert "No audiobooks yet." in page                       # opens on the one shown
+    assert '<details id="kind-switch"' not in page and '<span id="kind-switch" hidden' in page
+    page = client.get("/settings").text
+    assert "so there's no drop-down at the top" in page
+    assert 'aria-label="Show Audiobooks" checked disabled' in page   # the last can't be unticked
+    assert '<input type="hidden" name="show" value="audiobooks">' in page
+    # A cookie for a hidden kind doesn't open it.
+    client.cookies.set(kinds.KIND_COOKIE, "radio")
+    assert "No audiobooks yet." in client.get("/").text
+    # A click inside the app swaps the drop-down's place too.
+    assert re.search(r'<span id="kind-switch" hidden[^>]*hx-swap-oob="true"', client.get("/audiobooks", headers=HTMX).text)
+
+
+def test_never_none_shown(client):
+    assert show(client).headers["location"] == "/settings"          # nothing ticked: nothing saved
+    show(client, "jazz")
+    with Session(client.engine) as session:
+        assert kinds.shown(session) == kinds.DEFAULT_ORDER
+        from app import settings
+        settings.put(session, "kind_hidden", "radio,audiobooks,podcasts")    # an odd saved value
+        session.commit()
+        assert kinds.shown(session) == kinds.DEFAULT_ORDER
+
+
 def test_a_new_browser_opens_on_the_first_kind(client):
     move(client, "podcasts:up")
     move(client, "podcasts:up")

@@ -1684,6 +1684,15 @@ building, the inbox, safety tools) should benefit all three.
     order doesn't).
   - Settings also links to each kind's home page, so every kind can be
     reached from one place.
+  - **Changed (owner's request, 2026-12-06): tick boxes to show or hide
+    kinds.** Many people will use only one kind, so Settings has a tick
+    box beside each (all ticked on a new install; the last one ticked
+    can't be unticked). Hiding a kind only takes it out of the drop-down
+    and the opening page: its pages and feeds keep working (podcast apps
+    see no change), nothing is deleted, and Settings still lists it. With
+    only one ticked there's **no drop-down**, and Settings says to come
+    back there to get it back. A hidden kind reached by its address is
+    added to the drop-down while you're in it, so you can get back.
 - **A distinct experience for each kind. No blended library** (for
   now; the owner may revisit this). Each kind has its own home page,
   browsing, detail pages and words (radio: series, episodes, air dates;
@@ -2021,8 +2030,8 @@ Radio's own open items (messy tags above) shouldn't stall meanwhile.
 
 Still to decide:
 - How the kind drop-down works on the phone (see above).
-- Later, with more kinds in use and other people's feedback: whether
-  the drop-down should hide while only one kind is used.
+- ~~Whether the drop-down should hide while only one kind is used~~:
+  yes, when only one is ticked in Settings (2026-12-06).
 
 ### Later ideas (not committed)
 - Multiple library folders, playlists / "collections", backups of the

@@ -2,9 +2,13 @@
 
 Each kind is its own experience, with its own home page and menu; the
 drop-down in the top bar moves between them (see "Next — Three kinds of
-media in one project" in docs/PLAN.md). All three are always there. The
-Settings page puts them in order: the first is where a new browser
-opens, and the drop-down lists them in that order. After that, each
+media in one project" in docs/PLAN.md). The Settings page puts them in
+order, and ticks the ones to show (owner's request, 2026-12-06; all
+three on a new install, never none): the first shown is where a new
+browser opens, and the drop-down lists the shown ones in that order. With
+only one shown there's no drop-down. Hiding a kind only takes it out of
+the drop-down: its pages and feeds keep working, and Settings still
+lists it. After that, each
 browser opens on the kind it used last, remembered in a cookie (like the
 mobile / desktop choice).
 
@@ -63,6 +67,31 @@ def order(session: Session) -> list[str]:
     return found + [name for name in DEFAULT_ORDER if name not in found]
 
 
+def shown(session: Session) -> list[str]:
+    """The kinds ticked in Settings, in order (all of them until it's set;
+    never none: a saved value that hides every kind is ignored)."""
+    hidden = set((settings.get(session, "kind_hidden") or "").split(","))
+    kinds = [name for name in order(session) if name not in hidden]
+    return kinds or order(session)
+
+
+def show_only(session: Session, names: list[str]) -> bool:
+    """Show just these kinds (the ticked boxes). False, and nothing
+    saved, if none of them is a kind: at least one must stay shown."""
+    wanted = {name for name in names if name in KINDS}
+    if not wanted:
+        return False
+    settings.put(session, "kind_hidden", ",".join(n for n in DEFAULT_ORDER if n not in wanted))
+    return True
+
+
+def switch_list(shown_kinds: list[str], current: str) -> list[str]:
+    """The drop-down's kinds: the shown ones, plus the one you're in if
+    you reached a hidden one by its address (so you can get back). No
+    drop-down if that's only one."""
+    return shown_kinds + ([current] if current in KINDS and current not in shown_kinds else [])
+
+
 def move(session: Session, name: str, up: bool) -> bool:
     """Move a kind one place up or down in the order. False if it can't
     move (it's already first or last, or there's no such kind)."""
@@ -92,6 +121,7 @@ def for_path(path: str) -> str | None:
 
 
 def landing(kind_order: list[str], cookie: str | None) -> str:
-    """The kind to open on: the one this browser used last, else the first
-    in the Settings order."""
-    return cookie if cookie in KINDS else kind_order[0]
+    """The kind to open on: the one this browser used last (if it's still
+    shown), else the first shown in the Settings order. `kind_order` is
+    the shown kinds."""
+    return cookie if cookie in kind_order else kind_order[0]
