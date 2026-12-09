@@ -259,6 +259,10 @@ These come from the plan and should not be changed without the owner's OK:
   editing a book's details (with the year first published), chapter
   titles and cover (in the app only), and deleting a whole book (after
   the confirmation page)
+- `app/storage.py`: the Settings page's Storage readout (like an
+  iPhone's): each disk the app's folders are on, split into OS and other
+  files, App data, Radio recordings, Audiobooks, Podcast feed files and
+  the inbox, then free space (only reads; measured once the page shows)
 - `app/kinds.py`: the three kinds of media (radio, audiobooks, podcasts):
   their order (set in Settings), which kind a page belongs to (by its
   address), and which kind "/" opens on (the browser's last, in a cookie)

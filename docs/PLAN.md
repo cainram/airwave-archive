@@ -1752,6 +1752,12 @@ building, the inbox, safety tools) should benefit all three.
     something or a feed is read (as rolling feeds do), and the first to
     reach the internet. It needs retries, disk-space limits and
     warnings, and handling of feeds that move or vanish.
+  - **Settings → Storage** (owner, 2026-12-09): podcasts get a line of
+    their own, **"Archived Podcasts"**, right after Audiobooks (before
+    "Podcast feed files", which are the files the app makes for podcast
+    apps, a different thing). Add it to `ORDER` and `LABELS` in
+    `app/storage.py`, with the next colour that passes the colour checks
+    beside its neighbours (run the dataviz validator).
   - **Podcasts archived some other way can be added too**, with their
     details. Three ways, which can be mixed:
     - *Match files to the show's feed:* point the app at a folder and

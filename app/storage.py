@@ -22,6 +22,7 @@ RADIO, AUDIOBOOKS, FEEDS, APP_DATA, INBOX, OTHER = "radio", "audiobooks", "feeds
 LABELS = {RADIO: "Radio recordings", AUDIOBOOKS: "Audiobooks", FEEDS: "Podcast feed files",
           APP_DATA: "App data", INBOX: "Waiting in the inbox", OTHER: "OS and other files"}
 ORDER = (OTHER, APP_DATA, RADIO, AUDIOBOOKS, FEEDS, INBOX)
+# (Podcasts, when they come: "Archived Podcasts", after AUDIOBOOKS. See PLAN.md.)
 
 # What's inside the data folder: the podcast feeds' files (audiobooks
 # made into one file each, a part of their own), and the rest, for App
