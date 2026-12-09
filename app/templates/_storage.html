@@ -22,7 +22,7 @@
       <span class="storage-name">{{ p.label }}
         {%- if p.detail %}<span class="muted small">{% for name, size in p.detail %}{{ name | capitalize if loop.first else name }} {{ size | size }}{{ " · " if not loop.last }}{% endfor %}</span>
         {%- elif p.key == "feeds" %}<span class="muted small">Audiobooks made into one file each, for podcast apps</span>
-        {%- elif p.key == "other" %}<span class="muted small">Everything else on this disk</span>{% endif %}</span>
+        {%- elif p.key == "other" %}<span class="muted small">The operating system, and anything else on this disk</span>{% endif %}</span>
       <span class="storage-size">{{ p.size | size }}</span>
     </li>
     {% endfor %}

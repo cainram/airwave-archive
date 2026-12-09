@@ -4,7 +4,7 @@ readout (like an iPhone's), worked out when the page asks for it.
 Each of the app's folders (radio recordings, audiobooks, the inbox and
 the app's own data) is measured by adding up the sizes of the files in
 it. Folders on the same disk share one bar: what the app's folders hold,
-what else is on that disk ("Other"), and the space still free. Folders
+what else is on that disk ("OS and other files"), and the space still free. Folders
 on different disks get a bar each.
 
 This only reads: it never changes, moves or deletes anything."""
@@ -16,10 +16,12 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# The parts, in the bar's order (each keeps its colour: see style.css).
-RADIO, AUDIOBOOKS, FEEDS, APP_DATA, INBOX = "radio", "audiobooks", "feeds", "data", "inbox"
+# The parts (each keeps its colour: see style.css), and the bar's order
+# (the owner's): the system's, the app's, then what you collect.
+RADIO, AUDIOBOOKS, FEEDS, APP_DATA, INBOX, OTHER = "radio", "audiobooks", "feeds", "data", "inbox", "other"
 LABELS = {RADIO: "Radio recordings", AUDIOBOOKS: "Audiobooks", FEEDS: "Podcast feed files",
-          APP_DATA: "App data", INBOX: "Waiting in the inbox"}
+          APP_DATA: "App data", INBOX: "Waiting in the inbox", OTHER: "OS and other files"}
+ORDER = (OTHER, APP_DATA, RADIO, AUDIOBOOKS, FEEDS, INBOX)
 
 # What's inside the data folder: the podcast feeds' files (audiobooks
 # made into one file each, a part of their own), and the rest, for App
@@ -31,7 +33,7 @@ DATABASE = "airwave.db"
 
 @dataclass
 class Part:
-    key: str          # radio, audiobooks, feeds, data, inbox, other
+    key: str          # one of ORDER
     label: str
     size: int         # bytes
     detail: list[tuple[str, int]] = field(default_factory=list)   # App data's pieces
@@ -56,7 +58,7 @@ class Disk:
     @property
     def holds(self) -> str:
         """What's on this disk, for its heading when there are several."""
-        names = [p.label for p in self.parts if p.key != "other"]
+        names = [p.label for p in self.parts if p.key != OTHER]
         return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
@@ -123,10 +125,8 @@ def measure(folders: dict[str, Path]) -> list[Disk]:
         device = path.stat().st_dev
         found = by_disk.setdefault(device, [])
         if key == APP_DATA:
-            # (Kept in the data folder, but shown next to the audiobooks.)
-            feeds = folder_size(path / BOOK_FEEDS)
-            at = next((i + 1 for i, p in enumerate(found) if p.key == AUDIOBOOKS), len(found))
-            found.insert(at, Part(FEEDS, LABELS[FEEDS], feeds))
+            # (Kept in the data folder, but a part of their own.)
+            found.append(Part(FEEDS, LABELS[FEEDS], folder_size(path / BOOK_FEEDS)))
             size, detail = _data_detail(path)
         else:
             size, detail = folder_size(path), []
@@ -140,6 +140,6 @@ def measure(folders: dict[str, Path]) -> list[Disk]:
         # Everything else on the disk: other programs' files, the system's.
         other = max(0, usage.used - ours)
         if other:
-            shown.append(Part("other", "Other", other))
-        disks.append(Disk(usage.used, usage.free, shown))
+            shown.append(Part(OTHER, LABELS[OTHER], other))
+        disks.append(Disk(usage.used, usage.free, sorted(shown, key=lambda p: ORDER.index(p.key))))
     return sorted(disks, key=lambda d: d.total, reverse=True)

@@ -44,9 +44,9 @@ def test_one_disk_split_into_parts(tmp_path, monkeypatch):
     monkeypatch.setattr(storage.shutil, "disk_usage", lambda path: Usage(105_000, 10_000, 90_000))
     disk, = storage.measure(found)
     assert [(p.key, p.size) for p in disk.parts] == [
-        ("radio", 3000), ("audiobooks", 2000), ("feeds", 900), ("data", 700), ("other", 3400)]
+        ("other", 3400), ("data", 700), ("radio", 3000), ("audiobooks", 2000), ("feeds", 900)]
     # (The empty inbox isn't shown.)
-    assert disk.parts[3].detail == [("database", 400), ("pictures", 50), ("backups", 250)]
+    assert disk.parts[1].detail == [("database", 400), ("pictures", 50), ("backups", 250)]
     assert disk.total == 100_000 and disk.share(3000) == 3.0
 
 
@@ -76,6 +76,7 @@ def test_the_settings_page(client, tmp_path, monkeypatch):
     assert 'hx-get="/settings/storage"' in page and "Working out how much room things take" in page
     part = client.get("/settings/storage").text
     assert "used" in part and "free" in part and "Radio recordings" in part and "App data" in part
+    assert part.index("OS and other files") < part.index("App data") < part.index("Radio recordings")
     assert "storage-disk" not in part                    # one disk: no heading for it
     widths = [float(w) for w in re.findall(r"width: ([\d.]+)%", part)]
     assert widths and sum(widths) <= 100
