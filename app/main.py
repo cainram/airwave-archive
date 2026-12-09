@@ -36,7 +36,7 @@ from app.episodes import (
 from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
 from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
-                 joining, kinds, onthisday, rolling, settings,
+                 joining, kinds, onthisday, rolling, settings, storage,
                  inbox, listening, renaming, tagwriting, zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
@@ -2426,6 +2426,15 @@ def settings_page(request: Request, saved: bool = False):
         values = {"time_zone": settings.time_zone(session)}
     return render(request, "settings.html", {"values": values, "errors": {}, "saved": saved,
                                              "time_zones": TIME_ZONES})
+
+
+@app.get("/settings/storage", response_class=HTMLResponse)
+def settings_storage(request: Request):
+    """The Settings page's Storage readout (asked for once the page is
+    showing, since adding up a big library's files takes a moment)."""
+    disks = storage.measure({storage.RADIO: LIBRARY_DIR, storage.AUDIOBOOKS: AUDIOBOOKS_DIR,
+                             storage.APP_DATA: DATA_DIR, storage.INBOX: INBOX_DIR})
+    return templates.TemplateResponse(request, "_storage.html", {"disks": disks})
 
 
 @app.post("/settings/kinds", response_class=HTMLResponse)
