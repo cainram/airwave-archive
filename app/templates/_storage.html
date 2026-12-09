@@ -1,0 +1,38 @@
+{#- The Settings page's Storage readout (like an iPhone's): for each disk
+    the app's folders are on, how much is used and free, a bar split into
+    what's using it, and a list naming each part with its size (the
+    list also says what each colour is). From storage.measure. -#}
+<div id="storage" class="storage">
+{% for disk in disks %}
+  {% if disks | length > 1 %}<h3 class="storage-disk">The disk with {{ disk.holds }}</h3>{% endif %}
+  <p class="storage-headline"><strong>{{ disk.used | size }}</strong> of {{ disk.total | size }} used
+    <span class="muted">· {{ disk.free | size }} free</span></p>
+  <div class="storage-bar" role="img"
+       aria-label="{% for p in disk.parts %}{{ p.label }} {{ p.size | size }}, {% endfor %}free {{ disk.free | size }}">
+    {% for p in disk.parts %}
+    <span class="storage-part part-{{ p.key }}" style="width: {{ '%.3f' | format(disk.share(p.size)) }}%"
+          title="{{ p.label }}: {{ p.size | size }}"></span>
+    {% endfor %}
+    <span class="storage-free" title="Free: {{ disk.free | size }}"></span>
+  </div>
+  <ul class="storage-list">
+    {% for p in disk.parts %}
+    <li>
+      <span class="storage-dot part-{{ p.key }}" aria-hidden="true"></span>
+      <span class="storage-name">{{ p.label }}
+        {%- if p.detail %}<span class="muted small">{% for name, size in p.detail %}{{ name | capitalize if loop.first else name }} {{ size | size }}{{ " · " if not loop.last }}{% endfor %}</span>
+        {%- elif p.key == "feeds" %}<span class="muted small">Audiobooks made into one file each, for podcast apps</span>
+        {%- elif p.key == "other" %}<span class="muted small">The operating system, and anything else on this disk</span>{% endif %}</span>
+      <span class="storage-size">{{ p.size | size }}</span>
+    </li>
+    {% endfor %}
+    <li>
+      <span class="storage-dot part-free" aria-hidden="true"></span>
+      <span class="storage-name">Free</span>
+      <span class="storage-size">{{ disk.free | size }}</span>
+    </li>
+  </ul>
+{% else %}
+  <p class="muted">The app's folders couldn't be found.</p>
+{% endfor %}
+</div>

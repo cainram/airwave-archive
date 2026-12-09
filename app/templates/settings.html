@@ -56,6 +56,14 @@
   </div>
 </form>
 
+<section aria-labelledby="storage-heading">
+  <h2 id="storage-heading">Storage</h2>
+  {# Measured once the page is showing (a big library takes a moment). #}
+  <div id="storage" class="storage" hx-get="/settings/storage" hx-trigger="load" hx-target="this" hx-swap="outerHTML">
+    <p class="muted">Working out how much room things take…</p>
+  </div>
+</section>
+
 {# Each kind has its own Advanced page: this opens the one you're in. #}
 {% set here = kind_list | selectattr("name", "equalto", kind) | first %}
 <p class="advanced-link"><a class="button danger" href="{{ here.advanced }}">Advanced Tools for {{ here.label }}</a></p>
