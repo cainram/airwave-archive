@@ -300,6 +300,9 @@ These come from the plan and should not be changed without the owner's OK:
   isn't installed, so run them in a throwaway container instead:
   `docker run --rm -v "$PWD":/src:ro python:3.13-slim sh -c 'cp -r /src /w && cd /w && pip install -q -r requirements-dev.txt && python -m pytest -q -p no:cacheprovider'`
 - `Dockerfile`, `compose.yaml`: how the app is packaged and started
+- `install.sh`: the one-command install for Ubuntu (`curl … | bash`):
+  the same steps as `docs/INSTALL.md` (folders, Docker, download, start);
+  running it again updates. Keep the two in step.
 - `docs/INSTALL.md`: owner-facing install guide. Keep it accurate when
   setup steps change.
 

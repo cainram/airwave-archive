@@ -13,6 +13,28 @@ Recommended machine: 2 CPU cores, 4 GB RAM, and a disk with room for the
 operating system (about 32 GB) plus your recordings and room to grow. See
 "Recommended server" in [`PLAN.md`](PLAN.md).
 
+## The quick way: one command
+
+If you'd rather not go through the steps below, one command does all of
+them for you (it makes the folders, installs Docker if needed, downloads
+the app and starts it):
+
+1. Log in to the server as your everyday user (not `root`).
+2. Paste this and press **Enter**:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/cainram/airwave-archive/main/install.sh | bash
+   ```
+
+3. Type your password when asked. The first time takes a few minutes.
+4. At the end it prints the address to open in a browser, like
+   `http://192.168.1.50:8000`. Then carry on at **Step 4** below to add
+   recordings.
+
+Running the same command again later updates the app. It never touches
+your recordings, audiobooks or the app's database. (To use `docker`
+commands yourself without `sudo`, log out and back in once.)
+
 ---
 
 ## Step 1 — Create the app's folders

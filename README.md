@@ -127,8 +127,15 @@ Keep backups of your recordings and of the app's data folder.
 
 ## Install
 
-See [docs/INSTALL.md](docs/INSTALL.md). In short, on an Ubuntu server with
-Docker and your recordings in `/srv/airwave/library`:
+On an Ubuntu server, one command does it all (folders, Docker, the app).
+Run it as your everyday user; running it again later updates the app:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cainram/airwave-archive/main/install.sh | bash
+```
+
+Or by hand (see [docs/INSTALL.md](docs/INSTALL.md)), on an Ubuntu server
+with Docker and your recordings in `/srv/airwave/library`:
 
 ```bash
 git clone https://github.com/cainram/airwave-archive.git
