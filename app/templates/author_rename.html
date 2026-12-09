@@ -1,0 +1,23 @@
+{% extends layout %}
+{#- Rename an audiobook author: every book of theirs takes the new name
+    (in the app only; folders and files stay). Another author's name
+    joins the two, like renaming a radio series. -#}
+{% block title %}Rename {{ group.name }} · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="{{ group.name | author_url }}">← Back to {{ group.name }}</a></nav>
+<h1>Rename author</h1>
+{% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+{% set count = group.books | length %}
+<p class="muted">This changes the author on {{ "the book" if count == 1 else "all " ~ count ~ " books" }}
+  by <strong>{{ group.name }}</strong>. Their picture and biography come along.</p>
+<form class="upload-form" method="post" action="/audiobooks/authors/rename?name={{ group.name | urlencode }}">
+  <label for="new_name">New name</label>
+  <input id="new_name" name="new_name" type="text" value="{{ typed }}" list="other-authors" maxlength="200" required>
+  <datalist id="other-authors">{% for other in others %}<option value="{{ other }}">{% endfor %}</datalist>
+  <p class="muted small">To join this author with another one, type (or pick) that author's name.</p>
+  <div class="form-buttons">
+    <button class="button primary" type="submit">Rename</button>
+    <a class="button" href="{{ group.name | author_url }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

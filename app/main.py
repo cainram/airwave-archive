@@ -347,7 +347,7 @@ MANAGING_PAGES = {
     "series_about.html",
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
-    "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html",
+    "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html", "author_rename.html",
     "book_delete.html", "book_feed_picks.html", "book_about.html", "books_advanced.html",
     "podcasts_advanced.html",
 }
@@ -1259,6 +1259,37 @@ def remove_author_picture(request: Request, name: str = ""):
         audiobooks.set_author_picture(session, spelled, None)
         session.commit()
     return go_to(request, author_url(spelled))
+
+
+@app.get("/audiobooks/authors/rename", response_class=HTMLResponse)
+def author_rename_page(request: Request, name: str = "", error: str | None = None, typed: str = ""):
+    """Change an author's name on all their books (or join two authors)."""
+    with Session(get_engine()) as session:
+        group = author_or_404(session, name)
+        others = [g.name for g in audiobooks.authors(session) if g.name.casefold() != group.name.casefold()]
+        session.expunge_all()
+    return render(request, "author_rename.html", {"group": group, "others": others, "error": error,
+                                                  "typed": typed or group.name},
+                  status_code=400 if error else 200)
+
+
+@app.post("/audiobooks/authors/rename", response_class=HTMLResponse)
+async def author_rename_save(request: Request, name: str = ""):
+    new = " ".join(str((await read_request_form(request)).get("new_name", "")).split())
+    if not new:
+        return author_rename_page(request, name, "Please type the new name.", new)
+    if len(new) > audiobooks.MAX_DETAIL:
+        return author_rename_page(request, name,
+                                  f"Keep the name under {audiobooks.MAX_DETAIL} characters.", new)
+    with Session(get_engine()) as session:
+        old = author_or_404(session, name).name
+        # Joining another author: use their spelling, whatever was typed.
+        new = next((g.name for g in audiobooks.authors(session)
+                    if g.name.casefold() == new.casefold() and g.name.casefold() != old.casefold()), new)
+        if new != old:
+            audiobooks.rename_author(session, old, new)
+            session.commit()
+    return go_to(request, author_url(new))
 
 
 def book_or_404(session: Session, book_id: int) -> Book:

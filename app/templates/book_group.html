@@ -60,6 +60,7 @@
       <div class="drop-list">
         <a href="/audiobooks/authors/picture?name={{ group.name | urlencode }}">{{ "Change picture…" if group.picture else "Add a picture…" }}</a>
         <a href="/audiobooks/authors/about?name={{ group.name | urlencode }}">{{ "Edit biography…" if about else "Add a biography…" }}</a>
+        <a href="/audiobooks/authors/rename?name={{ group.name | urlencode }}">Rename the author…</a>
       </div>
     </details>
   </div>

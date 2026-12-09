@@ -1909,6 +1909,13 @@ Each step is something to see and try on its own, on a branch with a
      folder, `author_pictures` by name in lower case, database version
      35), shown on the Authors tiles and at the top of their page.
      Without one, the tile shows a book's cover.
+     Renaming an author (owner's request, 2026-12-09): "☰ Actions →
+     Rename the author…" changes the author on all their books, in the
+     app only (folders and files stay). Typing (or picking) another
+     author's name joins the two, like renaming a radio series: that
+     author's picture and biography are kept, the renamed one's fill in
+     only where they have none (`audiobooks.rename_author`). Their book
+     feeds' files are remade, since the author is in the files' tags.
    - **2d:** (later, owner's choice) playback speed.
 
    How it's stored (2a): new tables `books` (one per book folder, with
