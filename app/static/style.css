@@ -25,7 +25,7 @@
   --outside: #f6f7f9;   /* calendar days outside the month */
   --shadow: rgba(0, 0, 0, 0.08);
   /* The Storage readout's parts (Settings), checked for colour blindness. */
-  --store-radio: #257de0; --store-audiobooks: #f47230; --store-data: #00b894;
+  --store-radio: #257de0; --store-audiobooks: #f47230; --store-feeds: #6a4ce2; --store-data: #00b894;
   --store-inbox: #f2a600; --store-other: #9aa1ab;
 }
 
@@ -51,7 +51,7 @@
   --art-bg: #2a3038;
   --outside: #191c21;
   --shadow: rgba(0, 0, 0, 0.5);
-  --store-radio: #338ced; --store-audiobooks: #e76624; --store-data: #00a888;
+  --store-radio: #338ced; --store-audiobooks: #e76624; --store-feeds: #9887ef; --store-data: #00a888;
   --store-inbox: #d28e05; --store-other: #6b7380;
 }
 /* Plain links (ones without their own look): the colour of the text around
@@ -714,6 +714,7 @@ a.day-title:hover { text-decoration: underline; }
 .storage-size { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .part-radio { background: var(--store-radio); }
 .part-audiobooks { background: var(--store-audiobooks); }
+.part-feeds { background: var(--store-feeds); }
 .part-data { background: var(--store-data); }
 .part-inbox { background: var(--store-inbox); }
 .part-other { background: var(--store-other); }

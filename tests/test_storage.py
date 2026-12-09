@@ -44,10 +44,9 @@ def test_one_disk_split_into_parts(tmp_path, monkeypatch):
     monkeypatch.setattr(storage.shutil, "disk_usage", lambda path: Usage(105_000, 10_000, 90_000))
     disk, = storage.measure(found)
     assert [(p.key, p.size) for p in disk.parts] == [
-        ("radio", 3000), ("audiobooks", 2000), ("data", 1600), ("other", 3400)]
+        ("radio", 3000), ("audiobooks", 2000), ("feeds", 900), ("data", 700), ("other", 3400)]
     # (The empty inbox isn't shown.)
-    assert disk.parts[2].detail == [("database", 400), ("pictures", 50),
-                                    ("audiobook feed files", 900), ("backups", 250)]
+    assert disk.parts[3].detail == [("database", 400), ("pictures", 50), ("backups", 250)]
     assert disk.total == 100_000 and disk.share(3000) == 3.0
 
 

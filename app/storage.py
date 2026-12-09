@@ -17,11 +17,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # The parts, in the bar's order (each keeps its colour: see style.css).
-RADIO, AUDIOBOOKS, APP_DATA, INBOX = "radio", "audiobooks", "data", "inbox"
-LABELS = {RADIO: "Radio recordings", AUDIOBOOKS: "Audiobooks",
+RADIO, AUDIOBOOKS, FEEDS, APP_DATA, INBOX = "radio", "audiobooks", "feeds", "data", "inbox"
+LABELS = {RADIO: "Radio recordings", AUDIOBOOKS: "Audiobooks", FEEDS: "Podcast feed files",
           APP_DATA: "App data", INBOX: "Waiting in the inbox"}
 
-# What's inside the data folder, for App data's line of detail.
+# What's inside the data folder: the podcast feeds' files (audiobooks
+# made into one file each, a part of their own), and the rest, for App
+# data's line of detail.
 BOOK_FEEDS = "book-feeds"
 PICTURES = ("artwork", "uploaded-artwork")
 DATABASE = "airwave.db"
@@ -29,7 +31,7 @@ DATABASE = "airwave.db"
 
 @dataclass
 class Part:
-    key: str          # radio, audiobooks, data, inbox, other
+    key: str          # radio, audiobooks, feeds, data, inbox, other
     label: str
     size: int         # bytes
     detail: list[tuple[str, int]] = field(default_factory=list)   # App data's pieces
@@ -81,10 +83,10 @@ def folder_size(path: Path) -> int:
 
 
 def _data_detail(data: Path) -> tuple[int, list[tuple[str, int]]]:
-    """The data folder's size, and its pieces: the database (with its
-    working files), pictures, audiobook feed files, the database's backup
-    copies and anything else."""
-    pieces = {"database": 0, "pictures": 0, "audiobook feed files": 0, "backups": 0, "other": 0}
+    """The data folder's size (without the podcast feeds' files), and its
+    pieces: the database (with its working files), pictures, the
+    database's backup copies and anything else."""
+    pieces = {"database": 0, "pictures": 0, "backups": 0, "other": 0}
     try:
         entries = list(os.scandir(data))
     except OSError:
@@ -96,10 +98,10 @@ def _data_detail(data: Path) -> tuple[int, list[tuple[str, int]]]:
         except OSError:
             continue
         name = entry.name
+        if name == BOOK_FEEDS:
+            continue
         if name in PICTURES:
             pieces["pictures"] += size
-        elif name == BOOK_FEEDS:
-            pieces["audiobook feed files"] += size
         elif name.startswith(DATABASE + ".before-"):
             pieces["backups"] += size
         elif name.startswith(DATABASE):
@@ -118,12 +120,17 @@ def measure(folders: dict[str, Path]) -> list[Disk]:
         path = folders.get(key)
         if path is None or not path.is_dir():
             continue
+        device = path.stat().st_dev
+        found = by_disk.setdefault(device, [])
         if key == APP_DATA:
+            # (Kept in the data folder, but shown next to the audiobooks.)
+            feeds = folder_size(path / BOOK_FEEDS)
+            at = next((i + 1 for i, p in enumerate(found) if p.key == AUDIOBOOKS), len(found))
+            found.insert(at, Part(FEEDS, LABELS[FEEDS], feeds))
             size, detail = _data_detail(path)
         else:
             size, detail = folder_size(path), []
-        device = path.stat().st_dev
-        by_disk.setdefault(device, []).append(Part(key, LABELS[key], size, detail))
+        found.append(Part(key, LABELS[key], size, detail))
         where.setdefault(device, path)
     disks = []
     for device, parts in by_disk.items():
