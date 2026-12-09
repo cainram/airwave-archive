@@ -500,6 +500,31 @@ def set_author_picture(session: Session, name: str, art_hash: str | None) -> Non
     row.art_hash, row.uploaded_at = art_hash, utcnow()
 
 
+def rename_author(session: Session, old: str, new: str) -> int:
+    """Give every book by ``old`` (whatever its capitals) the author
+    ``new``, in the app only (folders and files stay as they are).
+    Returns how many books changed. If ``new`` is another author's
+    name, the two become one: that author's picture and biography are
+    kept, and ``old``'s are used only where they have none."""
+    books = [b for b in all_books(session) if _same(b.author, old)]
+    now = utcnow()
+    for b in books:
+        b.author, b.updated_at = new, now
+    if old.casefold() != new.casefold():
+        for table in (AuthorPicture, AuthorAbout):
+            row = session.get(table, old.casefold())
+            if row is None:
+                continue
+            if session.get(table, new.casefold()) is None:
+                kept = {c.name: getattr(row, c.name) for c in table.__table__.columns}
+                session.delete(row)
+                session.flush()
+                session.add(table(**{**kept, "name": new.casefold()}))
+            else:
+                session.delete(row)
+    return len(books)
+
+
 ABOUT = {"authors": AuthorAbout, "series": BookSeriesAbout}
 
 

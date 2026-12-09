@@ -252,7 +252,8 @@ These come from the plan and should not be changed without the owner's OK:
   chapter order, chapters marked inside one file (an M4B's: a chapter is
   a stretch of it), filing a book from the inbox (files sharing an album),
   where you are in each book, browsing by author, series and reader
-  (authors' pictures and short biographies, series' descriptions),
+  (authors' pictures and short biographies, series' descriptions,
+  renaming an author or joining two),
   genres for books (their own list, apart from radio's), searching
   audiobooks (each kind searches only itself: `/search` is radio's), and
   editing a book's details (with the year first published), chapter
