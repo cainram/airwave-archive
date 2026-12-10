@@ -47,7 +47,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import convert, converting, genres, grouping
+from app import convert, converting, genres, grouping, otrr
 from app.db import MANUAL, AudioFile, Episode, InboxItem, SeriesArt, utcnow
 from app.episodes import (
     PART_PATTERN, TIME_PATTERN, TIME_ZONES, _clean, apply_confirmed, date_from_tag, known_parts,
@@ -238,9 +238,25 @@ def guess_details(path: Path, found: dict | None = None) -> dict:
         "air_year": date[0], "air_month": date[1], "air_day": date[2],
         "duration_seconds": info.duration_seconds,
     }
+    details.update(otrr_details(tags, info.all_tags))
     found = read_airwave_tags(path)
     if found:
         return with_airwave(details, found)
+    return details
+
+
+def otrr_details(tags: dict, all_tags: list) -> dict:
+    """What a file from an Old Time Radio Researchers set says in its tags
+    (app/otrr.py), to use instead of the usual guesses; nothing for other
+    files. Its date is used only if it's complete (confirmed)."""
+    found = otrr.read(tags, all_tags)
+    if found is None:
+        return {}
+    details = {"series": found.series, "episode_number": found.episode_number, "title": found.title}
+    if found.date[0] is not None:
+        details.update(air_year=found.date[0], air_month=found.date[1], air_day=found.date[2])
+    if found.extra:
+        details["extra"] = found.extra
     return details
 
 
@@ -311,6 +327,13 @@ def _sync_inbox(session: Session, root: Path, kind: str) -> list[InboxItem]:
                 # in: what's there may be the owner's own edit.
                 guess = parse_filename(name)
                 row.episode_number = guess.episode_number if guess else None
+            if row.extra_json is None and otrr.looks_like(row.title) and \
+                    row.title == json.loads(row.tags_json or "{}").get("title"):
+                # Waiting since before OTRR sets' tags were read, and
+                # untouched (the title is still the tag's whole line).
+                info = read_audio(path)
+                for key, value in otrr_details(info.tags, info.all_tags).items():
+                    setattr(row, key, value)
             if convert.needs_converting(name) and row.convert_json is None:
                 # Waiting since before converting was possible, or ffmpeg was missing.
                 if convert.available():

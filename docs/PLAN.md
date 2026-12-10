@@ -544,6 +544,23 @@ Split into five smaller steps, done in order.
   replace the owner's own values start unticked. Confirmed values count as
   manual. Pulling cast lists out of comments is not done (could be a later
   idea).
+- **Old Time Radio Researchers' sets** (owner, 2026-12-10; `app/otrr.py`):
+  their title tags pack everything into one line (`Suspense 531221 531
+  'Twas The Night Before Christmas (132-44) 29051 29m53s`: series, date as
+  YYMMDD, OTRR's episode number, title, quality, size, length, sometimes
+  "AFRS"/"AFRTS"), and most repeat it in the composer tag with the full
+  date, the stars (`wGreerGarson`) and transfer notes. The inbox reads
+  them: series, episode number, title, the full date (only when the
+  composer's date or the date tag's year confirms the century), the stars
+  as Cast (spaced at the capitals, spelled as the tags spell them: no
+  corrections, no looking anything up), AFRS/AFRTS as the network (other
+  files' network stays empty: "CBS" would be the app's guess), and as
+  Notes the full comment (no web addresses) and remarks in brackets, not
+  collectors' shorthand ("UPGRADE-2"). OTRR's "Main Folder - Network"
+  artist is no longer taken as the series. Files already waiting whose
+  title is still the tag's whole line are read again once.
+  iTunes' hidden comments (`iTunNORM`: rows of numbers) are no longer
+  taken as a file's comment, anywhere.
 
 #### 4d — Overnight broadcasts ✅ *done*
 - Start time + length, so a broadcast that crosses midnight is one

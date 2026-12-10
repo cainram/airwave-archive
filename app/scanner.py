@@ -106,8 +106,9 @@ def _read_id3(tags: ID3, info: AudioInfo) -> None:
         if text:
             info.tags[name] = _clip(text)
     # A file can have several comments. Prefer the plain one (no description),
-    # then any other except the short "ID3v1" copy.
-    comments = [c for c in tags.getall("COMM") if _text(c)]
+    # then any other except the short "ID3v1" copy. iTunes' hidden ones
+    # ("iTunNORM": volume levels, as rows of numbers) aren't comments.
+    comments = [c for c in tags.getall("COMM") if _text(c) and not c.desc.startswith("iTun")]
     best = (next((c for c in comments if c.desc == ""), None)
             or next((c for c in comments if c.desc != "ID3v1 Comment"), None)
             or (comments[0] if comments else None))
