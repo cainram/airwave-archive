@@ -398,7 +398,11 @@ renaming authors, Publish when ready, the Storage readout, choosing
 which kinds show, an Advanced page per kind, on-demand rolling feeds,
 OTRR tags, swapped series/title and out-of-line dates in the inbox,
 the one-command install; its notes say work has begun on podcasts,
-while a tester tries the audiobooks). Everything
+while a tester tries the audiobooks) and **v26.12.2** (2026-12-23:
+podcasts: subscribing, downloading, keeping up by themselves, Continue
+listening and New episodes, search, a Shows page, private feeds of a
+show with radio's rolling schedules; one Keep free for the whole disk
+with warnings; the top bar staying put on the desktop). Everything
 after that is on `main`, waiting for the next version (only when the
 owner asks for one).
 
@@ -1632,7 +1636,7 @@ on first run. Built automatically by GitHub for each release.
 ### Later — Going public
 - ✅ The GitHub repository is public (2026-11-10), with **Issues**,
   **Discussions** and the **Wiki** off, since there's no support channel.
-- ✅ Finished versions are published on GitHub **Releases** (v1.0, v2.0, v26.11.0, v26.11.1, v26.11.2, v26.11.3, v26.12.0, v26.12.1).
+- ✅ Finished versions are published on GitHub **Releases** (v1.0, v2.0, v26.11.0, v26.11.1, v26.11.2, v26.11.3, v26.12.0, v26.12.1, v26.12.2).
   Still to come there: the desktop installers and a ready-made Docker
   image.
 - **airwavearchive.org** (in progress: its own public repository,

@@ -209,11 +209,17 @@ paste the show's feed address (an Apple Podcasts page's address works too).
 The show's page lists every episode its feed has. Choose **Keep
 everything** (the page says how much room that takes) or **Only new
 episodes from now on**; any episode can also be downloaded on its own.
-Episodes download in the background, one at a time, into
+Episodes download in the background, two at a time unless changed in
+Settings ("Downloads at once"), into
 `/srv/airwave/podcasts/`, one folder per show
 (`Show/2026-12-20 - Title.mp3`), and play in the app. The app checks each
 show for new episodes by itself (every 6 hours unless changed in
 Settings).
+
+The Podcasts menu has **Home** (Continue listening and New episodes),
+**Shows** and **Feeds**. A show's ☰ Actions → **Make a podcast feed…**
+makes a private feed of its downloaded episodes for your phone, oldest
+first, all at once or on a rolling schedule, as radio's feeds do.
 
 ### Room on the disk
 

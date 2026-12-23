@@ -1,8 +1,8 @@
 # Airwave Archive
 
 A self-hosted library, player and calendar for recorded radio (old-time
-radio, talk radio and other broadcasts), with audiobooks alongside.
-Podcasts are planned as the third kind.
+radio, talk radio and other broadcasts), with audiobooks and podcasts
+alongside.
 
 Think of it as a music library built around radio. It knows about
 original air dates (even partial ones, such as just a year), series,
@@ -55,6 +55,24 @@ page, menu, inbox, feeds and search, apart from radio's.
   biographies and series descriptions.
 - **Podcast feeds** of one book, a whole series, or books you choose:
   each book is one MP3 with chapter marks inside.
+
+### Podcasts
+
+Choose **Podcasts** in the drop-down at the top: Home, Shows and Feeds
+of its own, apart from radio's and audiobooks'. Built for keeping a
+show's archive and reliving it, not as an everyday podcast app.
+
+- **Subscribe** by pasting a show's feed address (or its Apple Podcasts
+  page), and **keep your own copy** of every episode, even ones the show
+  later takes down.
+- **Downloads** run in the background, a few at once, and pause by
+  themselves when the disk is nearly full. Shows are checked for new
+  episodes every few hours.
+- **Continue listening** and **New episodes** on the home page, and
+  **search** across shows and episodes.
+- **Private feeds of a show**, oldest first, all at once or on a rolling
+  schedule (as below), so you can work through a show's back catalogue
+  on your phone at your own pace.
 
 ### Podcast feeds
 
