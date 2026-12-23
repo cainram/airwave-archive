@@ -142,7 +142,8 @@ code { font-size: 0.9em; color: var(--accent); }
 .label-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .series-about { white-space: pre-line; max-width: 42rem; margin: 10px 0 0; line-height: 1.5; }
 /* Inbox: one series name for every waiting file. */
-.series-warning p { margin: 0; }
+.series-warning p, .swap-warning p { margin: 0; }
+.swap-warning { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
 .series-all { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .series-all input { flex: 1 1 16rem; max-width: 28rem; }
 .series-all-fold { margin: 0 0 12px; }

@@ -37,7 +37,7 @@ from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
 from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
                  joining, kinds, onthisday, rolling, settings, storage,
-                 inbox, listening, renaming, tagwriting, zipimport)
+                 inbox, inbox_checks, listening, renaming, tagwriting, zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
 from app.artwork import HASH_PATTERN, MAX_PICTURE_BYTES, CantFetch, art_path, fetch_picture, save_picture
@@ -1542,6 +1542,10 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
         # them to the Audiobooks inbox (they stay here until then).
         books = audiobooks.waiting_books(items)
         groups = inbox.suggested_groups(session, items)
+        # Second looks: a batch with series and title the wrong way round,
+        # and dates that break a series' line (pointed out, never changed).
+        swap = inbox_checks.swapped(items)
+        odd = {} if swap else inbox_checks.odd_dates(items)
         in_group = {i: (g, n) for g in groups for n, i in enumerate(g.file_ids, start=1)}
         by_id = {item.id: item for item in items}
         # A suggested group's files are listed together, in part order,
@@ -1566,7 +1570,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
             group, number = in_group.get(item.id, (None, None))
             rows.append({"item": item, "vals": values, "hints": hints, "extra": item.extra,
                          "have": have and {"id": have.id, "title": display_title(have)},
-                         "group": group, "part": number,
+                         "group": group, "part": number, "odd": odd.get(item.id),
                          "convert": convert.needs_converting(item.name),
                          "plan": convert.Plan.from_json(item.convert_json)})
         session.expunge_all()
@@ -1574,6 +1578,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
     shared = [(name, n) for name, n in names.most_common() if name and n > 1]
     return render(request, "inbox.html", {
         "rows": rows, "fields": INBOX_FIELDS, "errors": errors or {}, "books": books,
+        "swap": swap, "odd_rows": [row for row in rows if row["odd"]],
 
         # Series names: when they differ, the page says so (one series is
         # usually added at a time) and offers the commonest for all.
@@ -1596,7 +1601,8 @@ def inbox_page(request: Request, uploaded: int | None = None, skipped: int | Non
                skipped_have: int | None = None, unpacked: int | None = None,
                with_details: int | None = None, folder: list[str] = Query(default=[]),
                not_grouped: int | None = None, grouped: int | None = None,
-               series_all: int | None = None, series_name: str = "", moved: int | None = None):
+               series_all: int | None = None, series_name: str = "", moved: int | None = None,
+               swapped: int | None = None):
     added_file = None
     if added is not None:
         with Session(get_engine()) as session:
@@ -1606,7 +1612,8 @@ def inbox_page(request: Request, uploaded: int | None = None, skipped: int | Non
                         rejected=rejected, added=added_file, added_all=added_all,
                         skipped_have=skipped_have, unpacked=unpacked,
                         with_details=with_details, folders=folder, not_grouped=not_grouped,
-                        grouped=grouped, series_all=series_all, series_name=series_name, moved=moved)
+                        grouped=grouped, series_all=series_all, series_name=series_name, moved=moved,
+                        swapped=swapped)
 
 
 async def receive_uploads(request: Request, kind: str):
@@ -1769,6 +1776,28 @@ async def inbox_series_all(request: Request):
             item.series = name
         session.commit()
     return go_to(request, "/inbox?" + urlencode([("series_all", len(items)), ("series_name", name)]))
+
+
+@app.post("/inbox/swap", response_class=HTMLResponse)
+async def inbox_swap(request: Request):
+    """Save what was typed, then swap the series and title on the cards the
+    page offered to (only those that still look swapped; the inbox's
+    details only, nothing is written into the files)."""
+    form = await read_request_form(request)
+    typed, errors, _saved = save_inbox_details(form)
+    if errors:
+        return render_inbox(request, typed, errors)
+    asked = {int(i) for i in form.getlist("swap_ids") if str(i).isdigit()}
+    with Session(get_engine()) as session:
+        found = inbox_checks.swapped(inbox.waiting(session, "radio"))
+        ids = set(found.ids) & asked if found else set()
+        for item in inbox.waiting(session, "radio"):
+            if item.id in ids:
+                inbox_checks.swap(item, found.series)
+        session.commit()
+    if not ids:
+        return render_inbox(request, problems=["Those files don't look swapped any more, so nothing was changed."])
+    return go_to(request, "/inbox?" + urlencode([("swapped", len(ids)), ("series_name", found.series)]))
 
 
 @app.post("/inbox/add-all", response_class=HTMLResponse)

@@ -561,6 +561,17 @@ Split into five smaller steps, done in order.
   title is still the tag's whole line are read again once.
   iTunes' hidden comments (`iTunNORM`: rows of numbers) are no longer
   taken as a file's comment, anywhere.
+- **Second looks** (owner, 2026-12-23; `app/inbox_checks.py`): the inbox
+  points out, and never fixes by itself:
+  - **Series and title swapped:** some sets put each episode's name in
+    the artist tag and the show in the title tag. When 3 or more cards
+    share one title, nearly all their series differ, and each file's
+    name has both, a notice offers one "Swap series and title" button.
+    A "(000)" (an audition) is taken off titles like other numbers.
+  - **A date out of line:** in a series of 5 or more numbered, fully
+    dated cards whose dates mostly run in step with the numbers, a card
+    whose date breaks the line gets a note naming its neighbours' dates
+    (and the file name's date, if it differs and fits). The owner decides.
 
 #### 4d — Overnight broadcasts ✅ *done*
 - Start time + length, so a broadcast that crosses midnight is one
