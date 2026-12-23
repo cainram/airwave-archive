@@ -56,7 +56,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app import convert
+from app import convert, diskspace
 from datetime import datetime, timedelta
 
 from app.db import Book, Feed, FeedBook, utcnow
@@ -397,6 +397,7 @@ def make_file(p: Plan, progress: Callable[[float], None] | None = None) -> Path:
     for path in p.paths:
         if not path.is_file():
             raise RuntimeError(f"The file “{path.name}” is missing.")
+    diskspace.check(folder, sum(path.stat().st_size for path in p.paths), "the book's file for podcast apps")
     stem = f"{TEMPORARY}{secrets.token_hex(4)}"
     listing, chapters, made = folder / f"{stem}.txt", folder / f"{stem}.meta", folder / f"{stem}.mp3"
     try:

@@ -50,6 +50,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from app import diskspace
 from app import convert
 from app.db import AudioFile, InboxItem, LibraryConversion, utcnow
 
@@ -156,6 +157,7 @@ def convert_next(engine: Engine, inbox_dir: Path) -> bool:
 
     made = source.parent / f"{TEMPORARY}{secrets.token_hex(6)}{plan.extension}"   # (its kind's inbox)
     try:
+        diskspace.check(source.parent, source.stat().st_size, f"converting “{source.name}”")
         _make(plan, source, made,
               save=lambda fraction: _update(engine, item_id, convert_progress=fraction),
               still_going=lambda: _status(engine, item_id) == CONVERTING)   # not cancelled or rejected
@@ -342,6 +344,7 @@ def convert_next_library(engine: Engine, library_dir: Path, art_dir: Path | None
 
     made = source.with_name(f"{TEMPORARY}{secrets.token_hex(6)}{plan.extension}")
     try:
+        diskspace.check(source.parent, source.stat().st_size, f"converting “{source.name}”")
         _make(plan, source, made,
               save=lambda fraction: _library_update(engine, file_id, progress=fraction),
               still_going=lambda: _library_status(engine, file_id) == CONVERTING)

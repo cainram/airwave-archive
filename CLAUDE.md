@@ -282,7 +282,7 @@ These come from the plan and should not be changed without the owner's OK:
   helper downloading newest first under a hidden name, checking it's
   audio, then naming it `Show/YYYY-MM-DD - Title.mp3` in the podcasts
   folder (`AIRWAVE_PODCASTS`, `/srv/airwave/podcasts`); pausing when the
-  disk is nearly full (Settings' "Keep free", 25 GB unless changed);
+  disk is nearly full (app/diskspace.py's "Keep free");
   trying a failed download again after 10 minutes, then an hour (3 tries
   in all); deleting a show's files when it's unsubscribed (after the page
   listing them)
@@ -292,6 +292,17 @@ These come from the plan and should not be changed without the owner's OK:
   or only when pressed), queues their new episodes, and lets failed
   downloads due another try back in the queue. The only part of the app
   that goes to the internet without a button being pressed
+- `app/diskspace.py`: room on the disk: **Keep free on the disk**
+  (Settings → Storage, 25 GB unless changed), which everything that
+  writes big files checks first (`check`: uploads, copying into the
+  library or audiobooks, converting, joining, tag writing, audiobook feed
+  files, zips, podcast downloads), recognising a full disk's errors (a
+  plain page instead of "Internal Server Error", nothing half-written
+  kept), and the warning at the top of every page (60/70/80% full, then
+  under 100/50/20 GB left before Keep free, then stopped; Dismiss hides
+  it until the next step). In Docker the app gets all of `/srv/airwave`
+  as one folder (`/airwave`) so files move between its parts instead of
+  being copied, and uploads are held there while they arrive (`TMPDIR`)
 - `app/storage.py`: the Settings page's Storage readout (like an
   iPhone's): each disk the app's folders are on, split into OS and other
   files, App data, Radio recordings, Audiobooks, Archived Podcasts,

@@ -47,6 +47,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import diskspace
 from app import convert, converting, genres, grouping, otrr
 from app.db import MANUAL, AudioFile, Episode, InboxItem, SeriesArt, utcnow
 from app.episodes import (
@@ -158,8 +159,12 @@ def save_upload(source, folder: Path, name: str) -> str:
     half-finished upload never looks like a real file. Returns the name."""
     folder.mkdir(parents=True, exist_ok=True)
     temporary = folder / f".upload-{secrets.token_hex(6)}"
-    with open(temporary, "wb") as out:
-        shutil.copyfileobj(source, out, 1024 * 1024)
+    try:
+        with open(temporary, "wb") as out:
+            shutil.copyfileobj(source, out, 1024 * 1024)
+    except BaseException:
+        temporary.unlink(missing_ok=True)     # (a full disk, say: nothing half-written is left)
+        raise
     final = free_name(folder, name)
     temporary.rename(folder / final)
     return final
@@ -414,6 +419,7 @@ def move_into(source: Path, folder: Path) -> Path:
         return final
     except OSError:
         pass
+    diskspace.check(folder, source.stat().st_size, f"a copy of “{source.name}”")   # (copying needs room)
     temporary = folder / f".adding-{secrets.token_hex(6)}"
     try:
         shutil.copyfile(source, temporary)

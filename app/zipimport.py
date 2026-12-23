@@ -30,6 +30,7 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import diskspace
 from app.artwork import MAX_PICTURE_BYTES, save_picture
 from app.db import InboxItem, utcnow
 from app.export import FORMAT
@@ -41,7 +42,6 @@ from app.scanner import format_size
 
 MANIFEST = "manifest.json"
 MAX_MANIFEST_BYTES = 50_000_000
-SPARE_SPACE = 200_000_000      # left free on the disk after unpacking
 
 
 class ZipProblem(Exception):
@@ -162,11 +162,10 @@ def unpack(session: Session, zip_path: Path, inbox_folder: Path,
         if not members:
             raise ZipProblem(f"There are no recordings in “{zip_path.name}”.")
         needed = sum(m.file_size for m in members)
-        free = shutil.disk_usage(inbox_folder).free
-        if needed + SPARE_SPACE > free:
-            raise ZipProblem(
-                f"There isn't enough free space to unpack “{zip_path.name}”: its recordings "
-                f"need {format_size(needed)}, and the disk has {format_size(free)} free.")
+        try:
+            diskspace.check(inbox_folder, needed, f"the recordings in “{zip_path.name}”")
+        except diskspace.NoRoom as no_room:
+            raise ZipProblem(str(no_room)) from None
         details, pictures, genres, about = read_manifest(zf)
         picture_hashes = _save_pictures(zf, pictures, picture_dir)
         done = with_details = 0

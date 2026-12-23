@@ -50,6 +50,7 @@
   </header>
   <main id="content" class="content" hx-history-elt>
     <span hidden data-page-kind="{{ kind }}"></span>
+    {% include "_disk_warning.html" %}
     {% block content %}{% endblock %}
   </main>
   <footer class="footer">

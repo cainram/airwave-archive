@@ -8,7 +8,7 @@ alongside the pages) downloads them one at a time, newest first.
 
 For each episode:
 
-1. If the disk has less than ``ROOM_TO_SPARE`` free (plus the file's size,
+1. If the disk has less than the room the app keeps free (app/diskspace.py; plus the file's size,
    if the feed gives it), downloading pauses (``paused``); the pages say so.
 2. The file is downloaded under a hidden name in the show's folder (hidden
    files aren't listed, so a half-made file never shows).
@@ -22,8 +22,8 @@ It's tried again by itself (``retry_at``: after 10 minutes, then an hour;
 app/podcast_schedule.py lets it back into the queue), up to ``MAX_TRIES``
 in all; after that it waits for the owner's "Try again".
 
-How much room is kept free is the owner's choice in Settings
-(``podcast_spare_gb``, 25 GB unless changed).
+How much room is kept free is the owner's choice in Settings, for the
+whole app (app/diskspace.py: 25 GB unless changed).
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app import podcasts, settings
+from app import diskspace, podcasts
 from app.db import PodcastEpisode, PodcastShow, utcnow
 
 log = logging.getLogger(__name__)
@@ -52,9 +52,6 @@ log = logging.getLogger(__name__)
 WAITING, DOWNLOADING, DONE, FAILED = "waiting", "downloading", "done", "failed"
 BUSY = (WAITING, DOWNLOADING)
 TEMPORARY = ".downloading-"           # start of a half-downloaded file's name
-ROOM_TO_SPARE = 25_000_000_000        # bytes kept free on the disk, unless Settings says otherwise
-SPARE_CHOICES = (10, 25, 50, 100, 200)  # GB, for Settings (generous: the disk is shared with
-                                        # radio, audiobooks and uploads, which don't check yet)
 MAX_TRIES = 3                         # tries in all before waiting for "Try again"
 RETRY_AFTER = (timedelta(minutes=10), timedelta(hours=1))   # after the 1st and 2nd failure
 GUESSED_BYTES_PER_SECOND = 16_000     # 128 kbit/s: for sizes the feed doesn't give
@@ -226,10 +223,10 @@ def _claim(engine: Engine, podcasts_dir: Path) -> int | None:
             paused = ("The podcasts folder isn't there." if problem == "missing"
                       else "The app isn't allowed to save files in the podcasts folder.")
             return None
-        free, spare = room(podcasts_dir), spare_bytes(session)
+        free, spare = room(podcasts_dir), diskspace.spare_bytes(session)
         if free is not None and free < spare + guessed_bytes(episode):
-            paused = (f"The disk is nearly full (less than {spare // 1_000_000_000} GB would be left; "
-                      "you can change that in Settings).")
+            paused = (f"The disk is nearly full (less than {diskspace.size_text(spare)} would be left; "
+                      "you can change that in Settings, under Storage).")
             return None
         paused = None
         episode.download_status, episode.download_progress = DOWNLOADING, 0.0
@@ -361,15 +358,6 @@ def retry_due(session: Session) -> int:
         e.download_status, e.retry_at = WAITING, None
         n += 1
     return n
-
-
-def spare_bytes(session: Session) -> int:
-    """How much room to keep free (the owner's choice in Settings)."""
-    try:
-        gb = int(settings.get(session, "podcast_spare_gb") or 0)
-    except ValueError:
-        gb = 0
-    return gb * 1_000_000_000 if gb in SPARE_CHOICES else ROOM_TO_SPARE
 
 
 def recover(engine: Engine, podcasts_dir: Path) -> None:

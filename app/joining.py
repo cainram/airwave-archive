@@ -38,6 +38,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, selectinload
 
+from app import diskspace
 from app.convert import (Stopped, available, ffmpeg_path, needs_converting, probe, run_command,
                          sound_length)
 from app.db import MANUAL, STANDIN, AudioFile, Episode
@@ -415,6 +416,10 @@ def join_episode(session: Session, episode: Episode, library: Path, art_dir: Pat
     final = file_path(library, AudioFile(folder=plan.folder, name=plan.name))
     if None in paths or final is None:
         raise JoinError("A part isn't inside the library, so nothing was touched.")
+    try:
+        diskspace.check(final.parent, sum(p.stat().st_size for p in paths if p.is_file()), "the joined file")
+    except diskspace.NoRoom as no_room:
+        raise JoinError(str(no_room)) from None
     folder = final.parent
     made: list[Path] = []
 

@@ -34,6 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from app import diskspace
 from app.db import AudioFile, Episode
 from app.genres import of_episode
 from app.series import about_of_episode
@@ -145,6 +146,10 @@ def write_file(f: AudioFile, episode: Episode, library: Path) -> None:
             before = path.stat()
         except OSError:
             raise TagError("The file isn't in the library any more.") from None
+        try:
+            diskspace.check(path.parent, before.st_size, "a copy of the file while its tags are written")
+        except diskspace.NoRoom as no_room:
+            raise TagError(str(no_room)) from None
         length = read_audio(path).duration_seconds
         temporary = path.with_name(f"{TEMPORARY}{secrets.token_hex(4)}{path.suffix}")
         try:

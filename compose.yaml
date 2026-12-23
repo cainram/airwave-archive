@@ -9,32 +9,32 @@ services:
       # "host port:container port". Open http://<server>:8000 in a browser.
       - "8000:8000"
     environment:
-      AIRWAVE_LIBRARY: /library
-      AIRWAVE_DATA: /data
-      AIRWAVE_INBOX: /inbox
-      AIRWAVE_AUDIOBOOKS: /audiobooks
-      AIRWAVE_PODCASTS: /podcasts
+      # Where each part lives inside the app's one folder (below).
+      AIRWAVE_LIBRARY: /airwave/library
+      AIRWAVE_DATA: /airwave/data
+      AIRWAVE_INBOX: /airwave/inbox
+      AIRWAVE_AUDIOBOOKS: /airwave/audiobooks
+      AIRWAVE_PODCASTS: /airwave/podcasts
+      # Uploads are held here while they arrive, on the same disk as
+      # everything else (not the system disk).
+      TMPDIR: /airwave/.uploading
     volumes:
-      # Your recordings folder. It's writable so that files you approve in
-      # the inbox can be added to it, recordings you choose to delete
-      # (after a confirmation page) can be removed, and odd formats you
-      # choose to convert (after a confirmation page) can be replaced.
-      # Nothing else changes the recordings already there. (Keep backups.)
-      # Change the left side if your recordings live somewhere other than
-      # /srv/airwave/library.
-      - /srv/airwave/library:/library
-      # The app's own data (its database). This one is writable, and is
-      # the folder to back up: it will hold all your edits.
-      - /srv/airwave/data:/data
-      # The inbox: uploads wait here until you add them to the library
-      # or reject them.
-      - /srv/airwave/inbox:/inbox
-      # Audiobooks, kept apart from the radio library: one folder per book
-      # (Author/Title, or Author/Series/1 - Title). Writable, so books filed
-      # from the inbox can be moved in. Change the left side to use an
-      # audiobook collection you already have.
-      - /srv/airwave/audiobooks:/audiobooks
-      # Podcasts you subscribe to: the episodes the app downloads, one
-      # folder per show (Show/2026-12-20 - Title.mp3). Writable, so it can
-      # save them.
-      - /srv/airwave/podcasts:/podcasts
+      # Everything the app keeps, in one folder, so files move between its
+      # parts instantly instead of being copied (which briefly needs their
+      # space twice). Inside it:
+      #   library/     your radio recordings. Files you approve in the inbox
+      #                are added here; nothing else changes the recordings
+      #                already there, except what you choose after a
+      #                confirmation page (deleting, converting...). Keep backups.
+      #   audiobooks/  one folder per book (Author/Title, or
+      #                Author/Series/1 - Title)
+      #   podcasts/    the episodes the app downloads, one folder per show
+      #   inbox/       uploads waiting until you add or reject them
+      #   data/        the app's own data (its database): back this one up,
+      #                it holds all your edits
+      # The app makes any of these that are missing. Change the left side
+      # to keep it all somewhere other than /srv/airwave.
+      - /srv/airwave:/airwave
+      # (To use an audiobook collection kept elsewhere, add a line such as
+      #   - /path/to/your/audiobooks:/airwave/audiobooks
+      # below this one. Files then copy rather than move into it.)

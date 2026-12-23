@@ -188,9 +188,10 @@ book: `Author/Title/`, or `Author/Series/1 - Title/` for a book in a series.
   check the details and the chapters (type a number to reorder them), then
   **Add to audiobooks**, and they move into the book's folder.
 - **A collection you already have** (laid out that way, as AudioBookshelf
-  does): copy it into the folder, or change the left side of the
-  `/srv/airwave/audiobooks` line in `compose.yaml` to point at it. Then
-  press **Rescan** on the Books page.
+  does): copy it into the folder, or add a line under `- /srv/airwave:/airwave`
+  in `compose.yaml` such as `- /path/to/your/audiobooks:/airwave/audiobooks`
+  (files you add then copy into it rather than move). Then press
+  **Rescan** on the Books page.
 
 **Updating from a version before audiobooks?** Make the folder first, so
 it's yours rather than Docker's:
@@ -210,15 +211,29 @@ everything** (the page says how much room that takes) or **Only new
 episodes from now on**; any episode can also be downloaded on its own.
 Episodes download in the background, one at a time, into
 `/srv/airwave/podcasts/`, one folder per show
-(`Show/2026-12-20 - Title.mp3`), and play in the app. Downloading pauses
-when less than 25 GB would be left on the disk (change that in Settings).
+(`Show/2026-12-20 - Title.mp3`), and play in the app. The app checks each
+show for new episodes by itself (every 6 hours unless changed in
+Settings).
 
-**Updating from a version before podcast downloads?** Make the folder
-first, so it's yours rather than Docker's:
+### Room on the disk
+
+Podcasts and audiobooks take a lot of room, so the app watches the disk:
+
+- A notice at the top of the pages says when the disk is 60%, 70% and 80%
+  full, and again as it gets close to full, with a button to the Storage
+  readout in Settings and a Dismiss button.
+- It never fills the disk past **Keep free on the disk** (Settings, under
+  Storage: 25 GB unless changed). Uploads, adding to the library,
+  converting and podcast downloads stop and say so first.
+
+**Updating from a version before 26.12.2?** The app now uses all of
+`/srv/airwave` as one folder (so files move into the library instantly
+instead of being copied), and makes any folders it needs inside it. If
+you changed `compose.yaml`, put your changes back after updating. Make
+sure the folder is yours rather than Docker's, then update:
 
 ```bash
-mkdir -p /srv/airwave/podcasts
-sudo chown 1000:1000 /srv/airwave/podcasts
+sudo chown 1000:1000 /srv/airwave
 cd ~/airwave-archive && git pull && docker compose up -d --build
 ```
 

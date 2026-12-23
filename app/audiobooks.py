@@ -44,6 +44,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import diskspace
 from app import convert, genres as radio_genres
 from app.artwork import save_picture
 from app.db import AuthorAbout, AuthorPicture, Book, BookGenre, BookSeriesAbout, BookChapter, BookFile, BookListening, InboxItem, utcnow
@@ -977,6 +978,9 @@ def file_from_inbox(session: Session, inbox_folder: Path, root: Path, items: lis
     names = {item.id: item.name for item in items}
     sources = [(item, item_path(inbox_folder, item)) for item in items]
     target.mkdir(parents=True, exist_ok=True)
+    copying = [s for _item, s in sources if s is not None and s.stat().st_dev != target.stat().st_dev]
+    if copying:   # (the audiobooks are on another disk: the files are copied, so need room)
+        diskspace.check(target, sum(s.stat().st_size for s in copying), "copies of the book's files")
     for item, source in sources:
         if source is not None:
             move_into(source, target)

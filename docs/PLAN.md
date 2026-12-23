@@ -2171,6 +2171,19 @@ Each step is something to see and try on its own, on a branch with a
      make for podcast apps", so it isn't confused with Podcasts.
 6. **Importing old podcast archives:** matching files to a feed, CSV,
    OPML.
+   - *Room on the disk (2026-12-23, owner's concern: people archive
+     hundreds of GB of podcasts without thinking ahead):* "Keep free on
+     the disk" became one setting for the whole app (Settings → Storage,
+     10/25 (default)/50/100/200 GB), checked before every big write, with
+     plain messages when there isn't room and when the disk fills anyway.
+     A warning at the top of every page (not on the phone): 60%, 70%,
+     80% full (a note), then under 100, 50 and 20 GB left before Keep
+     free (a warning), then stopped (an error); a button to Settings'
+     Storage and Dismiss (until the next step; freeing space resets it).
+     compose.yaml now gives the app all of /srv/airwave as one folder, so
+     adding to the library moves files instead of copying (which briefly
+     needed their room twice); uploads are held on that disk while they
+     arrive, and each one's held copy is let go as soon as it's saved.
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 

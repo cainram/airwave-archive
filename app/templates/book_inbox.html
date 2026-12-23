@@ -27,13 +27,14 @@
   that share an album are one book. Filing a book moves its files into its own folder in your audiobooks.</p>
 
 <form class="upload-form inbox-upload" method="post" action="/audiobooks/inbox/upload"
-      enctype="multipart/form-data" data-upload-progress>
+      enctype="multipart/form-data" data-upload-progress{% if upload_room is not none %} data-room="{{ upload_room }}"{% endif %}>
   <label for="files">Upload an audiobook</label>
   <input id="files" name="files" type="file" multiple required accept="{{ upload_accept }}">
   <p class="muted small">Choose a book's audio files (MP3, M4A, M4B…), or a zip of them. Big files take a while:
     keep this page open until the upload finishes.</p>
   <label class="any-file small"><input type="checkbox" data-any-file="#files"> Let me choose any file
     (if a file is greyed out in the window)</label>
+  <p class="notice error" role="alert" data-no-room hidden></p>
   <progress hidden max="100" value="0"></progress>
   <div class="form-buttons">
     <button class="button primary" type="submit">Upload</button>
