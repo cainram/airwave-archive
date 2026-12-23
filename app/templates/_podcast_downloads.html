@@ -1,0 +1,26 @@
+{# The show page's downloads box. While episodes are downloading it asks
+   for itself again every few seconds (htmx), so the progress moves. #}
+{% if busy %}
+<div id="podcast-downloads" class="notice podcast-downloads" role="status"
+     hx-get="/podcasts/shows/{{ show.id }}/downloads" hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML">
+  {% if paused %}
+  <p><strong>Downloading is paused:</strong> {{ paused }} {{ busy | length }} episode{{ " is" if busy | length == 1 else "s are" }}
+    waiting.</p>
+  {% else %}
+  <p><strong>Downloading {{ busy | length }} episode{{ "" if busy | length == 1 else "s" }}</strong>, one at a time,
+    newest first. You can leave this page meanwhile.</p>
+  {% if now %}
+  <p class="small">{{ now.title }}
+    {% if now.download_progress is not none %}<progress max="100" value="{{ ((now.download_progress or 0) * 100) | round | int }}"></progress>
+    <span class="muted">{{ ((now.download_progress or 0) * 100) | round | int }}%</span>{% endif %}</p>
+  {% endif %}
+  {% endif %}
+  <form method="post" action="/podcasts/shows/{{ show.id }}/stop-downloads">
+    <button class="button" type="submit">Stop downloading</button>
+  </form>
+</div>
+{% elif finished %}
+<div id="podcast-downloads" class="notice success" role="status">
+  Downloads finished. <a class="button" href="/podcasts/shows/{{ show.id }}">Show them</a>
+</div>
+{% endif %}

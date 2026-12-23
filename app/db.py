@@ -81,7 +81,9 @@ DB_FILENAME = "airwave.db"
 #  43: chapters marked inside a book's file, an M4B's (book_chapters.own_title)
 #  44: an audiobook feed published by itself once its files are made (feeds.publish_when_ready)
 #  45: podcasts: shows subscribed to and their episodes (podcast_shows, podcast_episodes tables)
-SCHEMA_VERSION = 45
+#  46: downloading podcasts (podcast_shows.keep, .folder; podcast_episodes.download_*, file_*,
+#      original_name; podcast_listening table)
+SCHEMA_VERSION = 46
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -520,6 +522,11 @@ class PodcastShow(Base):
     added_at: Mapped[datetime]           # UTC
     checked_at: Mapped[datetime | None]  # UTC: when its feed was last fetched
     check_error: Mapped[str | None]      # why the last check failed, if it did
+    # What to download (version 46): None until the owner chooses, "all"
+    # (everything, back episodes too) or "new" (only episodes that come out
+    # from now on). New episodes are downloaded either way.
+    keep: Mapped[str | None]
+    folder: Mapped[str | None]           # its folder in the podcasts folder, once it has one
 
     episodes: Mapped[list[PodcastEpisode]] = relationship(
         back_populates="show", cascade="all, delete-orphan", passive_deletes=True)
@@ -548,8 +555,32 @@ class PodcastEpisode(Base):
     link: Mapped[str | None]
     in_feed: Mapped[bool] = mapped_column(default=True)
     first_seen_at: Mapped[datetime]      # UTC
+    # Downloading (version 46): None (not asked for), "waiting",
+    # "downloading", "done" or "failed" (with the reason).
+    download_status: Mapped[str | None] = mapped_column(index=True)
+    download_error: Mapped[str | None]
+    download_progress: Mapped[float | None]   # 0–1 while downloading, if the size is known
+    file_path: Mapped[str | None]        # relative to the podcasts folder
+    file_bytes: Mapped[int | None]
+    original_name: Mapped[str | None]    # the file's name on the show's server
+    downloaded_at: Mapped[datetime | None]   # UTC
 
     show: Mapped[PodcastShow] = relationship(back_populates="episodes")
+    listening: Mapped[PodcastListening | None] = relationship(
+        cascade="all, delete-orphan", uselist=False, lazy="joined", passive_deletes=True)
+
+
+class PodcastListening(Base):
+    """Where you are in a podcast episode, and whether you've finished it
+    (kept apart from the episode, as radio's and books' are). (Version 46.)"""
+
+    __tablename__ = "podcast_listening"
+
+    episode_id: Mapped[int] = mapped_column(
+        ForeignKey("podcast_episodes.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[float] = mapped_column(default=0.0)
+    finished: Mapped[bool] = mapped_column(default=False)
+    updated_at: Mapped[datetime] = mapped_column(index=True)   # UTC
 
 
 class Feed(Base):
@@ -893,6 +924,20 @@ def _migrate(conn) -> None:
     # Version 39: the year a book was first published.
     if "year" not in _columns(conn, "books"):
         conn.exec_driver_sql("ALTER TABLE books ADD COLUMN year INTEGER")
+    # Version 46: downloading podcasts.
+    show_columns = _columns(conn, "podcast_shows")
+    for column in ("keep", "folder"):
+        if column not in show_columns:
+            conn.exec_driver_sql(f"ALTER TABLE podcast_shows ADD COLUMN {column} VARCHAR")
+    episode_columns = _columns(conn, "podcast_episodes")
+    for column, kind in (("download_status", "VARCHAR"), ("download_error", "VARCHAR"),
+                         ("download_progress", "FLOAT"), ("file_path", "VARCHAR"),
+                         ("file_bytes", "INTEGER"), ("original_name", "VARCHAR"),
+                         ("downloaded_at", "DATETIME")):
+        if column not in episode_columns:
+            conn.exec_driver_sql(f"ALTER TABLE podcast_episodes ADD COLUMN {column} {kind}")
+    conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_podcast_episodes_download_status "
+                         "ON podcast_episodes (download_status)")
     # Version 20: converting inbox files.
     inbox_columns = _columns(conn, "inbox_items")
     for column, kind in (("convert_status", "VARCHAR"), ("convert_progress", "FLOAT"),

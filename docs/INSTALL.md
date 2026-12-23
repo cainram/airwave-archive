@@ -40,13 +40,14 @@ commands yourself without `sudo`, log out and back in once.)
 ## Step 1 — Create the app's folders
 
 The app keeps everything in `/srv/airwave`: your recordings (`library`),
-your audiobooks (`audiobooks`), uploads waiting for review (`inbox`), and
+your audiobooks (`audiobooks`), the podcast episodes it downloads
+(`podcasts`), uploads waiting for review (`inbox`), and
 its own information (`data`).
 
 1. Create the folders:
 
    ```bash
-   sudo mkdir -p /srv/airwave/library /srv/airwave/audiobooks /srv/airwave/inbox /srv/airwave/data
+   sudo mkdir -p /srv/airwave/library /srv/airwave/audiobooks /srv/airwave/podcasts /srv/airwave/inbox /srv/airwave/data
    ```
 
 2. Make them yours:
@@ -198,6 +199,27 @@ it's yours rather than Docker's:
 mkdir -p /srv/airwave/audiobooks
 sudo chown 1000:1000 /srv/airwave/audiobooks
 docker compose up -d --build
+```
+
+### Podcasts
+
+Choose **Podcasts** in the drop-down at the top, then **Add a show** and
+paste the show's feed address (an Apple Podcasts page's address works too).
+The show's page lists every episode its feed has. Choose **Keep
+everything** (the page says how much room that takes) or **Only new
+episodes from now on**; any episode can also be downloaded on its own.
+Episodes download in the background, one at a time, into
+`/srv/airwave/podcasts/`, one folder per show
+(`Show/2026-12-20 - Title.mp3`), and play in the app. Downloading pauses
+when less than 2 GB would be left on the disk.
+
+**Updating from a version before podcast downloads?** Make the folder
+first, so it's yours rather than Docker's:
+
+```bash
+mkdir -p /srv/airwave/podcasts
+sudo chown 1000:1000 /srv/airwave/podcasts
+cd ~/airwave-archive && git pull && docker compose up -d --build
 ```
 
 ## Back up the data folder

@@ -331,11 +331,11 @@ def _picture(url: str | None, art_dir: Path) -> str | None:
 
 
 def save_show(session: Session, feed_url: str, found: FoundShow, art_dir: Path,
-              show: PodcastShow | None = None) -> tuple[PodcastShow, int]:
+              show: PodcastShow | None = None) -> tuple[PodcastShow, list[PodcastEpisode]]:
     """Keep what a feed says: a new show, or ``show`` updated. Episodes are
     matched by their id in the feed (guid); new ones are added, known ones
-    updated; ones no longer in the feed are kept. Returns (the show, how
-    many episodes are new)."""
+    updated; ones no longer in the feed are kept. Returns (the show, the
+    new episodes)."""
     now = utcnow()
     if show is None:
         show = PodcastShow(feed_url=feed_url, added_at=now)
@@ -350,13 +350,13 @@ def save_show(session: Session, feed_url: str, found: FoundShow, art_dir: Path,
     session.flush()
     known = {e.guid: e for e in session.scalars(
         select(PodcastEpisode).where(PodcastEpisode.show_id == show.id))}
-    new = 0
+    new = []
     for e in found.episodes:
         episode = known.get(e.guid)
         if episode is None:
             episode = PodcastEpisode(show_id=show.id, guid=e.guid, first_seen_at=now)
             session.add(episode)
-            new += 1
+            new.append(episode)
         for name in ("title", "published_at", "description", "audio_url", "audio_type", "audio_bytes",
                      "duration_seconds", "season", "episode_number", "episode_type", "link"):
             setattr(episode, name, getattr(e, name))
@@ -370,19 +370,19 @@ def save_show(session: Session, feed_url: str, found: FoundShow, art_dir: Path,
 
 
 def subscribe(session: Session, address: str, art_dir: Path) -> tuple[PodcastShow, bool]:
-    """Add a show from what the owner pasted. Returns (the show, whether
+    """Add a show from what the owner pasted. Returns (the show, (whether
     it's new: False if it was already here, in which case it's checked
-    again). Raises CantFetch."""
+    again; the episodes that are new)). Raises CantFetch."""
     feed_url, found = find_feed(address)
     show = show_by_feed(session, feed_url)
     is_new = show is None
-    show, _new = save_show(session, feed_url, found, art_dir, show)
-    return show, is_new
+    show, new = save_show(session, feed_url, found, art_dir, show)
+    return show, (is_new, new)
 
 
-def check(session: Session, show: PodcastShow, art_dir: Path) -> int:
-    """Fetch a show's feed again. Returns how many episodes are new. A
-    failure is kept on the show (``check_error``), and raised."""
+def check(session: Session, show: PodcastShow, art_dir: Path) -> list[PodcastEpisode]:
+    """Fetch a show's feed again. Returns the new episodes. A failure is
+    kept on the show (``check_error``), and raised."""
     try:
         data, _kind, _final = _get(show.feed_url, MAX_FEED_BYTES)
         found = parse_feed(data)
@@ -413,5 +413,37 @@ def shows(session: Session) -> list[tuple[PodcastShow, int]]:
 
 def remove(session: Session, show: PodcastShow) -> None:
     """Unsubscribe: the show and what the app knows of its episodes go.
-    (Nothing is downloaded yet, so there are no files to delete.)"""
+    (Its downloaded files are deleted first: podcast_downloads.delete_files,
+    after the confirmation page.)"""
     session.delete(show)
+
+
+def listened_at(episode: PodcastEpisode) -> int | None:
+    """When the episode was last listened to, in milliseconds since 1970
+    (UTC), for the player (as radio's ``listening.listened_at``)."""
+    row = episode.listening
+    if row is None:
+        return None
+    return int(row.updated_at.replace(tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def save_place(session: Session, episode: PodcastEpisode, seconds: float, finished: bool) -> None:
+    """Where listening is in an episode (or that it reached the end)."""
+    from app.db import PodcastListening
+    row = episode.listening
+    if row is None:
+        row = PodcastListening(episode_id=episode.id)
+        session.add(row)
+        episode.listening = row
+    row.position = 0.0 if finished else max(0.0, seconds)
+    if finished:
+        row.finished = True
+    elif seconds > 0:
+        row.finished = False
+    row.updated_at = utcnow()
+
+
+def mark_played(session: Session, episode: PodcastEpisode, played: bool) -> None:
+    save_place(session, episode, 0.0, played)
+    if not played:
+        episode.listening.finished = False

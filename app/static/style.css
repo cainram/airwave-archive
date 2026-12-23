@@ -25,7 +25,7 @@
   --outside: #f6f7f9;   /* calendar days outside the month */
   --shadow: rgba(0, 0, 0, 0.08);
   /* The Storage readout's parts (Settings), checked for colour blindness. */
-  --store-radio: #257de0; --store-audiobooks: #f47230; --store-feeds: #6a4ce2; --store-data: #00b894;
+  --store-radio: #257de0; --store-audiobooks: #f47230; --store-podcasts: #b83280; --store-feeds: #6a4ce2; --store-data: #00b894;
   --store-inbox: #f2a600; --store-other: #9aa1ab;
 }
 
@@ -51,7 +51,7 @@
   --art-bg: #2a3038;
   --outside: #191c21;
   --shadow: rgba(0, 0, 0, 0.5);
-  --store-radio: #338ced; --store-audiobooks: #e76624; --store-feeds: #9887ef; --store-data: #00a888;
+  --store-radio: #338ced; --store-audiobooks: #e76624; --store-podcasts: #c94593; --store-feeds: #9887ef; --store-data: #00a888;
   --store-inbox: #d28e05; --store-other: #6b7380;
 }
 /* Plain links (ones without their own look): the colour of the text around
@@ -715,6 +715,7 @@ a.day-title:hover { text-decoration: underline; }
 .storage-size { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .part-radio { background: var(--store-radio); }
 .part-audiobooks { background: var(--store-audiobooks); }
+.part-podcasts { background: var(--store-podcasts); }
 .part-feeds { background: var(--store-feeds); }
 .part-data { background: var(--store-data); }
 .part-inbox { background: var(--store-inbox); }
@@ -965,8 +966,23 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 
 /* Podcasts: a show's episodes. */
 .podcast-episodes { list-style: none; padding: 0; margin: 16px 0 0; }
-.podcast-episode { padding: 10px 0; border-top: 1px solid var(--line); }
+.podcast-episode { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.podcast-episode .play-button { flex: none; }
+.podcast-episode .play-space { flex: none; width: calc(2.2 * 0.85rem); }
+.podcast-episode-body { flex: 1 1 auto; min-width: 0; }
 .podcast-episode-head { display: flex; flex-direction: column; gap: 2px; }
+.podcast-episode-state { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-top: 4px; }
+.podcast-episode-state form { display: inline; }
+/* A button that looks like a link (small actions in a long list). */
+.link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.link-button:hover { text-decoration: underline; }
+.keep-choice h2 { margin: 0 0 4px; font-size: 1.1rem; }
+.keep-options { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; }
+.keep-options form { flex: 1 1 16rem; }
+.keep-options p { margin: 6px 0 0; }
+pre.command { white-space: pre-wrap; word-break: break-all; padding: 8px 10px; border-radius: 6px;
+  background: var(--panel); border: 1px solid var(--line); font-size: 0.9em; }
+.podcast-downloads progress { width: 12rem; max-width: 50%; vertical-align: middle; }
 .podcast-episode .title { font-weight: 600; }
 .podcast-notes summary { cursor: pointer; margin-top: 4px; }
 .podcast-notes .series-about { margin-top: 6px; }

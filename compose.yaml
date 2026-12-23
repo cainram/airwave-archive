@@ -13,6 +13,7 @@ services:
       AIRWAVE_DATA: /data
       AIRWAVE_INBOX: /inbox
       AIRWAVE_AUDIOBOOKS: /audiobooks
+      AIRWAVE_PODCASTS: /podcasts
     volumes:
       # Your recordings folder. It's writable so that files you approve in
       # the inbox can be added to it, recordings you choose to delete
@@ -33,3 +34,7 @@ services:
       # from the inbox can be moved in. Change the left side to use an
       # audiobook collection you already have.
       - /srv/airwave/audiobooks:/audiobooks
+      # Podcasts you subscribe to: the episodes the app downloads, one
+      # folder per show (Show/2026-12-20 - Title.mp3). Writable, so it can
+      # save them.
+      - /srv/airwave/podcasts:/podcasts

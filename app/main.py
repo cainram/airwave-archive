@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.db import (
     DB_FILENAME, InboxItem, FIRST_PARTS, MANUAL, WITH_PARTS, AudioFile, Book, BookFile, Episode, Feed,
-    LibraryConversion, PodcastShow, RenameBatch, ScanRun, make_engine, utcnow,
+    LibraryConversion, PodcastEpisode, PodcastShow, RenameBatch, ScanRun, make_engine, utcnow,
 )
 from app.episodes import (
     LONG_FIELDS, _clean, MONTHS, TEXT_FIELDS, TIME_PATTERN, TIME_ZONES, apply_confirmed, apply_edits,
@@ -37,7 +37,8 @@ from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
 from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
                  joining, kinds, onthisday, rolling, settings, storage,
-                 inbox, inbox_checks, listening, podcasts, renaming, tagwriting, zipimport)
+                 inbox, inbox_checks, listening, podcast_downloads, podcasts, renaming, tagwriting,
+                 zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
 from app.artwork import HASH_PATTERN, MAX_PICTURE_BYTES, CantFetch, art_path, fetch_picture, save_picture
@@ -59,6 +60,8 @@ DATA_DIR = Path(os.environ.get("AIRWAVE_DATA", "data"))
 INBOX_DIR = Path(os.environ.get("AIRWAVE_INBOX", "inbox"))
 # Where audiobooks live, apart from the radio library. Inside Docker: /audiobooks.
 AUDIOBOOKS_DIR = Path(os.environ.get("AIRWAVE_AUDIOBOOKS", "/audiobooks"))
+# Downloaded podcast episodes, one folder per show. Inside Docker: /podcasts.
+PODCASTS_DIR = Path(os.environ.get("AIRWAVE_PODCASTS", "/podcasts"))
 
 PAGE_SIZE = 200  # files shown per page
 REVIEW_LIMIT = 100  # file-name guesses shown at a time
@@ -199,6 +202,7 @@ templates.env.filters["book_genre_url"] = lambda genre: f"/audiobooks/genres?nam
 templates.env.filters["progress"] = listening.progress
 templates.env.filters["resume_point"] = listening.resume_point
 templates.env.filters["listened_at"] = listening.listened_at
+templates.env.filters["podcast_listened_at"] = podcasts.listened_at
 templates.env.filters["time_left"] = listening.time_left
 templates.env.filters["air_time"] = format_air_time
 templates.env.filters["air_span"] = format_air_span
@@ -279,6 +283,13 @@ def start_book_feeds() -> None:
 
 
 @app.on_event("startup")
+def start_podcast_downloads() -> None:
+    """Start the helper that downloads podcast episodes, one at a time
+    (app/podcast_downloads.py)."""
+    podcast_downloads.start(get_engine, lambda: PODCASTS_DIR)
+
+
+@app.on_event("startup")
 def start_converting() -> None:
     """Start the helpers that convert files in the background, several at
     once on a machine with several cores (app/converting.py). They aren't
@@ -347,7 +358,7 @@ MANAGING_PAGES = {
     "series_about.html",
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
-    "podcast_add.html",
+    "podcast_add.html", "podcast_remove.html",
     "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html", "author_rename.html",
     "book_delete.html", "book_feed_picks.html", "book_about.html", "books_advanced.html",
     "podcasts_advanced.html",
@@ -750,7 +761,9 @@ def podcast_add(request: Request, address: str = Form("")):
     else:
         try:
             with Session(get_engine()) as session:
-                show, is_new = podcasts.subscribe(session, address, art_dir())
+                show, (is_new, new) = podcasts.subscribe(session, address, art_dir())
+                session.flush()
+                podcast_downloads.queue_new(session, show, [e.id for e in new])
                 session.commit()
                 show_id = show.id
             return go_to(request, f"/podcasts/shows/{show_id}?{'added' if is_new else 'already'}=1")
@@ -767,45 +780,181 @@ def get_show(session: Session, show_id: int) -> PodcastShow:
     return show
 
 
+def podcast_downloads_status(session: Session, show: PodcastShow) -> dict:
+    """What the show page's downloads box shows."""
+    busy = [e for e in podcasts.episodes_of(session, show) if e.download_status in podcast_downloads.BUSY]
+    return {"show": show, "busy": busy,
+            "now": next((e for e in busy if e.download_status == podcast_downloads.DOWNLOADING), None),
+            "paused": podcast_downloads.paused if busy else None}
+
+
 @app.get("/podcasts/shows/{show_id}", response_class=HTMLResponse)
 def podcast_show(request: Request, show_id: int, added: int = 0, already: int = 0,
-                 checked: int | None = None):
+                 checked: int | None = None, queued: int | None = None):
     """A show: its picture and description, then every episode its feed
-    has listed, newest first."""
+    has listed, newest first, with Download or Play."""
     with Session(get_engine()) as session:
         show = get_show(session, show_id)
         episodes = podcasts.episodes_of(session, show)
+        status = podcast_downloads_status(session, show)
         session.expunge_all()
     dated = [e.published_at for e in episodes if e.published_at]
+    not_yet = [e for e in episodes if e.audio_url and not podcast_downloads.wanted(e)]
+    done = [e for e in episodes if e.download_status == podcast_downloads.DONE]
     return render(request, "podcast_show.html", {
         "kind": "podcasts", "show": show, "episodes": episodes,
         "first": min(dated) if dated else None, "last": max(dated) if dated else None,
         "seconds": sum(e.duration_seconds or 0 for e in episodes),
         "gone": sum(1 for e in episodes if not e.in_feed),
-        "added": added, "already": already, "checked": checked})
+        "not_yet": len(not_yet), "not_yet_bytes": sum(podcast_downloads.guessed_bytes(e) for e in not_yet),
+        "done": len(done), "done_bytes": sum(e.file_bytes or 0 for e in done),
+        "all_bytes": sum(podcast_downloads.guessed_bytes(e) for e in episodes if e.audio_url),
+        "free": podcast_downloads.room(PODCASTS_DIR),
+        "folder_problem": podcast_downloads.folder_problem(PODCASTS_DIR), "podcasts_dir": PODCASTS_DIR,
+        "added": added, "already": already, "checked": checked, "queued": queued, **status})
+
+
+@app.get("/podcasts/shows/{show_id}/downloads", response_class=HTMLResponse)
+def podcast_show_downloads(request: Request, show_id: int):
+    """The show page's downloads box, asked for every few seconds while
+    episodes are downloading (htmx swaps it in place)."""
+    with Session(get_engine()) as session:
+        status = podcast_downloads_status(session, get_show(session, show_id))
+        session.expunge_all()
+    return templates.TemplateResponse(request, "_podcast_downloads.html", {**status, "finished": not status["busy"]})
+
+
+@app.post("/podcasts/shows/{show_id}/keep", response_class=HTMLResponse)
+def podcast_keep(request: Request, show_id: int, keep: str = Form("")):
+    """The owner's choice for a show: keep everything (download every
+    episode), or only new episodes from now on."""
+    if keep not in ("all", "new"):
+        raise HTTPException(status_code=400, detail="Keep what?")
+    with Session(get_engine()) as session:
+        n = podcast_downloads.choose(session, get_show(session, show_id), keep)
+        session.commit()
+    return go_to(request, f"/podcasts/shows/{show_id}?queued={n}")
+
+
+@app.post("/podcasts/shows/{show_id}/download-all", response_class=HTMLResponse)
+def podcast_download_all(request: Request, show_id: int):
+    """Download every episode not downloaded yet (the back episodes of a
+    show kept from "now on", say)."""
+    with Session(get_engine()) as session:
+        show = get_show(session, show_id)
+        n = podcast_downloads.queue(podcasts.episodes_of(session, show))
+        session.commit()
+    return go_to(request, f"/podcasts/shows/{show_id}?queued={n}")
+
+
+@app.post("/podcasts/shows/{show_id}/stop-downloads", response_class=HTMLResponse)
+def podcast_stop_downloads(request: Request, show_id: int):
+    """Stop: episodes waiting to download (and the one downloading) don't."""
+    with Session(get_engine()) as session:
+        podcast_downloads.cancel(podcasts.episodes_of(session, get_show(session, show_id)))
+        session.commit()
+    return go_to(request, f"/podcasts/shows/{show_id}")
+
+
+def get_podcast_episode(session: Session, episode_id: int) -> PodcastEpisode:
+    episode = session.get(PodcastEpisode, episode_id)
+    if episode is None:
+        raise HTTPException(status_code=404, detail="No such episode")
+    return episode
+
+
+@app.post("/podcasts/episodes/{episode_id}/{action}", response_class=HTMLResponse)
+def podcast_episode_action(request: Request, episode_id: int, action: str):
+    """One episode's Download, Cancel, Try again, or Played / Not played."""
+    with Session(get_engine()) as session:
+        episode = get_podcast_episode(session, episode_id)
+        show_id = episode.show_id
+        if action == "download":
+            podcast_downloads.queue([episode])
+        elif action == "cancel":
+            podcast_downloads.cancel([episode])
+        elif action == "retry":
+            podcast_downloads.retry([episode])
+        elif action in ("played", "not-played"):
+            podcasts.mark_played(session, episode, action == "played")
+        else:
+            raise HTTPException(status_code=404, detail="No such action")
+        session.commit()
+    return go_to(request, f"/podcasts/shows/{show_id}#episode-{episode_id}")
+
+
+@app.get("/podcasts/episodes/{episode_id}/audio")
+def podcast_audio(episode_id: int):
+    """Play a downloaded episode (only files the app downloaded, inside
+    the podcasts folder)."""
+    with Session(get_engine()) as session:
+        episode = get_podcast_episode(session, episode_id)
+        relative = episode.file_path
+    if not relative:
+        raise HTTPException(status_code=404, detail="Not downloaded")
+    path = (PODCASTS_DIR / relative).resolve()
+    if PODCASTS_DIR.resolve() not in path.parents or not path.is_file():
+        raise HTTPException(status_code=404, detail="The file is missing")
+    return FileResponse(path, media_type=AUDIO_TYPES.get(path.suffix.lower(), "application/octet-stream"))
+
+
+@app.post("/podcasts/listening/{episode_id}", status_code=204)
+async def save_podcast_place(request: Request, episode_id: int):
+    """The player bar reporting where it is in an episode (or that it
+    reached the end)."""
+    form = await read_request_form(request)
+    try:
+        seconds = float(form.get("at", 0))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Where?")
+    with Session(get_engine()) as session:
+        podcasts.save_place(session, get_podcast_episode(session, episode_id), seconds,
+                            form.get("finished") == "1")
+        session.commit()
+    return Response(status_code=204)
 
 
 @app.post("/podcasts/shows/{show_id}/check", response_class=HTMLResponse)
 def podcast_check(request: Request, show_id: int):
-    """Fetch the show's feed again, for new episodes."""
+    """Fetch the show's feed again, for new episodes (downloaded if the
+    owner chose to keep the show)."""
     with Session(get_engine()) as session:
         show = get_show(session, show_id)
         try:
             new = podcasts.check(session, show, art_dir())
+            session.flush()
+            podcast_downloads.queue_new(session, show, [e.id for e in new])
         except podcasts.CantFetch:
             new = None   # (the reason is kept on the show, and shown)
         session.commit()
-    return go_to(request, f"/podcasts/shows/{show_id}" + ("" if new is None else f"?checked={new}"))
+    return go_to(request, f"/podcasts/shows/{show_id}" + ("" if new is None else f"?checked={len(new)}"))
+
+
+@app.get("/podcasts/shows/{show_id}/remove", response_class=HTMLResponse)
+def podcast_remove_page(request: Request, show_id: int):
+    """Unsubscribe's confirmation page: every downloaded file that will be
+    deleted."""
+    with Session(get_engine()) as session:
+        show = get_show(session, show_id)
+        files = [e for e in podcasts.episodes_of(session, show) if e.file_path]
+        session.expunge_all()
+    return render(request, "podcast_remove.html", {
+        "kind": "podcasts", "show": show, "files": files, "total": sum(e.file_bytes or 0 for e in files)})
 
 
 @app.post("/podcasts/shows/{show_id}/remove", response_class=HTMLResponse)
 def podcast_remove(request: Request, show_id: int):
-    """Unsubscribe from a show (after the page's confirm)."""
+    """Unsubscribe from a show: its downloaded files are deleted (listed on
+    the confirmation page), then the show."""
     with Session(get_engine()) as session:
         show = get_show(session, show_id)
-        title = show.title
+        title, folder = show.title, show.folder
+        episodes = podcasts.episodes_of(session, show)
+        podcast_downloads.cancel(episodes)
+        podcast_downloads.delete_files(PODCASTS_DIR, episodes)
         podcasts.remove(session, show)
         session.commit()
+    podcast_downloads.remove_empty_folder(PODCASTS_DIR, folder)
     return go_to(request, "/podcasts?" + urlencode({"removed": title}))
 
 
@@ -2537,6 +2686,7 @@ def settings_storage(request: Request):
     """The Settings page's Storage readout (asked for once the page is
     showing, since adding up a big library's files takes a moment)."""
     disks = storage.measure({storage.RADIO: LIBRARY_DIR, storage.AUDIOBOOKS: AUDIOBOOKS_DIR,
+                             storage.PODCASTS: PODCASTS_DIR,
                              storage.APP_DATA: DATA_DIR, storage.INBOX: INBOX_DIR})
     return templates.TemplateResponse(request, "_storage.html", {"disks": disks})
 

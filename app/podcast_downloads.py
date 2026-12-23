@@ -1,0 +1,401 @@
+"""Downloading podcast episodes (podcasts, step 2).
+
+Episodes the owner wants (a show's "Keep everything", a Download button,
+or new episodes of a show they chose to keep) wait in a queue kept in the
+database (``podcast_episodes.download_status``), so it carries on after a
+restart. One helper (a background *thread*: a line of work running
+alongside the pages) downloads them one at a time, newest first.
+
+For each episode:
+
+1. If the disk has less than ``ROOM_TO_SPARE`` free (plus the file's size,
+   if the feed gives it), downloading pauses (``paused``); the pages say so.
+2. The file is downloaded under a hidden name in the show's folder (hidden
+   files aren't listed, so a half-made file never shows).
+3. It's checked: it has to be audio the app can read.
+4. It takes its proper name, ``Show/YYYY-MM-DD - Title.mp3`` (a number is
+   added if that's taken; "Date unknown" when the feed gives no date). The
+   name it had on the show's server is kept in the database.
+
+If anything goes wrong, the episode is marked "failed" with the reason, and
+can be tried again. (Trying again by itself comes with step 3.)
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path, PurePosixPath
+from typing import Callable
+from urllib.parse import unquote, urlsplit
+
+from mutagen import File as AudioFile
+from sqlalchemy import select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from app import podcasts
+from app.db import PodcastEpisode, PodcastShow, utcnow
+
+log = logging.getLogger(__name__)
+
+WAITING, DOWNLOADING, DONE, FAILED = "waiting", "downloading", "done", "failed"
+BUSY = (WAITING, DOWNLOADING)
+TEMPORARY = ".downloading-"           # start of a half-downloaded file's name
+ROOM_TO_SPARE = 2_000_000_000         # bytes kept free on the disk
+GUESSED_BYTES_PER_SECOND = 16_000     # 128 kbit/s: for sizes the feed doesn't give
+CHUNK = 256 * 1024
+TIMEOUT = 60                          # seconds without a byte before giving up
+
+AUDIO_SUFFIXES = {"audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/x-m4a": ".m4a", "audio/mp4": ".m4a",
+                  "audio/aac": ".aac", "audio/ogg": ".ogg", "audio/opus": ".opus", "audio/wav": ".wav",
+                  "audio/x-wav": ".wav", "audio/flac": ".flac", "video/mp4": ".mp4"}
+
+_WAKE = threading.Event()
+_CLAIM = threading.Lock()
+paused: str | None = None             # why downloading is paused, if it is
+
+
+# ------------------------------------------------------------------ names
+
+def safe_part(text: str, limit: int = 120) -> str:
+    """Text made safe as a file or folder name on any computer."""
+    text = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", text or "")
+    text = " ".join(text.split()).strip(" .")
+    return text[:limit].rstrip(" .") or "Untitled"
+
+
+def show_folder(session: Session, podcasts_dir: Path, show: PodcastShow) -> str:
+    """The show's folder (made up once, from its title, then kept)."""
+    if not show.folder:
+        name, n = safe_part(show.title), 1
+        taken = {f.name.casefold() for f in (podcasts_dir.iterdir() if podcasts_dir.is_dir() else ())}
+        taken |= {f.casefold() for f in session.scalars(select(PodcastShow.folder)) if f}
+        folder = name
+        while folder.casefold() in taken:
+            n += 1
+            folder = f"{name} ({n})"
+        show.folder = folder
+    return show.folder
+
+
+def original_name(url: str | None) -> str | None:
+    if not url:
+        return None
+    name = PurePosixPath(unquote(urlsplit(url).path)).name
+    return name or None
+
+
+def suffix_for(episode: PodcastEpisode, content_type: str | None = None) -> str:
+    """The file's ending: from its address, else the type of file."""
+    suffix = PurePosixPath(original_name(episode.audio_url) or "").suffix.lower()
+    if re.fullmatch(r"\.[a-z0-9]{2,4}", suffix):
+        return suffix
+    for kind in (content_type, episode.audio_type):
+        if kind and kind.split(";")[0].strip().lower() in AUDIO_SUFFIXES:
+            return AUDIO_SUFFIXES[kind.split(";")[0].strip().lower()]
+    return ".mp3"
+
+
+def file_name(episode: PodcastEpisode, suffix: str) -> str:
+    """``2026-12-20 - Title.mp3`` (``Date unknown - Title.mp3`` with no date)."""
+    day = episode.published_at.strftime("%Y-%m-%d") if episode.published_at else "Date unknown"
+    return f"{day} - {safe_part(episode.title, 150)}{suffix}"
+
+
+def free_name(folder: Path, name: str) -> str:
+    stem, suffix = Path(name).stem, Path(name).suffix
+    n, candidate = 1, name
+    while (folder / candidate).exists():
+        n += 1
+        candidate = f"{stem} ({n}){suffix}"
+    return candidate
+
+
+# ------------------------------------------------------------------ what to download
+
+def guessed_bytes(episode: PodcastEpisode) -> int:
+    """About how big an episode's file is: the feed's figure if it looks
+    real, else from its length."""
+    if episode.audio_bytes and episode.audio_bytes > 100_000:
+        return episode.audio_bytes
+    return int((episode.duration_seconds or 0) * GUESSED_BYTES_PER_SECOND)
+
+
+def wanted(episode: PodcastEpisode) -> bool:
+    return episode.download_status in (WAITING, DOWNLOADING, DONE)
+
+
+def queue(episodes) -> int:
+    """Ask for episodes to be downloaded (those not already done or on
+    their way). Returns how many joined the queue."""
+    n = 0
+    for e in episodes:
+        if e.audio_url and e.download_status not in (WAITING, DOWNLOADING, DONE):
+            e.download_status, e.download_error, e.download_progress = WAITING, None, None
+            n += 1
+    if n:
+        wake()
+    return n
+
+
+def cancel(episodes) -> int:
+    """Take waiting episodes off the queue (one that's downloading stops)."""
+    n = 0
+    for e in episodes:
+        if e.download_status in BUSY:
+            e.download_status, e.download_progress = None, None
+            n += 1
+    return n
+
+
+def choose(session: Session, show: PodcastShow, keep: str) -> int:
+    """The owner's choice for a show: "all" queues every episode not yet
+    downloaded; "new" only those that come out from now on (none now).
+    Returns how many joined the queue."""
+    show.keep = keep
+    if keep == "all":
+        return queue(podcasts.episodes_of(session, show))
+    return 0
+
+
+def queue_new(session: Session, show: PodcastShow, new_ids: list[int]) -> int:
+    """After a check: new episodes of a show the owner chose to keep."""
+    if not show.keep or not new_ids:
+        return 0
+    return queue(session.scalars(select(PodcastEpisode).where(PodcastEpisode.id.in_(new_ids))))
+
+
+def room(podcasts_dir: Path) -> int | None:
+    """Free space on the podcasts folder's disk (None if it's not there)."""
+    try:
+        return shutil.disk_usage(podcasts_dir).free
+    except OSError:
+        return None
+
+
+def folder_problem(podcasts_dir: Path) -> str | None:
+    """Why files can't be saved in the podcasts folder, or None."""
+    if not podcasts_dir.is_dir():
+        return "missing"
+    probe = podcasts_dir / ".airwave-can-write"
+    try:
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError:
+        return "not-writable"
+    return None
+
+
+# ------------------------------------------------------------------ the helper
+
+def _open(url: str):
+    """(Tests replace this.)"""
+    request = urllib.request.Request(url, headers={"User-Agent": podcasts.USER_AGENT, "Accept": "*/*"})
+    return urllib.request.urlopen(request, timeout=TIMEOUT)
+
+
+def _claim(engine: Engine, podcasts_dir: Path) -> int | None:
+    """Take the next waiting episode (newest first), or None. Pauses
+    (``paused``) when the disk is nearly full."""
+    global paused
+    with _CLAIM, Session(engine) as session:
+        episode = session.scalars(
+            select(PodcastEpisode).where(PodcastEpisode.download_status == WAITING)
+            .order_by(PodcastEpisode.published_at.is_(None), PodcastEpisode.published_at.desc(),
+                      PodcastEpisode.id.desc()).limit(1)).first()
+        if episode is None:
+            paused = None
+            return None
+        problem = folder_problem(podcasts_dir)
+        if problem:
+            paused = ("The podcasts folder isn't there." if problem == "missing"
+                      else "The app isn't allowed to save files in the podcasts folder.")
+            return None
+        free = room(podcasts_dir)
+        if free is not None and free < ROOM_TO_SPARE + guessed_bytes(episode):
+            paused = "The disk is nearly full (less than 2 GB would be left)."
+            return None
+        paused = None
+        episode.download_status, episode.download_progress = DOWNLOADING, 0.0
+        session.commit()
+        return episode.id
+
+
+def _update(engine: Engine, episode_id: int, **values) -> bool:
+    """Change an episode's download details; False if it's gone or was
+    cancelled meanwhile."""
+    with Session(engine) as session:
+        episode = session.get(PodcastEpisode, episode_id)
+        if episode is None or episode.download_status != DOWNLOADING:
+            return False
+        for key, value in values.items():
+            setattr(episode, key, value)
+        session.commit()
+        return True
+
+
+def download_next(engine: Engine, podcasts_dir: Path) -> bool:
+    """Download the next waiting episode. False if there was none (or
+    downloading is paused)."""
+    episode_id = _claim(engine, podcasts_dir)
+    if episode_id is None:
+        return False
+    with Session(engine) as session:
+        episode = session.get(PodcastEpisode, episode_id)
+        folder_name = show_folder(session, podcasts_dir, episode.show)
+        session.commit()
+        url, expected = episode.audio_url, episode.audio_bytes
+    folder = podcasts_dir / folder_name
+    temporary = None
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with _open(url) as response:
+            kind = response.headers.get("Content-Type")
+            size = int(response.headers.get("Content-Length") or 0) or expected or 0
+            temporary = folder / f"{TEMPORARY}{episode_id}"
+            got, last = 0, 0.0
+            with open(temporary, "wb") as out:
+                while chunk := response.read(CHUNK):
+                    out.write(chunk)
+                    got += len(chunk)
+                    if size and got / size - last >= 0.02:
+                        last = min(got / size, 1.0)
+                        if not _update(engine, episode_id, download_progress=last):
+                            raise _Cancelled
+        if got == 0:
+            raise podcasts.CantFetch("The show's server sent an empty file.")
+        try:
+            audio = AudioFile(temporary)
+        except Exception:
+            audio = None
+        if audio is None or not getattr(audio.info, "length", 0):
+            raise podcasts.CantFetch("What the show's server sent isn't audio the app can play.")
+        with Session(engine) as session:
+            episode = session.get(PodcastEpisode, episode_id)
+            if episode is None or episode.download_status != DOWNLOADING:
+                raise _Cancelled
+            name = free_name(folder, file_name(episode, suffix_for(episode, kind)))
+            temporary.rename(folder / name)
+            temporary = None
+            episode.download_status, episode.download_error, episode.download_progress = DONE, None, None
+            episode.file_path = f"{folder_name}/{name}"
+            episode.file_bytes = got
+            episode.original_name = original_name(url)
+            episode.downloaded_at = utcnow()
+            # The file's own length (feeds' figures are often off).
+            episode.duration_seconds = audio.info.length
+            session.commit()
+    except _Cancelled:
+        pass
+    except (podcasts.CantFetch, urllib.error.URLError, OSError, ValueError) as error:
+        _update(engine, episode_id, download_status=FAILED, download_progress=None,
+                download_error=_reason(error))
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return True
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _reason(error: Exception) -> str:
+    if isinstance(error, podcasts.CantFetch):
+        return str(error)
+    if isinstance(error, urllib.error.HTTPError):
+        return f"The show's server said no (error {error.code})."
+    reason = getattr(error, "reason", None) or error
+    if "timed out" in str(reason):
+        return "The show's server took too long to answer."
+    if isinstance(error, OSError) and getattr(error, "errno", None) == 28:
+        return "The disk is full."
+    return f"The app couldn't download it ({reason})."
+
+
+def retry(episodes) -> int:
+    n = 0
+    for e in episodes:
+        if e.download_status == FAILED:
+            e.download_status, e.download_error = WAITING, None
+            n += 1
+    if n:
+        wake()
+    return n
+
+
+def recover(engine: Engine, podcasts_dir: Path) -> None:
+    """After a restart: episodes that were downloading wait again, and
+    half-downloaded files go."""
+    with Session(engine) as session:
+        for e in session.scalars(select(PodcastEpisode).where(PodcastEpisode.download_status == DOWNLOADING)):
+            e.download_status, e.download_progress = WAITING, None
+        session.commit()
+    if podcasts_dir.is_dir():
+        for folder in podcasts_dir.iterdir():
+            if folder.is_dir():
+                for f in folder.glob(TEMPORARY + "*"):
+                    f.unlink(missing_ok=True)
+
+
+def delete_files(podcasts_dir: Path, episodes) -> int:
+    """Delete downloaded episodes' files (after the confirmation page).
+    Returns how many went. Only files inside the podcasts folder."""
+    n, root = 0, podcasts_dir.resolve()
+    for e in episodes:
+        if not e.file_path:
+            continue
+        path = (podcasts_dir / e.file_path).resolve()
+        if root in path.parents and path.is_file():
+            path.unlink()
+            n += 1
+        e.file_path, e.file_bytes, e.download_status, e.downloaded_at = None, None, None, None
+    return n
+
+
+def remove_empty_folder(podcasts_dir: Path, folder: str | None) -> None:
+    """A show's folder, once nothing at all is left in it."""
+    if not folder:
+        return
+    path = podcasts_dir / folder
+    try:
+        if path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+    except OSError:
+        pass
+
+
+def wake() -> None:
+    _WAKE.set()
+
+
+_started = False
+
+
+def start(get_engine: Callable[[], Engine], get_dir: Callable[[], Path]) -> None:
+    """Start the helper (once)."""
+    global _started
+    if _started:
+        return
+    _started = True
+
+    def work() -> None:
+        try:
+            recover(get_engine(), get_dir())
+        except Exception:
+            log.exception("Couldn't tidy up the podcast downloads")
+        while True:
+            try:
+                while download_next(get_engine(), get_dir()):
+                    pass
+            except Exception:   # noqa: BLE001 (keep the helper going)
+                log.exception("The podcast downloader stumbled")
+            _WAKE.wait(timeout=60)
+            _WAKE.clear()
+
+    threading.Thread(target=work, name="podcast-downloads", daemon=True).start()

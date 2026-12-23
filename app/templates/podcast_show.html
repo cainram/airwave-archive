@@ -1,5 +1,6 @@
 {% extends layout %}
-{#- One podcast: its details, then every episode its feed has listed. -#}
+{#- One podcast: its details, the choice of what to keep, downloads, then
+    every episode its feed has listed, with Download or Play. -#}
 {% block title %}{{ show.title }} · Airwave Archive{% endblock %}
 {% block content %}
 <nav class="back"><a class="button" href="/podcasts">← Podcasts</a></nav>
@@ -9,10 +10,21 @@
 {% if already %}<div class="notice" role="status">You were already subscribed to this show: its feed was checked again.</div>{% endif %}
 {% if checked is not none %}<div class="notice success" role="status">{{ "No new episodes." if checked == 0 else
   ("1 new episode." if checked == 1 else checked ~ " new episodes.") }}</div>{% endif %}
+{% if queued %}<div class="notice success" role="status">{{ queued }} episode{{ " is" if queued == 1 else "s are" }}
+  waiting to download, newest first. You can leave this page meanwhile.</div>{% endif %}
 {% if show.check_error %}<div class="notice warning" role="status">The last check didn't work: {{ show.check_error }}
   The episodes below are what the feed said before.</div>{% endif %}
 {% if show.new_feed_url %}<div class="notice warning" role="status">The show's feed says it has moved to
   {{ show.new_feed_url }}.</div>{% endif %}
+{% if folder_problem and not mobile %}
+<div class="notice warning" role="status">
+  <p><strong>Episodes can't be downloaded yet:</strong>
+    {% if folder_problem == "missing" %}the app has no podcasts folder.{% else %}the app isn't allowed to save files in its podcasts folder.{% endif %}
+    On the server, run these two commands, then come back:</p>
+  <pre class="command">mkdir -p /srv/airwave/podcasts && sudo chown 1000:1000 /srv/airwave/podcasts
+cd ~/airwave-archive && git pull && docker compose up -d --build</pre>
+</div>
+{% endif %}
 <section class="summary with-art">
   {{ picture(show.art_hash, show.title, "large") }}
   <div class="summary-text">
@@ -35,7 +47,10 @@
     </div>
     {% endif %}
     {% endif %}
-    <p class="muted small">Feed checked {{ show.checked_at | ago }}{% if show.link %} ·
+    <p class="muted small">
+      {%- if show.keep == "all" %}Keeping every episode{% elif show.keep == "new" %}Keeping new episodes{% endif -%}
+      {%- if done %}{% if show.keep %} · {% endif %}{{ done }} downloaded ({{ done_bytes | size }}){% endif -%}
+      {%- if show.keep or done %} · {% endif %}Feed checked {{ show.checked_at | ago }}{% if show.link %} ·
       <a href="{{ show.link }}" target="_blank" rel="noopener noreferrer">The show's web site</a>{% endif %}</p>
   </div>
   {% if not mobile %}
@@ -46,38 +61,102 @@
     <details class="drop">
       <summary class="button"><span aria-hidden="true">☰</span>Actions</summary>
       <div class="drop-list">
-        <form method="post" action="/podcasts/shows/{{ show.id }}/remove"
-              hx-confirm="Unsubscribe from “{{ show.title }}”? The app forgets its episodes.">
-          <button class="danger" type="submit">Unsubscribe…</button>
+        {% if show.keep and not_yet %}
+        <form method="post" action="/podcasts/shows/{{ show.id }}/download-all">
+          <button type="submit">Download the other {{ not_yet }} (about {{ not_yet_bytes | size }})</button>
         </form>
+        {% endif %}
+        {% if show.keep == "all" %}
+        <form method="post" action="/podcasts/shows/{{ show.id }}/keep">
+          <input type="hidden" name="keep" value="new">
+          <button type="submit">Keep only new episodes from now on</button>
+        </form>
+        {% endif %}
+        <a class="danger" href="/podcasts/shows/{{ show.id }}/remove">Unsubscribe…</a>
       </div>
     </details>
   </div>
   {% endif %}
 </section>
+
+{% if show.keep is none and episodes and not mobile %}
+<div class="notice keep-choice" role="group" aria-labelledby="keep-heading">
+  <h2 id="keep-heading">What should the app keep of this show?</h2>
+  <p class="muted small">Either way, new episodes are downloaded as they come out, and you can download
+    any episode yourself.</p>
+  <div class="keep-options">
+    <form method="post" action="/podcasts/shows/{{ show.id }}/keep">
+      <input type="hidden" name="keep" value="all">
+      <button class="button primary" type="submit">Keep everything</button>
+      <p class="small">All {{ episodes | length }} episode{{ "" if episodes | length == 1 else "s" }}: about
+        {{ all_bytes | size }}.{% if free is not none %} The disk has {{ free | size }} free.{% endif %}
+        {% if free is not none and all_bytes > free %}<strong class="warning-text">That's more than the disk has free.</strong>{% endif %}</p>
+    </form>
+    <form method="post" action="/podcasts/shows/{{ show.id }}/keep">
+      <input type="hidden" name="keep" value="new">
+      <button class="button" type="submit">Only new episodes from now on</button>
+      <p class="small">Episodes that come out after today.</p>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% if not mobile %}{% include "_podcast_downloads.html" %}{% endif %}
+
 {% if gone %}<p class="muted small">{{ gone }} episode{{ " is" if gone == 1 else "s are" }} no longer in the show's
   feed, but kept here.</p>{% endif %}
 {% if episodes %}
 <ul class="podcast-episodes">
   {% for e in episodes %}
-  <li class="podcast-episode">
-    <div class="podcast-episode-head">
-      <span class="title">{{ e.title }}</span>
-      <span class="muted small">
-        {%- if e.published_at %}{{ e.published_at | added_date }}{% else %}Date unknown{% endif -%}
-        {%- if e.duration_seconds %} · {{ e.duration_seconds | duration }}{% endif -%}
-        {%- if e.season %} · Season {{ e.season }}{% endif -%}
-        {%- if e.episode_number %} · Episode {{ e.episode_number }}{% endif -%}
-        {%- if e.episode_type in ("trailer", "bonus") %} · {{ e.episode_type | capitalize }}{% endif -%}
-        {%- if not e.in_feed %} · No longer in the feed{% endif -%}
-      </span>
+  {% set place = e.listening %}
+  <li class="podcast-episode" id="episode-{{ e.id }}">
+    {% if e.download_status == "done" %}
+    <button class="play-button" type="button" aria-label="Play {{ e.title }}"
+            data-play data-src="/podcasts/episodes/{{ e.id }}/audio" data-href="/podcasts/shows/{{ show.id }}"
+            data-save-to="/podcasts/listening/{{ e.id }}"
+            {% if show.art_hash %}data-art="/art/{{ show.art_hash }}.jpg"{% endif %}
+            {% if place %}data-listened="{{ (e | podcast_listened_at) or 0 }}"{% endif %}
+            {% if place and place.position > 0 and not place.finished %}data-resume-at="{{ place.position | round(1) }}"{% endif %}
+            data-title="{{ e.title }}" data-subtitle="{{ show.title }}">
+      <span class="when-stopped">▶</span><span class="when-playing">❚❚</span>
+    </button>
+    {% else %}<span class="play-space" aria-hidden="true"></span>{% endif %}
+    <div class="podcast-episode-body">
+      <div class="podcast-episode-head">
+        <span class="title">{{ e.title }}</span>
+        <span class="muted small">
+          {%- if e.published_at %}{{ e.published_at | added_date }}{% else %}Date unknown{% endif -%}
+          {%- if e.duration_seconds %} · {{ e.duration_seconds | duration }}{% endif -%}
+          {%- if e.season %} · Season {{ e.season }}{% endif -%}
+          {%- if e.episode_number %} · Episode {{ e.episode_number }}{% endif -%}
+          {%- if e.episode_type in ("trailer", "bonus") %} · {{ e.episode_type | capitalize }}{% endif -%}
+          {%- if not e.in_feed %} · No longer in the feed{% endif -%}
+          {%- if place and place.finished %} · ✓ Played
+          {%- elif place and place.position > 0 and e.duration_seconds %} · {{ (e.duration_seconds - place.position) | duration }} left{% endif -%}
+        </span>
+      </div>
+      {% if not mobile %}
+      <div class="podcast-episode-state small">
+        {% if e.download_status == "waiting" %}<span class="muted">Waiting to download</span>
+          <form method="post" action="/podcasts/episodes/{{ e.id }}/cancel"><button class="link-button" type="submit">Cancel</button></form>
+        {% elif e.download_status == "downloading" %}<span class="muted">Downloading…</span>
+        {% elif e.download_status == "failed" %}<span class="warning-text">Couldn't download it: {{ e.download_error }}</span>
+          <form method="post" action="/podcasts/episodes/{{ e.id }}/retry"><button class="link-button" type="submit">Try again</button></form>
+        {% elif e.download_status == "done" %}
+          <form method="post" action="/podcasts/episodes/{{ e.id }}/{{ 'not-played' if place and place.finished else 'played' }}">
+            <button class="link-button" type="submit">{{ "Mark not played" if place and place.finished else "Mark played" }}</button></form>
+        {% elif e.audio_url %}
+          <form method="post" action="/podcasts/episodes/{{ e.id }}/download"><button class="link-button" type="submit">Download</button></form>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if e.description %}
+      <details class="podcast-notes">
+        <summary class="muted small">Show notes</summary>
+        <p class="series-about">{{ e.description }}</p>
+      </details>
+      {% endif %}
     </div>
-    {% if e.description %}
-    <details class="podcast-notes">
-      <summary class="muted small">Show notes</summary>
-      <p class="series-about">{{ e.description }}</p>
-    </details>
-    {% endif %}
   </li>
   {% endfor %}
 </ul>
