@@ -1,0 +1,13 @@
+{#- A Play button for a downloaded podcast episode `e` (of `show`, or its
+    own show). player.js does the rest, picking up where listening stopped. -#}
+{% set show = show or e.show %}
+{% set place = e.listening %}
+<button class="play-button" type="button" aria-label="Play {{ e.title }}"
+        data-play data-src="/podcasts/episodes/{{ e.id }}/audio" data-href="/podcasts/shows/{{ show.id }}"
+        data-save-to="/podcasts/listening/{{ e.id }}"
+        {% if show.art_hash %}data-art="/art/{{ show.art_hash }}.jpg"{% endif %}
+        {% if place %}data-listened="{{ (e | podcast_listened_at) or 0 }}"{% endif %}
+        {% if place and place.position > 0 and not place.finished %}data-resume-at="{{ place.position | round(1) }}"{% endif %}
+        data-title="{{ e.title }}" data-subtitle="{{ show.title }}">
+  <span class="when-stopped">▶</span><span class="when-playing">❚❚</span>
+</button>

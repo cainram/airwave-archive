@@ -840,9 +840,23 @@ def podcasts_home(request: Request, removed: str = ""):
     with Session(get_engine()) as session:
         rows = podcasts.shows(session)
         everything = podcast_downloads.overall(session)
+        listening_rows = podcast_rows(session)
         session.expunge_all()
     return render(request, "podcasts_home.html", {"kind": "podcasts", "rows": rows, "removed": removed,
-                                                  **everything})
+                                                  **everything, **listening_rows})
+
+
+def podcast_rows(session: Session) -> dict:
+    """The Podcasts home page's Continue listening and New episodes, and a
+    short signature of what they hold (so the downloads box knows when a
+    finished download changes them)."""
+    unfinished = podcasts.continue_listening(session)
+    fresh = podcasts.new_episodes(session)
+    for e in [e for e, _ in unfinished] + fresh:
+        e.show, e.listening      # loaded before the session closes
+    signature = (",".join(str(e.id) for e, _ in unfinished) + "|"
+                 + ",".join(str(e.id) for e in fresh))
+    return {"unfinished": unfinished, "fresh": fresh, "rows_signature": signature}
 
 
 @app.post("/podcasts/downloads/{action}", response_class=HTMLResponse)
@@ -859,15 +873,20 @@ def podcasts_pause(request: Request, action: str, back: str = Form("/podcasts"))
 
 
 @app.get("/podcasts/downloads", response_class=HTMLResponse)
-def podcasts_downloads_box(request: Request):
+def podcasts_downloads_box(request: Request, rows: str | None = None):
     """The Podcasts home page's downloads box (every 2 seconds while
-    anything's on its way), with the tiles' tags."""
+    anything's on its way), with the tiles' tags, and the Continue
+    listening and New episodes rows when a finished download changed them
+    (``rows`` is what the page has)."""
     with Session(get_engine()) as session:
         everything = podcast_downloads.overall(session)
         show_ids = list(session.scalars(select(PodcastShow.id)))
+        listening_rows = podcast_rows(session)
         session.expunge_all()
     return templates.TemplateResponse(request, "_podcasts_overall.html", {
-        **everything, "show_ids": show_ids, "polled": True, "mobile": False})
+        **everything, **listening_rows, "show_ids": show_ids, "polled": True,
+        "rows_changed": rows is not None and rows != listening_rows["rows_signature"],
+        "mobile": is_mobile(request)})
 
 
 @app.get("/podcasts/add", response_class=HTMLResponse)
@@ -1059,6 +1078,16 @@ def podcast_audio(episode_id: int):
     if PODCASTS_DIR.resolve() not in path.parents or not path.is_file():
         raise HTTPException(status_code=404, detail="The file is missing")
     return FileResponse(path, media_type=AUDIO_TYPES.get(path.suffix.lower(), "application/octet-stream"))
+
+
+@app.post("/podcasts/listening/{episode_id}/dismiss")
+def dismiss_podcast_episode(request: Request, episode_id: int):
+    """Take an episode off the Podcasts home page's Continue listening or
+    New episodes (its place is kept; playing it again puts it back)."""
+    with Session(get_engine()) as session:
+        podcasts.dismiss(session, get_podcast_episode(session, episode_id))
+        session.commit()
+    return go_to(request, "/podcasts")
 
 
 @app.post("/podcasts/listening/{episode_id}", status_code=204)

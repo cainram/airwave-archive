@@ -1,7 +1,8 @@
 {% extends layout %}
 {% block title %}Podcasts · Airwave Archive{% endblock %}
 {% block content %}
-{# Podcasts' home page: the shows subscribed to. #}
+{# Podcasts' home page: Continue listening, New episodes, what's
+   downloading, and the shows subscribed to. #}
 {% from "_art.html" import picture %}
 <div class="label-row">
   <h1>Podcasts</h1>
@@ -9,7 +10,9 @@
 </div>
 {% if removed %}<div class="notice" role="status">Unsubscribed from “{{ removed }}”.</div>{% endif %}
 {% if rows %}
+{% include "_podcasts_rows.html" %}
 {% include "_podcasts_overall.html" %}
+<h2>Shows</h2>
 <ul class="tiles">
   {% for show, count in rows %}
   <li>
