@@ -1,0 +1,47 @@
+{# The Podcasts home page's downloads box: what's downloading now, and how
+   much waits. Asked for again every 2 seconds while anything is on its way;
+   each answer brings the shows' tiles' Downloading / Waiting tags along. #}
+{% if busy %}
+<div id="podcasts-overall" class="notice podcast-downloads steady" role="status"
+     hx-get="/podcasts/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML">
+  <div class="podcast-downloads-text">
+    {# Always three lines, each cut short with "…" if it's too long, so the
+       box keeps its size whatever the titles (the shows below don't jump). #}
+    {% set others = waiting - new_waiting %}
+    {% if owner_paused %}
+    <p><strong>Downloading is paused.</strong></p>
+    <p class="muted small">{% if new_waiting %}{{ "1 new episode" if new_waiting == 1 else new_waiting ~ " new episodes" }}{% if others %} and
+      {{ others }} other{{ "" if others == 1 else "s" }}{% endif %}{% else %}{{ "1 episode" if waiting == 1 else waiting ~ " episodes" }}{% endif %}
+      waiting from {{ "1 show" if waiting_shows == 1 else waiting_shows ~ " shows" }} (about {{ waiting_bytes | room }}).</p>
+    <p class="muted small">New episodes keep joining the front of the line, and go first when you resume.</p>
+    {% elif paused %}
+    <p><strong>Downloading is paused.</strong></p>
+    <p class="muted small wraps">{{ paused }}</p>
+    <p class="muted small">{{ "1 episode" if busy | length == 1 else busy | length ~ " episodes" }} waiting.</p>
+    {% else %}
+    {% if now %}
+    <p title="“{{ now.title }}” from {{ now.show.title }}"><strong>Downloading “{{ now.title }}”</strong></p>
+    <p class="muted small" title="{{ now.show.title }}">{% if now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
+      {{ (now.download_progress * 100) | round | int }}%{% else %}<progress></progress>{% endif %} · from {{ now.show.title }}</p>
+    {% else %}
+    <p><strong>Getting ready to download…</strong></p>
+    <p class="muted small"><progress></progress></p>
+    {% endif %}
+    <p class="muted small">{% if waiting %}{{ "1 episode" if waiting == 1 else waiting ~ " episodes" }} waiting
+      from {{ "1 show" if waiting_shows == 1 else waiting_shows ~ " shows" }} (about {{ waiting_bytes | room }}),
+      one at a time.{% else %}This is the last one.{% endif %}</p>
+    {% endif %}
+  </div>
+  <div class="form-buttons">
+    {% if now %}<a class="button" href="/podcasts/shows/{{ now.show_id }}">Go to the show</a>{% endif %}
+    <form method="post" action="/podcasts/downloads/{{ 'resume' if owner_paused else 'pause' }}">
+      <button class="button{% if owner_paused %} primary{% endif %}" type="submit">{{ "Resume downloading" if owner_paused else "Pause downloading" }}</button>
+    </form>
+  </div>
+</div>
+{% elif polled %}
+<div id="podcasts-overall" class="notice success" role="status">All downloads finished.</div>
+{% else %}
+<div id="podcasts-overall" hidden></div>
+{% endif %}
+{% if polled %}{% for show_id in show_ids %}{% with state = states.get(show_id), oob = true %}{% include "_podcast_tile_state.html" %}{% endwith %}{% endfor %}{% endif %}

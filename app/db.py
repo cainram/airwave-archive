@@ -85,7 +85,8 @@ DB_FILENAME = "airwave.db"
 #      original_name; podcast_listening table)
 #  47: podcasts keeping up by themselves (podcast_shows.check_failures, failing_since, moved_from,
 #      moved_at; podcast_episodes.download_attempts, retry_at)
-SCHEMA_VERSION = 47
+#  48: the podcast download queue's order (podcast_episodes.queued_at, front)
+SCHEMA_VERSION = 48
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -575,6 +576,11 @@ class PodcastEpisode(Base):
     # Failed downloads are tried again by themselves (version 47).
     download_attempts: Mapped[int] = mapped_column(default=0)
     retry_at: Mapped[datetime | None]        # UTC: when it'll be tried again
+    # The queue's order (version 48): episodes asked for one by one, and new
+    # ones found by a check, go to the front; whole back catalogues follow,
+    # one show at a time in the order chosen, newest first.
+    queued_at: Mapped[datetime | None]       # UTC
+    front: Mapped[bool] = mapped_column(default=False)
 
     show: Mapped[PodcastShow] = relationship(back_populates="episodes")
     listening: Mapped[PodcastListening | None] = relationship(
@@ -959,6 +965,14 @@ def _migrate(conn) -> None:
     for column, kind in (("download_attempts", "INTEGER NOT NULL DEFAULT 0"), ("retry_at", "DATETIME")):
         if column not in episode_columns:
             conn.exec_driver_sql(f"ALTER TABLE podcast_episodes ADD COLUMN {column} {kind}")
+    # Version 48: the download queue's order. Episodes already waiting take
+    # their turn by when their show was added.
+    if "queued_at" not in episode_columns:
+        conn.exec_driver_sql("ALTER TABLE podcast_episodes ADD COLUMN queued_at DATETIME")
+        conn.exec_driver_sql("ALTER TABLE podcast_episodes ADD COLUMN front BOOLEAN NOT NULL DEFAULT 0")
+        conn.exec_driver_sql(
+            "UPDATE podcast_episodes SET queued_at = (SELECT added_at FROM podcast_shows "
+            "WHERE podcast_shows.id = podcast_episodes.show_id) WHERE download_status IN ('waiting', 'downloading')")
     # Version 20: converting inbox files.
     inbox_columns = _columns(conn, "inbox_items")
     for column, kind in (("convert_status", "VARCHAR"), ("convert_progress", "FLOAT"),

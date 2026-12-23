@@ -3,25 +3,59 @@
    watching (`watch`); each answer brings their rows along when they change
    (`changed`), so the list keeps up by itself. #}
 {% if busy %}
-<div id="podcast-downloads" class="notice podcast-downloads" role="status"
+<div id="podcast-downloads" class="notice podcast-downloads steady" role="status"
      hx-get="/podcasts/shows/{{ show.id }}/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"
      hx-vals='{"watch": "{{ busy | map(attribute="id") | join(",") }}"}'{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
   <div class="podcast-downloads-text">
-    {% if paused %}
-    <p><strong>Downloading is paused:</strong> {{ paused }} {{ busy | length }} episode{{ " is" if busy | length == 1 else "s are" }}
-      waiting.</p>
-    {% elif now %}
-    <p><strong>Downloading “{{ now.title }}”</strong>
-      {% if now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
-      <span class="muted small">{{ (now.download_progress * 100) | round | int }}%</span>{% else %}<progress></progress>{% endif %}</p>
-    {% if busy | length > 1 %}<p class="muted small">Then {{ busy | length - 1 }} more, one at a time, newest first.
-      You can leave this page meanwhile.</p>{% endif %}
+    {# Always three lines, each cut short with "…" if it's too long, so the
+       box keeps its size (the episodes below don't jump). #}
+    {% set n = busy | length %}
+    {% if owner_paused %}
+    <p><strong>Downloading is paused.</strong></p>
+    <p class="muted small">{{ "1 episode" if n == 1 else n ~ " episodes" }} of this show waiting (about {{ waiting_bytes | room }}).</p>
+    <p class="muted small">New episodes go first when you resume.</p>
+    {% elif paused %}
+    <p><strong>Downloading is paused.</strong></p>
+    <p class="muted small wraps">{{ paused }}</p>
+    <p class="muted small">{{ "1 episode" if n == 1 else n ~ " episodes" }} of this show waiting.</p>
+    {% elif now or not ahead %}
+    {% set e = now or next %}
+    <p title="{{ e.title }}"><strong>{% if now %}Downloading “{{ e.title }}”{% else %}Getting ready to download “{{ e.title }}”…{% endif %}</strong></p>
+    <p class="muted small">{% if now and now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
+      {{ (now.download_progress * 100) | round | int }}%{% else %}<progress></progress>{% endif %}</p>
+    <p class="muted small">{% if n > 1 %}Then {{ n - 1 }} more from this show (about {{ waiting_bytes | room }}), one at a
+      time. You can leave this page meanwhile.{% else %}You can leave this page meanwhile.{% endif %}</p>
     {% else %}
-    <p><strong>Starting to download {{ "1 episode" if busy | length == 1 else busy | length ~ " episodes" }}…</strong></p>
+    <p><strong>{{ "1 episode" if n == 1 else n ~ " episodes" }} waiting</strong> (about {{ waiting_bytes | room }}).</p>
+    <p class="muted small" title="{{ ahead_names }}">{{ "Its" if n == 1 else "Their" }} turn comes after {{ ahead_names }}
+      ({{ "1 episode" if ahead == 1 else ahead ~ " episodes" }} ahead).</p>
+    <p class="muted small">Downloads go one at a time: episodes you ask for, and new ones, first; then each
+      show's back catalogue in the order you chose them.</p>
     {% endif %}
   </div>
+  <div class="form-buttons">
+  {% if owner_paused %}
+  <form method="post" action="/podcasts/downloads/resume">
+    <input type="hidden" name="back" value="/podcasts/shows/{{ show.id }}">
+    <button class="button primary" type="submit">Resume downloading</button>
+  </form>
+  {% elif ahead and not now and ahead_show %}
+  <a class="button" href="/podcasts/shows/{{ ahead_show }}">See what's downloading</a>
+  {% endif %}
   <form method="post" action="/podcasts/shows/{{ show.id }}/stop-downloads">
     <button class="button" type="submit">Stop downloading</button>
+  </form>
+  </div>
+</div>
+{% elif stopped %}
+<div id="podcast-downloads" class="notice podcast-downloads" role="status"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  <div class="podcast-downloads-text">
+    <p><strong>Stopped.</strong> {{ "1 episode isn't" if stopped == 1 else stopped ~ " episodes aren't" }}
+      downloaded yet (about {{ stopped_bytes | room }}).</p>
+    <p class="muted small">Downloading {{ "it puts it" if stopped == 1 else "them puts them" }} at the end of the line.</p>
+  </div>
+  <form method="post" action="/podcasts/shows/{{ show.id }}/download-all">
+    <button class="button" type="submit">Download {{ "it" if stopped == 1 else "them" }}</button>
   </form>
 </div>
 {% elif finished %}
@@ -30,4 +64,5 @@
 {% else %}
 <div id="podcast-downloads" hidden{% if oob %} hx-swap-oob="outerHTML"{% endif %}></div>
 {% endif %}
+{% if send_counts %}{% with oob = true %}{% include "_podcast_counts.html" %}{% endwith %}{% endif %}
 {% for e in changed or [] %}{% with oob = true %}{% include "_podcast_episode.html" %}{% endwith %}{% endfor %}
