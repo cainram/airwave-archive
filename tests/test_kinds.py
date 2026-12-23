@@ -60,12 +60,13 @@ def test_each_kind_has_its_own_home_and_menu(client):
     assert switch(books)[0] == "Audiobooks"
     assert menu(books) == ["Home", "Books", "Authors", "Series", "Feeds", "Inbox"]
     assert 'href="/audiobooks" data-paths="/ /audiobooks=" aria-current="page">Home' in books
-    # Each kind searches only itself; podcasts have nothing to search yet.
+    # Each kind searches only itself.
     assert '<form id="search-box" class="search-box" action="/audiobooks/search"' in books
     assert not re.search(r'id="search-box"[^>]* hidden', books)
     shows = client.get("/podcasts").text
     assert "No podcasts yet." in shows and switch(shows)[0] == "Podcasts"
-    assert re.search(r'id="search-box"[^>]* hidden', shows)
+    assert '<form id="search-box" class="search-box" action="/podcasts/search"' in shows
+    assert not re.search(r'id="search-box"[^>]* hidden', shows)
     radio = client.get("/radio").text
     assert switch(radio)[0] == "Radio" and menu(radio)[1] == "Series"
     assert '<form id="search-box" class="search-box" action="/search"' in radio

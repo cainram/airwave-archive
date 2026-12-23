@@ -1032,10 +1032,11 @@ def get_podcast_episode(session: Session, episode_id: int) -> PodcastEpisode:
 
 
 @app.post("/podcasts/episodes/{episode_id}/{action}", response_class=HTMLResponse)
-def podcast_episode_action(request: Request, episode_id: int, action: str):
+def podcast_episode_action(request: Request, episode_id: int, action: str, where: str = Form("")):
     """One episode's Download, Cancel, Try again, or Played / Not played.
     From the page (htmx), the answer is just that episode's row, and the
-    downloads box, so nothing else moves."""
+    downloads box, so nothing else moves (from search results, just the
+    row, as search shows it)."""
     with Session(get_engine()) as session:
         episode = get_podcast_episode(session, episode_id)
         show_id = episode.show_id
@@ -1053,6 +1054,8 @@ def podcast_episode_action(request: Request, episode_id: int, action: str):
     podcast_downloads.wake()
     if "HX-Request" not in request.headers:
         return go_to(request, f"/podcasts/shows/{show_id}#episode-{episode_id}")
+    if where == "search":
+        return podcast_search_row(request, episode_id)
     with Session(get_engine()) as session:
         episode = get_podcast_episode(session, episode_id)
         show = episode.show
@@ -1063,6 +1066,31 @@ def podcast_episode_action(request: Request, episode_id: int, action: str):
     box = templates.get_template("_podcast_downloads.html").render(
         {**status, "oob": True, "finished": 0, "send_counts": True, "request": request})
     return HTMLResponse(row + box)
+
+
+@app.get("/podcasts/episodes/{episode_id}/row", response_class=HTMLResponse)
+def podcast_search_row(request: Request, episode_id: int):
+    """One episode's row as search results show it (asked for again every
+    2 seconds while it's waiting or downloading)."""
+    with Session(get_engine()) as session:
+        episode = get_podcast_episode(session, episode_id)
+        episode.show, episode.listening
+        session.expunge_all()
+    return templates.TemplateResponse(request, "_podcast_episode.html", {
+        "e": episode, "show": episode.show, "searching": True, "mobile": is_mobile(request)})
+
+
+@app.get("/podcasts/search", response_class=HTMLResponse)
+def podcast_search_page(request: Request, q: str = ""):
+    """Podcasts' search: shows, and episodes by their titles and show
+    notes (never radio's or audiobooks')."""
+    q = q.strip()[:200]
+    with Session(get_engine()) as session:
+        found = podcasts.search(session, q) if q else None
+        for e in found.episodes if found else []:
+            e.show, e.listening
+        session.expunge_all()
+    return render(request, "podcast_search.html", {"q": q, "found": found, "kind": "podcasts"})
 
 
 @app.get("/podcasts/episodes/{episode_id}/audio")

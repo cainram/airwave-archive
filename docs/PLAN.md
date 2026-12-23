@@ -2250,8 +2250,19 @@ Each step is something to see and try on its own, on a branch with a
      off (the place is kept; playing it again puts it back). On the phone
      too. When a download finishes and the rows change, the downloads
      box brings them along (it sends what the page has).
-   - *Search:* podcasts' own (shows, episode titles and notes; episodes
-     not downloaded say so, with Download).
+   - *Search (no database change):* the top bar's search box on
+     podcasts' pages searches podcasts only (`/podcasts/search`,
+     `podcasts.search`): **Shows** whose name, host or description match,
+     then **Episodes** whose title or show notes do (with the show's name,
+     so "why files egypt" works), newest first, the newest 100 shown. Every
+     word must match, in any order, cut short or not, accents and case
+     ignored. Words that only name a show find the show, not all its
+     episodes (their notes often name it). Each episode is its show-page
+     row, naming its show and linking to its place there: Play if it's
+     downloaded, Download if not; a row waiting or downloading asks for
+     itself every 2 seconds (`/podcasts/episodes/{id}/row`), since there's
+     no downloads box on the page. Episodes not in the library yet are
+     found too. Tried on the owner's two shows: about 0.1 s a search.
    - *Private feeds:* a feed of one show for podcast apps, of its
      downloaded episodes (including ones the show removed), real release
      dates, newest first, new downloads joining by themselves; listed on
