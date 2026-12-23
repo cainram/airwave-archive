@@ -79,9 +79,7 @@ cd ~/airwave-archive && git pull && docker compose up -d --build</pre>
         </form>
         {% endif %}
         {% if feed %}<a href="/podcasts/feeds/{{ feed.id }}">Its podcast feed</a>
-        {% else %}<form method="post" action="/podcasts/shows/{{ show.id }}/feed">
-          <button type="submit">Make a podcast feed</button>
-        </form>{% endif %}
+        {% else %}<a href="/podcasts/shows/{{ show.id }}/feed">Make a podcast feed…</a>{% endif %}
         <a class="danger" href="/podcasts/shows/{{ show.id }}/remove">Unsubscribe…</a>
       </div>
     </details>

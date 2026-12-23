@@ -22,6 +22,9 @@ station rerunning a series), instead of all at once.
   out later. Changing how many only moves episodes not out yet.
 - Podcast apps see only what's out. Dates are release times, never air
   dates (a ground rule: air dates are never invented).
+- Podcasts' feeds roll too (app/podcastfeeds.py): their releases and
+  skips have their own tables (PodcastFeedRelease, PodcastFeedSkip, as
+  their episodes do), and their episodes come from ``SOURCES``.
 """
 
 from __future__ import annotations
@@ -33,7 +36,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import Episode, Feed, FeedRelease, FeedSkip, Listening, utcnow
+from typing import Callable
+
+from app.db import (Episode, Feed, FeedRelease, FeedSkip, Listening, PodcastFeedRelease, PodcastFeedSkip,
+                    PodcastListening, utcnow)
 from app.episodes import TIME_PATTERN, TIME_ZONES, ordinal
 
 # 3 AM: podcast apps fetch new episodes overnight, so they're on the
@@ -238,23 +244,45 @@ def schedule_words(feed: Feed) -> str:
 
 # ------------------------------------------------------------ releasing
 
+# Where a feed's episodes come from, by its kind, in the order they come
+# out (radio's: app/feeds.py's feed_episodes). Podcasts' is filled in by
+# app/main.py (it knows the podcasts folder).
+SOURCES: dict[str, Callable] = {}
+
+
+def _episodes(session: Session, feed: Feed) -> list:
+    if feed.kind in SOURCES:
+        return SOURCES[feed.kind](session, feed)
+    from app.feeds import feed_episodes     # (here, to avoid a circular import)
+    return feed_episodes(session, feed)
+
+
+def _tables(feed: Feed | None):
+    """Where a feed's releases and skips are written down: podcasts' own
+    tables for a podcast's feed, radio's otherwise."""
+    if feed is not None and feed.kind == "podcast_show":
+        return PodcastFeedRelease, PodcastFeedSkip
+    return FeedRelease, FeedSkip
+
 def released(session: Session, feed: Feed) -> dict[int, datetime]:
     """The feed's episodes that are out: episode id -> when."""
-    return dict(session.execute(select(FeedRelease.episode_id, FeedRelease.released_at)
-                                .where(FeedRelease.feed_id == feed.id)).all())
+    release, _ = _tables(feed)
+    return dict(session.execute(select(release.episode_id, release.released_at)
+                                .where(release.feed_id == feed.id)).all())
 
 
 def skipped(session: Session, feed: Feed) -> set[int]:
     """The episodes this feed skips (they never come out in it)."""
     if feed.id is None:
         return set()
-    return set(session.scalars(select(FeedSkip.episode_id).where(FeedSkip.feed_id == feed.id)))
+    _, skips = _tables(feed)
+    return set(session.scalars(select(skips.episode_id).where(skips.feed_id == feed.id)))
 
 
 def playable(episodes: list[Episode]) -> list[Episode]:
     """The episodes with a recording in the library: the ones counted when
-    skipping, in the feed's order."""
-    return [e for e in episodes if any(not f.missing for f in e.files)]
+    skipping, in the feed's order. (A podcast's are all downloaded ones.)"""
+    return [e for e in episodes if not hasattr(e, "files") or any(not f.missing for f in e.files)]
 
 
 def waiting(session: Session, feed: Feed, episodes: list[Episode]) -> list[Episode]:
@@ -272,11 +300,12 @@ def skip(session: Session, feed: Feed, how_many: int, episodes: list[Episode]) -
     first = {e.id for e in playable(episodes)[:how_many]}
     out = released(session, feed)
     before = skipped(session, feed)
-    for row in session.scalars(select(FeedSkip).where(FeedSkip.feed_id == feed.id)):
+    _, skips = _tables(feed)
+    for row in session.scalars(select(skips).where(skips.feed_id == feed.id)):
         if row.episode_id not in first:
             session.delete(row)
     for episode_id in first - before - set(out):
-        session.add(FeedSkip(feed_id=feed.id, episode_id=episode_id))
+        session.add(skips(feed_id=feed.id, episode_id=episode_id))
     feed.roll_skip = how_many
     feed.updated_at = utcnow()
 
@@ -292,8 +321,12 @@ def skip_preview(session: Session, feed: Feed | None, episodes: list[Episode],
     start = next(((number, e) for number, e in enumerate(candidates, 1)
                   if e.id not in out and e.id not in first), None)
     ids = [e.id for e in candidates]
-    played = set(session.scalars(select(Listening.episode_id).where(
-        Listening.played, Listening.episode_id.in_(ids)))) if ids else set()
+    if candidates and not hasattr(candidates[0], "files"):      # a podcast's
+        played = set(session.scalars(select(PodcastListening.episode_id).where(
+            PodcastListening.finished, PodcastListening.episode_id.in_(ids))))
+    else:
+        played = set(session.scalars(select(Listening.episode_id).where(
+            Listening.played, Listening.episode_id.in_(ids)))) if ids else set()
     last_played = max((number for number, e in enumerate(candidates, 1) if e.id in played),
                       default=0)
     return {"total": len(candidates), "skip": how_many, "started": bool(out),
@@ -307,17 +340,17 @@ def _release(session: Session, feed: Feed, episodes: list[Episode],
     """Let out the next waiting episodes, one at each of the times given.
     Each episode's parts get a second each after its time, so a later one
     never starts before an earlier one's parts."""
-    from app.feeds import feed_episodes     # (here, to avoid a circular import)
-    queue = waiting(session, feed, episodes or feed_episodes(session, feed))
-    latest = session.scalar(select(FeedRelease.released_at)
-                            .where(FeedRelease.feed_id == feed.id)
-                            .order_by(FeedRelease.released_at.desc()).limit(1))
+    queue = waiting(session, feed, episodes or _episodes(session, feed))
+    release, _ = _tables(feed)
+    latest = session.scalar(select(release.released_at)
+                            .where(release.feed_id == feed.id)
+                            .order_by(release.released_at.desc()).limit(1))
     count = 0
     for moment, episode in zip(when, queue):
         if latest is not None:
             moment = max(moment, latest + timedelta(seconds=1))
-        session.add(FeedRelease(feed_id=feed.id, episode_id=episode.id, released_at=moment))
-        latest = moment + timedelta(seconds=max(len(episode.files), 1) - 1)
+        session.add(release(feed_id=feed.id, episode_id=episode.id, released_at=moment))
+        latest = moment + timedelta(seconds=max(len(getattr(episode, "files", None) or [1]), 1) - 1)
         count += 1
     if count:
         feed.updated_at = utcnow()
@@ -389,10 +422,9 @@ def all_at_once(session: Session, feed: Feed, now: datetime | None = None) -> in
     came out keeps its date (podcast apps keep their order); episodes
     added later appear straight away, as in any feed. Returns how many
     came out now."""
-    from app.feeds import feed_episodes     # (here, to avoid a circular import)
     now = now or utcnow()
     catch_up(session, feed, now)
-    episodes = feed_episodes(session, feed)
+    episodes = _episodes(session, feed)
     count = _release(session, feed, episodes, [now] * len(waiting(session, feed, episodes)))
     feed.rolling = False
     feed.roll_paused = False
@@ -403,7 +435,7 @@ def all_at_once(session: Session, feed: Feed, now: datetime | None = None) -> in
 def forget(session: Session, feed: Feed, episode_ids: set[int]) -> None:
     """Episodes taken out of a hand-picked feed: forget they were out (or
     skipped)."""
-    for table in (FeedRelease, FeedSkip):
+    for table in _tables(feed):
         for row in session.scalars(select(table).where(
                 table.feed_id == feed.id, table.episode_id.in_(episode_ids))):
             session.delete(row)

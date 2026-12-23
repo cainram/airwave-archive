@@ -253,7 +253,8 @@ These come from the plan and should not be changed without the owner's OK:
   schedule's release times (in a time zone, through clock changes),
   letting episodes out (each written down in `feed_releases`), catching
   up whenever the feed is read (no background job), "Release more now",
-  and skipping the first few episodes (`feed_skips`; never out in the feed)
+  and skipping the first few episodes (`feed_skips`; never out in the feed);
+  podcasts' feeds too (`podcast_feed_releases`, `podcast_feed_skips`)
 - `app/settings.py`: the owner's settings (the Settings page, behind the
   cog in the top bar): for now, your time zone, the starting choice for
   new feeds
@@ -298,8 +299,11 @@ These come from the plan and should not be changed without the owner's OK:
   listing them)
 - `app/podcastfeeds.py`: private podcast feeds of podcasts: a show's
   feed for podcast apps (`feeds.kind = "podcast_show"`,
-  `podcast_show_id`) of its downloaded episodes, with their real dates
-  and own ids, newest first; the RSS and the files it sends
+  `podcast_show_id`) of its downloaded episodes, with all of radio's
+  choices (name, order, all at once or rolling via `app/rolling.py`,
+  whose `SOURCES` and `_tables` serve both kinds); oldest first unless
+  changed, new episodes waiting their turn at the end; the RSS and the
+  files it sends
 - `app/podcast_schedule.py`: podcasts keeping up by themselves (step 3):
   one background helper that, every 5 minutes, checks the shows due (by
   Settings' "Check shows for new episodes", every 6 hours unless changed,

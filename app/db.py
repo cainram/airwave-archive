@@ -88,7 +88,8 @@ DB_FILENAME = "airwave.db"
 #  48: the podcast download queue's order (podcast_episodes.queued_at, front)
 #  49: podcasts' Continue listening and New episodes (podcast_listening.dismissed)
 #  50: private feeds of podcasts (feeds.podcast_show_id)
-SCHEMA_VERSION = 50
+#  51: rolling podcast feeds (podcast_feed_releases, podcast_feed_skips)
+SCHEMA_VERSION = 51
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -718,6 +719,31 @@ class FeedSkip(Base):
         ForeignKey("feeds.id", ondelete="CASCADE"), primary_key=True)
     episode_id: Mapped[int] = mapped_column(
         ForeignKey("episodes.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+class PodcastFeedRelease(Base):
+    """A podcast episode that has come out in a rolling podcast feed, and
+    when (as FeedRelease, for radio's episodes). (Version 51.)"""
+
+    __tablename__ = "podcast_feed_releases"
+
+    feed_id: Mapped[int] = mapped_column(
+        ForeignKey("feeds.id", ondelete="CASCADE"), primary_key=True)
+    episode_id: Mapped[int] = mapped_column(
+        ForeignKey("podcast_episodes.id", ondelete="CASCADE"), primary_key=True, index=True)
+    released_at: Mapped[datetime]   # UTC: its date in podcast apps
+
+
+class PodcastFeedSkip(Base):
+    """A podcast episode a rolling podcast feed skips (as FeedSkip).
+    (Version 51.)"""
+
+    __tablename__ = "podcast_feed_skips"
+
+    feed_id: Mapped[int] = mapped_column(
+        ForeignKey("feeds.id", ondelete="CASCADE"), primary_key=True)
+    episode_id: Mapped[int] = mapped_column(
+        ForeignKey("podcast_episodes.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class FeedSeries(Base):

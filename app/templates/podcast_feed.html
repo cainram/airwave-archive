@@ -2,22 +2,38 @@
 {% from "_art.html" import picture %}
 {% block title %}{{ title }} · Feeds · Podcasts · Airwave Archive{% endblock %}
 {% block content %}
-{#- A podcast's private feed (app/podcastfeeds.py): every episode of the
-    show the app has downloaded, newest first, with their real release
-    dates. -#}
+{#- A podcast's private feed (app/podcastfeeds.py): the show's downloaded
+    episodes, all at once or rolling on a schedule (app/rolling.py), with
+    radio's feed choices. -#}
 <nav class="back"><a class="button" href="/podcasts/feeds">← All podcast feeds</a></nav>
 
-{% if just_made %}
+{% set q = request.query_params %}
+{% if made %}
 <div class="notice success" role="status">Feed made. It's a draft for now: press <strong>Publish</strong>
   to switch its address on, then add it on your iPhone.</div>
 {% elif published_now == "yes" %}
 <div class="notice success" role="status">Published. Podcast apps can read it now: see below for
   how to add it on your iPhone.</div>
 {% elif published_now == "no" %}
-<div class="notice success" role="status">Back to a draft. Its address no longer works.</div>
-{% elif request.query_params.get("new_link") %}
+<div class="notice success" role="status">Back to a draft. Its address no longer works; podcast
+  apps that follow it stop getting new episodes.</div>
+{% elif q.get("new_link") %}
 <div class="notice success" role="status">The feed has a new private address. The old one no longer
   works{% if feed.published %}: add the feed again on your iPhone (below), and unfollow the old copy{% endif %}.</div>
+{% elif q.get("released") %}
+{% set out = q.get("released") | int(0) %}
+<div class="notice success" role="status">{% if out %}{{ out }} more episode{{ "" if out == 1 else "s" }} came out.
+  Podcast apps get {{ "it" if out == 1 else "them" }} the next time they check.{% else %}Nothing
+  more to let out: every episode is out.{% endif %}</div>
+{% elif q.get("paused") == "yes" %}
+<div class="notice success" role="status">Paused. Nothing more comes out on schedule until you resume.</div>
+{% elif q.get("paused") == "no" %}
+<div class="notice success" role="status">Resumed. The next episode comes out at the next release time.</div>
+{% elif q.get("all_out") %}
+{% set out = q.get("all_out") | int(0) %}
+<div class="notice success" role="status">{% if out %}The last {{ out }} episode{{ "" if out == 1 else "s" }} came out.{% else %}Everything was out already.{% endif %} It's an ordinary feed now: all at once.</div>
+{% elif q.get("saved") %}
+<div class="notice success" role="status">Saved.</div>
 {% endif %}
 
 <section class="summary with-art">
@@ -27,13 +43,11 @@
     <p class="muted">
       {% if mobile %}{% elif feed.published %}<span class="badge played">Published</span>{% else %}<span class="badge">Draft</span>{% endif %}
       {% if show %}<a href="/podcasts/shows/{{ show.id }}">The show</a> · {% endif %}
-      {{ count }} episode{{ "" if count == 1 else "s" }}{% if bytes %} ({{ bytes | size }}){% endif %}
+      {% if rolling %}Rolling{% else %}{{ count }} episode{{ "" if count == 1 else "s" }}{% if bytes %} ({{ bytes | size }}){% endif %}{% endif %}
+      · {{ "Newest first" if feed.newest_first else "Oldest first" }}
     </p>
-    {% if not mobile %}
-    <p class="muted small">Every episode of the show the app has downloaded, newest first, with the dates the
-      show released them. New downloads join by themselves, and episodes stay even if the show takes them down.
-      Your phone plays them from this server.</p>
-    {% endif %}
+    {% if feed.author %}<p class="muted small">By {{ feed.author }}</p>{% endif %}
+    {% if feed.description %}<p class="feed-description">{{ feed.description }}</p>{% endif %}
   </div>
   {% if not mobile %}
   <div class="actions">
@@ -45,7 +59,12 @@
     <details class="drop">
       <summary class="button"><span aria-hidden="true">☰</span>Actions</summary>
       <div class="drop-list">
+        <a href="/feeds/{{ feed.id }}/edit">Edit details…</a>
+        <a href="/feeds/{{ feed.id }}/picture">Change picture…</a>
         <a href="/feeds/{{ feed.id }}/new-link">New private link…</a>
+        {% if rolling and rolling.started %}
+        <a href="/feeds/{{ feed.id }}/all-at-once">Let everything out (All at once)…</a>
+        {% endif %}
         {% if feed.published %}
         <form method="post" action="/feeds/{{ feed.id }}/publish">
           <button type="submit" name="published" value="0">Unpublish (back to a draft)</button>
@@ -60,12 +79,102 @@
 
 {% if not show %}
 <div class="notice warning">This feed's show is no longer subscribed, so it's empty.</div>
-{% elif not count %}
-<div class="notice">Nothing of this show is downloaded yet, so the feed is empty for now. Episodes join it as
-  they're downloaded.</div>
-{% elif newest %}
-<p class="muted small">Newest: “{{ newest.title }}”{% if newest.published_at %}, {{ newest.published_at | added_date }}{% endif %}.</p>
+{% endif %}
+
+{% if rolling %}
+<section class="rolling-status" aria-label="Rolling">
+  {% if not rolling.started %}
+  <p><strong>Rolling.</strong> When it's published, the first {{ feed.roll_start or 0 }}
+    episode{{ "" if feed.roll_start == 1 else "s" }} come{{ "s" if feed.roll_start == 1 else "" }} out
+    straight away, then the rest {{ "when you release them" if rolling.on_demand else "one at a time" }}.</p>
+  {% elif not rolling.waiting %}
+  <p><strong>All {{ rolling.total }} episode{{ "" if rolling.total == 1 else "s" }} are out.</strong>
+    Episodes downloaded later come out on the schedule.</p>
+  {% elif rolling.paused %}
+  <p><strong>Paused: {{ rolling.out }} of {{ rolling.total }} out.</strong> Nothing more comes out on
+    schedule until you resume{% if not feed.published %} (and publish it again){% endif %}.</p>
+  {% else %}
+  <p><strong>{{ rolling.out }} of {{ rolling.total }} out.</strong>
+    {% if not feed.published %}It's a draft, so nothing more comes out until it's published again.
+    {% elif rolling.on_demand %}Next: <em>{{ rolling.next_episode.title }}</em>, when you release it.
+    {% elif rolling.next_when %}Next: <em>{{ rolling.next_episode.title }}</em>, {{ rolling.next_when }}.{% endif %}</p>
+  {% endif %}
+  <p class="muted small">{{ rolling.schedule }}.{% if rolling.skipped %}
+    {{ rolling.skipped }} skipped episode{{ "" if rolling.skipped == 1 else "s" }} won't come out in this feed.{% endif %}
+    New episodes of the show wait their turn at the end.</p>
+  {% if not mobile and rolling.paused %}
+  <form class="release-more" method="post" action="/feeds/{{ feed.id }}/pause">
+    <button class="button primary" type="submit" name="paused" value="0">Resume</button>
+    <span class="muted small">The next episode comes out at the next release time.</span>
+  </form>
+  {% endif %}
+  {% if not mobile and feed.published and rolling.waiting %}
+  <form class="release-more" method="post" action="/feeds/{{ feed.id }}/release">
+    <button class="button primary" type="submit">Release more now</button>
+    <input name="count" type="number" min="1" max="{{ [rolling.waiting, max_at_once] | min }}" value="1"
+           inputmode="numeric" aria-label="How many">
+    <span class="muted small">of the {{ rolling.waiting }} waiting</span>
+  </form>
+  {% endif %}
+  {% if not mobile and rolling.started and not rolling.paused and not rolling.on_demand %}
+  <form class="release-more" method="post" action="/feeds/{{ feed.id }}/pause">
+    <button class="button" type="submit" name="paused" value="1">Pause releases</button>
+    <span class="muted small">Nothing more comes out on schedule until you resume.</span>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if show and not_yet and not mobile %}
+<div class="notice">
+  <p>{{ "1 episode" if not_yet == 1 else not_yet ~ " episodes" }} of the show {{ "isn't" if not_yet == 1 else "aren't" }}
+    downloaded, so {{ "it isn't" if not_yet == 1 else "they aren't" }} in this feed. Each joins as soon as it's downloaded
+    (you can watch them download on the show's page).</p>
+  <form method="post" action="/podcasts/shows/{{ show.id }}/download-all">
+    <button class="button" type="submit">Download {{ "it" if not_yet == 1 else "them" }}</button>
+  </form>
+</div>
 {% endif %}
 
 {% include "_feed_subscribe.html" %}
+
+<section aria-labelledby="in-feed-heading">
+  <h2 id="in-feed-heading">In the feed</h2>
+  {% if not first and not coming %}
+  <p class="muted">No episodes yet. Episodes join as the app downloads them.</p>
+  {% else %}
+  {% if not mobile %}
+  <p class="muted small">{% if rolling %}What's out, in the order it came out, then what's coming. The apps show
+    the date each one came out; the date the show released it is in its notes.{% else %}{{ "Newest first" if feed.newest_first else "Oldest first" }},
+    as podcast apps list them, with the dates the show released them.{% endif %}</p>
+  {% endif %}
+  <div class="table-wrap">
+    <table class="files">
+      <thead><tr><th>Title</th><th class="date">Released</th>{% if rolling %}<th class="date">Came out</th>{% endif %}<th class="num">Length</th></tr></thead>
+      <tbody>
+        {% for e, came in first %}
+        <tr>
+          <td><a class="title" href="/podcasts/shows/{{ e.show_id }}#episode-{{ e.id }}">{{ e.title }}</a></td>
+          <td class="date">{{ e.published_at | added_date if e.published_at else "unknown" }}</td>
+          {% if rolling %}<td class="date">{{ came or "" }}</td>{% endif %}
+          <td class="num">{{ e.duration_seconds | duration if e.duration_seconds else "" }}</td>
+        </tr>
+        {% endfor %}
+        {% for e in coming %}
+        <tr class="coming">
+          <td><a class="title" href="/podcasts/shows/{{ e.show_id }}#episode-{{ e.id }}">{{ e.title }}</a></td>
+          <td class="date">{{ e.published_at | added_date if e.published_at else "unknown" }}</td>
+          <td class="date">{{ "next" if loop.first else "waiting" }}</td>
+          <td class="num">{{ e.duration_seconds | duration if e.duration_seconds else "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if hidden_out or hidden_coming %}
+  <p class="muted small">Not shown: {% if hidden_out %}{{ hidden_out }} {{ "earlier" if rolling else "more" }} episode{{ "" if hidden_out == 1 else "s" }}{% endif %}{% if hidden_out and hidden_coming %},
+    {% endif %}{% if hidden_coming %}{{ hidden_coming }} more to come{% endif %}.</p>
+  {% endif %}
+  {% endif %}
+</section>
 {% endblock %}

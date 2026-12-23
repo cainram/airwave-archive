@@ -2280,8 +2280,31 @@ Each step is something to see and try on its own, on a branch with a
      phone: published ones only). Unsubscribing deletes the show's feed
      (the confirmation page says so); deleting the feed keeps the show.
      Tried on a trial copy: The Why Files' 329 episodes (41.3 GB) in
-     0.15 s. A feed of chosen episodes from several shows maybe later
-     (owner: yes, later).
+     0.15 s.
+   - *All of radio's feed choices (owner, 2026-12-23: "so you can dole
+     them out to your phone at whatever cadence you wish"; database
+     version 51, `podcast_feed_releases` and `podcast_feed_skips`, as
+     radio's `feed_releases` and `feed_skips` but for podcast episodes):*
+     "Make a podcast feed…" opens radio's feed form: the name (the
+     show's to start), description and author (left empty: the show's),
+     the order, and how episodes come out (all at once, or rolling:
+     on demand, every day, weekdays, Weekend Warrior, weekly, every N
+     days, at a time in a time zone; start with N; skip the first N,
+     with "you've played up to…"). Then Edit details, Change picture,
+     Release more now, Pause, Let everything out, as radio's. The owner's
+     choices: **oldest first** unless changed (for a podcast feed the
+     order is also the order a rolling feed lets them out), and
+     **brand-new episodes wait their turn at the end of the line**: these
+     feeds are for reliving a show's archive, not keeping up with it.
+     Rolling episodes are dated when they came out, with "First released
+     <date>." at the top of their notes; all-at-once ones keep the show's
+     dates. Episodes out the same moment go by the show's episode
+     numbers, then its feed's order. `app/rolling.py` serves both kinds
+     (`SOURCES` gives a podcast feed's episodes; `_tables` its own
+     release and skip tables). The feed page says how many of the show's
+     episodes aren't downloaded (so not in the feed), with Download them.
+   - *Maybe someday (owner: "I don't know if I'll ever want that"):* a
+     feed mixing several shows, or of hand-picked episodes.
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 
