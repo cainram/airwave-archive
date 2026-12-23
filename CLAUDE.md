@@ -275,7 +275,8 @@ These come from the plan and should not be changed without the owner's OK:
   `podcast_episodes`; episodes dropped from a feed are kept), checking
   again (following a feed that moves: `<itunes:new-feed-url>` or a
   permanent redirect; counting checks that fail), unsubscribing, where
-  you are in each episode
+  you are in each episode, and the Podcasts home page's Continue
+  listening and New episodes rows (× takes one off: `dismissed`)
 - `app/podcast_downloads.py`: downloading podcast episodes (step 2): the
   owner's choice per show (keep everything, or only new episodes), the
   queue (in the database, so it survives a restart; its order, `in_line`:

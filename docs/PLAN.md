@@ -2170,7 +2170,9 @@ Each step is something to see and try on its own, on a branch with a
      "Podcast feeds" heading in Settings (the time zone) became "Feeds you
      make for podcast apps", so it isn't confused with Podcasts.
 6. **Importing old podcast archives:** matching files to a feed, CSV,
-   OPML.
+   OPML. *On the back burner (owner, 2026-12-23): podcasts first catch up
+   with the other kinds (item 7). The notes below are step 5's later
+   work, done meanwhile.*
    - *Room on the disk (2026-12-23, owner's concern: people archive
      hundreds of GB of podcasts without thinking ahead):* "Keep free on
      the disk" became one setting for the whole app (Settings → Storage,
@@ -2234,6 +2236,26 @@ Each step is something to see and try on its own, on a branch with a
      (the owner's click, or a new episode of a show that wasn't in line).
      Watched on a trial with five pretend shows at different speeds: 333
      looks over three minutes, 4 size changes, one per show finished.
+7. **Podcasts like the other kinds** (owner, 2026-12-23), one pull
+   request each, in this order:
+   - *Continue listening and New episodes (database version 49,
+     `podcast_listening.dismissed`):* the Podcasts home page starts with
+     **Continue listening** (downloaded episodes started, 10 seconds or
+     more, and not finished; the last 4 played) and **New episodes** (the
+     owner: "this is important"): downloaded episodes out in the last 30
+     days, not played nor started, newest first, at most 3 from one show,
+     8 in all. Then the downloads box, then **Shows**. Each card has the
+     picture, the episode (to its place on the show's page), show, date
+     and length (or a progress bar and time left), Play, and × to take it
+     off (the place is kept; playing it again puts it back). On the phone
+     too. When a download finishes and the rows change, the downloads
+     box brings them along (it sends what the page has).
+   - *Search:* podcasts' own (shows, episode titles and notes; episodes
+     not downloaded say so, with Download).
+   - *Private feeds:* a feed of one show for podcast apps, of its
+     downloaded episodes (including ones the show removed), real release
+     dates, newest first, new downloads joining by themselves; listed on
+     podcasts' Feeds page. A feed of chosen episodes maybe later.
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 

@@ -1,0 +1,44 @@
+{#- The Podcasts home page's two rows: Continue listening (episodes
+    started and not finished) and New episodes (the newest not yet played).
+    Its own piece so the downloads box can bring it along (`oob`) when a
+    download finishes and the rows change. -#}
+{% from "_art.html" import picture %}
+<div id="podcasts-rows"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+{% macro card(e, done=none, row="New episodes") %}
+<li class="continue-item">
+  <form class="continue-remove" method="post" action="/podcasts/listening/{{ e.id }}/dismiss">
+    <button type="submit" aria-label="Remove {{ e.title }} from {{ row }}"
+            title="Remove from {{ row }}{% if done %} (your place is kept){% endif %}">×</button>
+  </form>
+  {{ picture(e.show.art_hash, e.show.title, "small") }}
+  <div class="continue-text">
+    <a class="title" href="/podcasts/shows/{{ e.show.id }}#episode-{{ e.id }}">{{ e.title }}</a>
+    <div class="muted small">
+      {%- for part in [e.show.title, e.published_at | added_date if e.published_at else none,
+                       none if done else (e.duration_seconds | duration if e.duration_seconds else none)] if part %}{{ part }}{% if not loop.last %} · {% endif %}{% endfor -%}
+    </div>
+    {% if done %}
+    {% if done.percent is not none %}<div class="progress-bar" role="img" aria-label="{{ done.percent }}% heard"><span style="width: {{ done.percent }}%"></span></div>{% endif %}
+    <div class="muted small">{{ done | time_left }}</div>
+    {% endif %}
+  </div>
+  {% with show = e.show %}{% include "_podcast_play.html" %}{% endwith %}
+</li>
+{% endmacro %}
+{% if unfinished %}
+<section class="continue" aria-labelledby="continue-heading">
+  <h2 id="continue-heading">Continue listening</h2>
+  <ul class="continue-list">
+    {% for e, done in unfinished %}{{ card(e, done, "Continue listening") }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if fresh %}
+<section class="continue" aria-labelledby="new-episodes-heading">
+  <h2 id="new-episodes-heading">New episodes</h2>
+  <ul class="continue-list">
+    {% for e in fresh %}{{ card(e) }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+</div>

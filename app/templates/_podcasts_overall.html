@@ -3,7 +3,8 @@
    each answer brings the shows' tiles' Downloading / Waiting tags along. #}
 {% if busy %}
 <div id="podcasts-overall" class="notice podcast-downloads steady" role="status"
-     hx-get="/podcasts/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML">
+     hx-get="/podcasts/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"
+     hx-vals='{"rows": "{{ rows_signature }}"}'>
   <div class="podcast-downloads-text">
     {# A heading, one line for each download that can run (one per show
        still in line, up to the owner's "Downloads at once": it shrinks only
@@ -49,4 +50,5 @@
 {% else %}
 <div id="podcasts-overall" hidden></div>
 {% endif %}
+{% if polled and rows_changed %}{% with oob = true %}{% include "_podcasts_rows.html" %}{% endwith %}{% endif %}
 {% if polled %}{% for show_id in show_ids %}{% with state = states.get(show_id), oob = true %}{% include "_podcast_tile_state.html" %}{% endwith %}{% endfor %}{% endif %}

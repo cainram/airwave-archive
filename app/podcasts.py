@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
@@ -487,6 +487,8 @@ def save_place(session: Session, episode: PodcastEpisode, seconds: float, finish
         row = PodcastListening(episode_id=episode.id)
         session.add(row)
         episode.listening = row
+    if row.dismissed and (finished or abs((row.position or 0) - seconds) > 1):
+        row.dismissed = False      # playing it again puts it back on the home page
     row.position = 0.0 if finished else max(0.0, seconds)
     if finished:
         row.finished = True
@@ -499,3 +501,74 @@ def mark_played(session: Session, episode: PodcastEpisode, played: bool) -> None
     save_place(session, episode, 0.0, played)
     if not played:
         episode.listening.finished = False
+
+
+# ------------------------------------------------- the home page's two rows
+
+CONTINUE_CARDS = 4      # "Continue listening": the last few started, not finished
+NEW_CARDS = 8           # "New episodes": the newest not yet played
+NEW_PER_SHOW = 3        # so one daily show can't fill the row
+NEW_DAYS = 30           # out in the last month (older ones aren't "new")
+
+
+def progress(episode: PodcastEpisode):
+    """How far into an episode listening got (as radio's
+    ``listening.progress``), or None if it isn't started or is finished."""
+    from app.listening import STARTED, Progress
+    row = episode.listening
+    if row is None or row.finished or row.position < STARTED:
+        return None
+    length = episode.duration_seconds
+    if not length:
+        return Progress(row.position, None, None)
+    return Progress(row.position, max(0.0, length - row.position),
+                    min(99, int(row.position / length * 100)))
+
+
+def continue_listening(session: Session, limit: int = CONTINUE_CARDS) -> list[tuple[PodcastEpisode, object]]:
+    """Downloaded episodes started and not finished, the most recently
+    played first: (episode, progress)."""
+    from app.db import PodcastListening
+    from app.listening import STARTED
+    rows = session.scalars(
+        select(PodcastEpisode).join(PodcastListening)
+        .where(PodcastListening.finished.is_(False), PodcastListening.dismissed.is_(False),
+               PodcastListening.position >= STARTED, PodcastEpisode.download_status == "done")
+        .order_by(PodcastListening.updated_at.desc()).limit(limit)).all()
+    return [(e, progress(e)) for e in rows]
+
+
+def new_episodes(session: Session, limit: int = NEW_CARDS, per_show: int = NEW_PER_SHOW,
+                 days: int | None = None) -> list[PodcastEpisode]:
+    """The newest downloaded episodes not yet played (nor started, nor
+    taken off with ×), out in the last month, newest first: at most a few
+    from each show. Episodes without a date aren't counted as new."""
+    from app.db import PodcastListening
+    from app.listening import STARTED
+    since = utcnow() - timedelta(days=NEW_DAYS if days is None else days)
+    rows = session.scalars(
+        select(PodcastEpisode).outerjoin(PodcastListening)
+        .where(PodcastEpisode.download_status == "done", PodcastEpisode.published_at >= since,
+               (PodcastListening.episode_id.is_(None))
+               | ((PodcastListening.finished.is_(False)) & (PodcastListening.dismissed.is_(False))
+                  & (PodcastListening.position < STARTED)))
+        .order_by(PodcastEpisode.published_at.desc(), PodcastEpisode.id.desc())).all()
+    found, per = [], {}
+    for e in rows:
+        if per.get(e.show_id, 0) < per_show:
+            per[e.show_id] = per.get(e.show_id, 0) + 1
+            found.append(e)
+            if len(found) == limit:
+                break
+    return found
+
+
+def dismiss(session: Session, episode: PodcastEpisode) -> None:
+    """Take an episode off the home page's rows (its place is kept)."""
+    from app.db import PodcastListening
+    row = episode.listening
+    if row is None:
+        row = PodcastListening(episode_id=episode.id, updated_at=utcnow())
+        session.add(row)
+        episode.listening = row
+    row.dismissed = True

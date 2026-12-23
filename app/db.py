@@ -86,7 +86,8 @@ DB_FILENAME = "airwave.db"
 #  47: podcasts keeping up by themselves (podcast_shows.check_failures, failing_since, moved_from,
 #      moved_at; podcast_episodes.download_attempts, retry_at)
 #  48: the podcast download queue's order (podcast_episodes.queued_at, front)
-SCHEMA_VERSION = 48
+#  49: podcasts' Continue listening and New episodes (podcast_listening.dismissed)
+SCHEMA_VERSION = 49
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -598,6 +599,9 @@ class PodcastListening(Base):
     position: Mapped[float] = mapped_column(default=0.0)
     finished: Mapped[bool] = mapped_column(default=False)
     updated_at: Mapped[datetime] = mapped_column(index=True)   # UTC
+    # Taken off the Podcasts home page's rows with × (version 49); playing
+    # it again puts it back.
+    dismissed: Mapped[bool] = mapped_column(default=False)
 
 
 class Feed(Base):
@@ -973,6 +977,9 @@ def _migrate(conn) -> None:
         conn.exec_driver_sql(
             "UPDATE podcast_episodes SET queued_at = (SELECT added_at FROM podcast_shows "
             "WHERE podcast_shows.id = podcast_episodes.show_id) WHERE download_status IN ('waiting', 'downloading')")
+    # Version 49: × on the Podcasts home page's rows.
+    if "dismissed" not in _columns(conn, "podcast_listening"):
+        conn.exec_driver_sql("ALTER TABLE podcast_listening ADD COLUMN dismissed BOOLEAN NOT NULL DEFAULT 0")
     # Version 20: converting inbox files.
     inbox_columns = _columns(conn, "inbox_items")
     for column, kind in (("convert_status", "VARCHAR"), ("convert_progress", "FLOAT"),
