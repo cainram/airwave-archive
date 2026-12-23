@@ -7,7 +7,10 @@
 # /srv/airwave, installs Docker (from Docker's own source) if it isn't
 # there, downloads the app into ~/airwave-archive, and starts it.
 # Running it again on a machine that has the app updates it; it never
-# touches your recordings, audiobooks or the app's database.
+# touches your recordings, audiobooks or the app's database. It asks which
+# port the app's address uses (8000 unless changed), so running it again
+# is also how to change the port. The answer is kept in
+# ~/airwave-archive/.env.
 #
 # Run it as your everyday user (not root): it asks for your password
 # (sudo) for the steps that need it.
@@ -17,7 +20,8 @@ set -euo pipefail
 FOLDERS=/srv/airwave
 APP="$HOME/airwave-archive"
 REPO=https://github.com/cainram/airwave-archive.git
-PORT=8000
+PORT=8000          # changed by choose_port, from the last answer or a new one
+OLD_PORT=""
 
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[1;31mStopped: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -77,6 +81,53 @@ get_app() {
     fi
 }
 
+# The port the app had: the last answer kept in .env, or else the one the
+# running app uses (an install from before this question was asked).
+port_before() {
+    local kept=""
+    [ ! -f "$APP/.env" ] || kept=$(sed -n 's/^AIRWAVE_PORT=//p' "$APP/.env" | tail -n 1)
+    [ -n "$kept" ] || kept=$(sudo docker port airwave-archive 8000/tcp 2>/dev/null | sed -n '1s/.*://p' || true)
+    printf '%s' "$kept"
+}
+
+# Whether some other program already answers on this port (the app itself
+# doesn't count: it's about to be restarted on the new one).
+port_taken() {
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null || return 1
+    ! sudo docker port airwave-archive 8000/tcp 2>/dev/null | grep -q ":$1\$"
+}
+
+choose_port() {
+    OLD_PORT=$(port_before)
+    local suggested="${OLD_PORT:-8000}" answer keyboard=yes
+    while port_taken "$suggested"; do suggested=$((suggested + 1)); done
+    say "Choosing the port"
+    echo "A port is like an apartment number for the app on this server: its"
+    echo "address is http://<server-address>:<port>. Press Enter to keep [$suggested]."
+    while true; do
+        answer=""
+        # When piped from curl, the answer still comes from the keyboard.
+        # With no keyboard at all (run unattended), the suggestion is kept.
+        if (: </dev/tty) 2>/dev/null; then
+            read -r -p "Port for Airwave Archive [$suggested]: " answer </dev/tty || answer=""
+        elif [ "$keyboard" = yes ]; then
+            keyboard=no
+        else
+            fail "port $suggested can't be used, and there's no keyboard to ask for another."
+        fi
+        answer="${answer:-$suggested}"
+        if ! [[ "$answer" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$answer" -gt 65535 ]; then
+            echo "A port is a number from 1 to 65535."
+        elif port_taken "$answer"; then
+            echo "Another program is using port $answer. Please choose a different one."
+        else
+            break
+        fi
+    done
+    PORT="$answer"
+    printf '# Written by install.sh. Run it again to change the port.\nAIRWAVE_PORT=%s\n' "$PORT" > "$APP/.env"
+}
+
 start_app() {
     say "Building and starting the app (the first time takes a few minutes)"
     (cd "$APP" && sudo docker compose up -d --build --quiet-pull)
@@ -104,9 +155,15 @@ finish() {
         echo "    http://$(tailscale ip -4 | head -1):$PORT"
     fi
     echo
+    if [ -n "$OLD_PORT" ] && [ "$OLD_PORT" != "$PORT" ]; then
+        echo
+        echo "The port changed from $OLD_PORT to $PORT. Feeds already added to a podcast app"
+        echo "use the old address: add each one again from its QR code on the Feeds page."
+    fi
+    echo
     echo "Put recordings in $FOLDERS/library and audiobooks in $FOLDERS/audiobooks,"
     echo "or upload them in the app's Inbox. Back up $FOLDERS/data: it holds your edits."
-    echo "To update later, run the same command again."
+    echo "To update later, or change the port, run the same command again."
 }
 
 main() {
@@ -114,6 +171,7 @@ main() {
     make_folders
     install_docker
     get_app
+    choose_port
     start_app
     finish
 }

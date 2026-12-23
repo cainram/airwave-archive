@@ -7,7 +7,9 @@ services:
     restart: unless-stopped
     ports:
       # "host port:container port". Open http://<server>:8000 in a browser.
-      - "8000:8000"
+      # To use another port, run install.sh again: it asks, and keeps the
+      # answer in the .env file next to this one (AIRWAVE_PORT=8000).
+      - "${AIRWAVE_PORT:-8000}:8000"
     environment:
       # Where each part lives inside the app's one folder (below).
       AIRWAVE_LIBRARY: /airwave/library
