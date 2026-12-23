@@ -107,58 +107,7 @@ cd ~/airwave-archive && git pull && docker compose up -d --build</pre>
   feed, but kept here.</p>{% endif %}
 {% if episodes %}
 <ul class="podcast-episodes">
-  {% for e in episodes %}
-  {% set place = e.listening %}
-  <li class="podcast-episode" id="episode-{{ e.id }}">
-    {% if e.download_status == "done" %}
-    <button class="play-button" type="button" aria-label="Play {{ e.title }}"
-            data-play data-src="/podcasts/episodes/{{ e.id }}/audio" data-href="/podcasts/shows/{{ show.id }}"
-            data-save-to="/podcasts/listening/{{ e.id }}"
-            {% if show.art_hash %}data-art="/art/{{ show.art_hash }}.jpg"{% endif %}
-            {% if place %}data-listened="{{ (e | podcast_listened_at) or 0 }}"{% endif %}
-            {% if place and place.position > 0 and not place.finished %}data-resume-at="{{ place.position | round(1) }}"{% endif %}
-            data-title="{{ e.title }}" data-subtitle="{{ show.title }}">
-      <span class="when-stopped">▶</span><span class="when-playing">❚❚</span>
-    </button>
-    {% else %}<span class="play-space" aria-hidden="true"></span>{% endif %}
-    <div class="podcast-episode-body">
-      <div class="podcast-episode-head">
-        <span class="title">{{ e.title }}</span>
-        <span class="muted small">
-          {%- if e.published_at %}{{ e.published_at | added_date }}{% else %}Date unknown{% endif -%}
-          {%- if e.duration_seconds %} · {{ e.duration_seconds | duration }}{% endif -%}
-          {%- if e.season %} · Season {{ e.season }}{% endif -%}
-          {%- if e.episode_number %} · Episode {{ e.episode_number }}{% endif -%}
-          {%- if e.episode_type in ("trailer", "bonus") %} · {{ e.episode_type | capitalize }}{% endif -%}
-          {%- if not e.in_feed %} · No longer in the feed{% endif -%}
-          {%- if place and place.finished %} · ✓ Played
-          {%- elif place and place.position > 0 and e.duration_seconds %} · {{ (e.duration_seconds - place.position) | duration }} left{% endif -%}
-        </span>
-      </div>
-      {% if not mobile %}
-      <div class="podcast-episode-state small">
-        {% if e.download_status == "waiting" %}<span class="muted">Waiting to download</span>
-          <form method="post" action="/podcasts/episodes/{{ e.id }}/cancel"><button class="link-button" type="submit">Cancel</button></form>
-        {% elif e.download_status == "downloading" %}<span class="muted">Downloading…</span>
-        {% elif e.download_status == "failed" %}<span class="warning-text">Couldn't download it: {{ e.download_error }}</span>
-          <form method="post" action="/podcasts/episodes/{{ e.id }}/retry"><button class="link-button" type="submit">Try again</button></form>
-        {% elif e.download_status == "done" %}
-          <form method="post" action="/podcasts/episodes/{{ e.id }}/{{ 'not-played' if place and place.finished else 'played' }}">
-            <button class="link-button" type="submit">{{ "Mark not played" if place and place.finished else "Mark played" }}</button></form>
-        {% elif e.audio_url %}
-          <form method="post" action="/podcasts/episodes/{{ e.id }}/download"><button class="link-button" type="submit">Download</button></form>
-        {% endif %}
-      </div>
-      {% endif %}
-      {% if e.description %}
-      <details class="podcast-notes">
-        <summary class="muted small">Show notes</summary>
-        <p class="series-about">{{ e.description }}</p>
-      </details>
-      {% endif %}
-    </div>
-  </li>
-  {% endfor %}
+  {% for e in episodes %}{% include "_podcast_episode.html" %}{% endfor %}
 </ul>
 {% else %}
 <div class="notice">The show's feed doesn't list any episodes yet.</div>

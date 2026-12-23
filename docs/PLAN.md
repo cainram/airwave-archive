@@ -2138,6 +2138,14 @@ Each step is something to see and try on its own, on a branch with a
      deleted). Settings → Storage has **Archived Podcasts** (berry,
      #b83280 / #c94593 in dark, validated beside its neighbours). The
      podcasts folder is in `compose.yaml`, `install.sh` and INSTALL.md.
+     *After trying it (owner, 2026-12-23):* the first download sat a
+     minute before starting (the helper was woken before the request was
+     saved, so it slept its 60 seconds), with no progress, and the
+     episode's row never changed until a reload. Now the helper is woken
+     after saving; each row is its own piece (`_podcast_episode.html`):
+     its buttons swap just that row, and the downloads box (every 2 s)
+     brings along the rows it watches as they change (Waiting → a
+     progress bar → ▶ and "Downloaded · size"). Its actions are buttons.
    - *Next:* step 3, checking by itself (every 6 hours), trying failed
      downloads again, feeds that move or vanish.
 6. **Importing old podcast archives:** matching files to a feed, CSV,

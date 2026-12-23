@@ -971,18 +971,17 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 .podcast-episode .play-space { flex: none; width: calc(2.2 * 0.85rem); }
 .podcast-episode-body { flex: 1 1 auto; min-width: 0; }
 .podcast-episode-head { display: flex; flex-direction: column; gap: 2px; }
-.podcast-episode-state { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-top: 4px; }
+.podcast-episode-state { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; }
 .podcast-episode-state form { display: inline; }
-/* A button that looks like a link (small actions in a long list). */
-.link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
-.link-button:hover { text-decoration: underline; }
 .keep-choice h2 { margin: 0 0 4px; font-size: 1.1rem; }
 .keep-options { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; }
 .keep-options form { flex: 1 1 16rem; }
 .keep-options p { margin: 6px 0 0; }
 pre.command { white-space: pre-wrap; word-break: break-all; padding: 8px 10px; border-radius: 6px;
   background: var(--panel); border: 1px solid var(--line); font-size: 0.9em; }
-.podcast-downloads progress { width: 12rem; max-width: 50%; vertical-align: middle; }
+.podcast-downloads { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.podcast-downloads p { margin: 0; }
+.podcast-downloads progress, .podcast-episode-state progress { width: 12rem; max-width: 50%; vertical-align: middle; }
 .podcast-episode .title { font-weight: 600; }
 .podcast-notes summary { cursor: pointer; margin-top: 4px; }
 .podcast-notes .series-about { margin-top: 6px; }

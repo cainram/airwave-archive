@@ -132,14 +132,13 @@ def wanted(episode: PodcastEpisode) -> bool:
 
 def queue(episodes) -> int:
     """Ask for episodes to be downloaded (those not already done or on
-    their way). Returns how many joined the queue."""
+    their way). Returns how many joined the queue. (Call ``wake`` once
+    it's saved, or the helper may look before it's there.)"""
     n = 0
     for e in episodes:
         if e.audio_url and e.download_status not in (WAITING, DOWNLOADING, DONE):
             e.download_status, e.download_error, e.download_progress = WAITING, None, None
             n += 1
-    if n:
-        wake()
     return n
 
 
@@ -324,8 +323,6 @@ def retry(episodes) -> int:
         if e.download_status == FAILED:
             e.download_status, e.download_error = WAITING, None
             n += 1
-    if n:
-        wake()
     return n
 
 

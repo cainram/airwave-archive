@@ -344,6 +344,17 @@ other actions go in a `<details class="drop">` menu ("☰ Actions"), with
 plain `<a>` / `<button>` items inside `.drop-list` (delete items get
 `class="danger"`). Do the same for any new page with several actions.
 
+**Actions are always buttons, never links** (owner, 2026-12-23): anything
+that does something (Download, Cancel, Try again, Mark played…) is a
+`<button class="button">` (`small-button` in long lists), never text
+styled as a link.
+
+**Pages keep up by themselves** (owner, 2026-12-23): when something runs
+in the background (downloads, converting…), the page shows what's
+happening and updates as it changes (htmx polling, swapping just the
+parts that changed), without a reload and without jumping to the top. A
+button on a long list answers with just its own row.
+
 **Browser checks against the owner's running app** must not save anything
 into their real database (it holds their edits, and test values could be
 invented dates). Use a throwaway copy of the app with its own data folder

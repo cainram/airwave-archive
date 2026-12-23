@@ -765,6 +765,7 @@ def podcast_add(request: Request, address: str = Form("")):
                 session.flush()
                 podcast_downloads.queue_new(session, show, [e.id for e in new])
                 session.commit()
+                podcast_downloads.wake()
                 show_id = show.id
             return go_to(request, f"/podcasts/shows/{show_id}?{'added' if is_new else 'already'}=1")
         except podcasts.CantFetch as error:
@@ -815,13 +816,23 @@ def podcast_show(request: Request, show_id: int, added: int = 0, already: int = 
 
 
 @app.get("/podcasts/shows/{show_id}/downloads", response_class=HTMLResponse)
-def podcast_show_downloads(request: Request, show_id: int):
-    """The show page's downloads box, asked for every few seconds while
-    episodes are downloading (htmx swaps it in place)."""
+def podcast_show_downloads(request: Request, show_id: int, watch: str = ""):
+    """The show page's downloads box, asked for every 2 seconds while
+    episodes are waiting or downloading (htmx swaps it in place). It
+    brings along the rows of the episodes it was watching that have
+    changed (done, failed, stopped), and the one downloading (its
+    progress), so the list keeps up by itself."""
+    watched = {int(i) for i in watch.split(",") if i.strip().isdigit()}
     with Session(get_engine()) as session:
-        status = podcast_downloads_status(session, get_show(session, show_id))
+        show = get_show(session, show_id)
+        status = podcast_downloads_status(session, show)
+        busy_ids = {e.id for e in status["busy"]}
+        changed = [e for e in podcasts.episodes_of(session, show)
+                   if (e.id in watched and e.id not in busy_ids) or e is status["now"]]
         session.expunge_all()
-    return templates.TemplateResponse(request, "_podcast_downloads.html", {**status, "finished": not status["busy"]})
+    return templates.TemplateResponse(request, "_podcast_downloads.html", {
+        **status, "changed": changed, "mobile": False,
+        "finished": len(watched) if watched and not status["busy"] else 0})
 
 
 @app.post("/podcasts/shows/{show_id}/keep", response_class=HTMLResponse)
@@ -833,6 +844,7 @@ def podcast_keep(request: Request, show_id: int, keep: str = Form("")):
     with Session(get_engine()) as session:
         n = podcast_downloads.choose(session, get_show(session, show_id), keep)
         session.commit()
+    podcast_downloads.wake()
     return go_to(request, f"/podcasts/shows/{show_id}?queued={n}")
 
 
@@ -844,6 +856,7 @@ def podcast_download_all(request: Request, show_id: int):
         show = get_show(session, show_id)
         n = podcast_downloads.queue(podcasts.episodes_of(session, show))
         session.commit()
+    podcast_downloads.wake()
     return go_to(request, f"/podcasts/shows/{show_id}?queued={n}")
 
 
@@ -865,7 +878,9 @@ def get_podcast_episode(session: Session, episode_id: int) -> PodcastEpisode:
 
 @app.post("/podcasts/episodes/{episode_id}/{action}", response_class=HTMLResponse)
 def podcast_episode_action(request: Request, episode_id: int, action: str):
-    """One episode's Download, Cancel, Try again, or Played / Not played."""
+    """One episode's Download, Cancel, Try again, or Played / Not played.
+    From the page (htmx), the answer is just that episode's row, and the
+    downloads box, so nothing else moves."""
     with Session(get_engine()) as session:
         episode = get_podcast_episode(session, episode_id)
         show_id = episode.show_id
@@ -880,7 +895,19 @@ def podcast_episode_action(request: Request, episode_id: int, action: str):
         else:
             raise HTTPException(status_code=404, detail="No such action")
         session.commit()
-    return go_to(request, f"/podcasts/shows/{show_id}#episode-{episode_id}")
+    podcast_downloads.wake()
+    if "HX-Request" not in request.headers:
+        return go_to(request, f"/podcasts/shows/{show_id}#episode-{episode_id}")
+    with Session(get_engine()) as session:
+        episode = get_podcast_episode(session, episode_id)
+        show = episode.show
+        status = podcast_downloads_status(session, show)
+        session.expunge_all()
+    row = templates.get_template("_podcast_episode.html").render(
+        {"e": episode, "show": show, "mobile": False, "request": request})
+    box = templates.get_template("_podcast_downloads.html").render(
+        {**status, "oob": True, "finished": 0, "request": request})
+    return HTMLResponse(row + box)
 
 
 @app.get("/podcasts/episodes/{episode_id}/audio")
@@ -927,6 +954,7 @@ def podcast_check(request: Request, show_id: int):
         except podcasts.CantFetch:
             new = None   # (the reason is kept on the show, and shown)
         session.commit()
+    podcast_downloads.wake()
     return go_to(request, f"/podcasts/shows/{show_id}" + ("" if new is None else f"?checked={len(new)}"))
 
 

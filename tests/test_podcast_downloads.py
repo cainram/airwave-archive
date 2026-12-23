@@ -77,7 +77,7 @@ def test_keep_everything_downloads_every_episode(client):
     sent = client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"}, follow_redirects=False)
     assert sent.headers["location"].endswith("?queued=2")
     page = " ".join(client.get(sent.headers["location"]).text.split())
-    assert "Downloading 2 episodes" in page and "What should the app keep" not in page
+    assert "Starting to download 2 episodes" in page and "What should the app keep" not in page
     run_downloads(client)
     found = episodes(client)
     assert {e.download_status for e in found.values()} == {"done"}
@@ -194,3 +194,29 @@ def test_storage_has_archived_podcasts(tmp_path):
     (tmp_path / "pods" / "Show" / "a.mp3").write_bytes(b"x" * 5000)
     disk = storage.measure({storage.PODCASTS: tmp_path / "pods"})[0]
     assert [(p.label, p.size) for p in disk.parts if p.key == "podcasts"] == [("Archived Podcasts", 5000)]
+
+
+def test_the_page_keeps_up_by_itself(client):
+    """Pressing Download answers with just that episode's row and the
+    downloads box; the box then brings the row along as it changes."""
+    second = episodes(client)["ep-2"]
+    htmx = {"HX-Request": "true"}
+    sent = client.post(f"/podcasts/episodes/{second.id}/download", headers=htmx)
+    assert sent.status_code == 200
+    assert f'<li class="podcast-episode" id="episode-{second.id}"' in sent.text
+    assert "Waiting to download" in sent.text and 'class="button small-button"' in sent.text
+    assert 'id="podcast-downloads"' in sent.text and 'hx-swap-oob="outerHTML"' in sent.text
+    assert f'"watch": "{second.id}"' in sent.text
+    # Still waiting: the box says it's starting, and sends no rows.
+    box = client.get(f"/podcasts/shows/{client.show_id}/downloads", params={"watch": str(second.id)}).text
+    assert "Starting to download 1 episode" in box and "episode-" not in box
+    run_downloads(client)
+    box = client.get(f"/podcasts/shows/{client.show_id}/downloads", params={"watch": str(second.id)}).text
+    assert "Downloaded." in box and "every 2s" not in box                  # done: it stops asking
+    assert f'id="episode-{second.id}" hx-swap-oob="outerHTML"' in box and "data-play" in box
+
+
+def test_actions_are_buttons(client):
+    page = client.get(f"/podcasts/shows/{client.show_id}").text
+    assert "link-button" not in page
+    assert page.count('<button class="button small-button" type="submit">Download</button>') == 2
