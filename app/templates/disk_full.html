@@ -1,0 +1,8 @@
+{% extends layout %}
+{% block title %}Not enough room · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="{{ back }}">← Back</a></nav>
+<h1>Not enough room on the disk</h1>
+<p class="notice error" role="alert">{{ message }}</p>
+<p>Nothing half-saved was kept. <a class="button small-button" href="/settings#storage-heading">See what's using the space</a></p>
+{% endblock %}

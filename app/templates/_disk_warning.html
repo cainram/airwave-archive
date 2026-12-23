@@ -1,0 +1,28 @@
+{# The disk-space warning at the top of every page (app/diskspace.py):
+   60%, 70%, 80% full, then by room left before the app stops saving.
+   Dismiss hides it until the next step. #}
+{% if disk_warning %}{% set w = disk_warning %}
+<div class="notice disk-warning{% if w.level == 'warning' %} warning{% elif w.level == 'error' %} error{% endif %}" role="status">
+  <p>
+  {% if w.stopped %}
+    <strong>The disk is full, as far as the app goes.</strong> Only {{ w.free | room }} is free, and the app
+    always keeps {{ w.spare | room }} for the system and everything else, so it has stopped saving new
+    files: uploads, adding to the library, converting and podcast downloads wait until there's room.
+  {% elif w.level == 'warning' %}
+    <strong>The disk is getting full:</strong> about {{ w.left | room }} can still be added before the app
+    stops saving new files (it keeps {{ w.spare | room }} free). It's {{ w.percent }}% full.
+  {% else %}
+    <strong>The disk is {{ w.percent }}% full.</strong> {{ w.free | room }} is free, shared by radio,
+    audiobooks, podcasts and the inbox.
+  {% endif %}
+  </p>
+  <div class="form-buttons">
+    <a class="button small-button" href="/settings#storage-heading">See what's using the space</a>
+    <form method="post" action="/disk-warning/dismiss" hx-post="/disk-warning/dismiss"
+          hx-target="closest .disk-warning" hx-swap="outerHTML">
+      <input type="hidden" name="step" value="{{ w.step }}">
+      <button class="button small-button" type="submit">Dismiss</button>
+    </form>
+  </div>
+</div>
+{% endif %}

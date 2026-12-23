@@ -68,14 +68,6 @@
     </select>
     <p class="muted small">New episodes of the shows you keep are downloaded as they're found. This is the
       only time the app goes to the internet by itself.</p>
-    <label for="spare_gb">Keep free on the disk</label>
-    <select id="spare_gb" name="spare_gb">
-      {% for gb in pods.spare_choices %}
-      <option value="{{ gb }}"{% if gb == pods.spare_gb %} selected{% endif %}>{{ gb }} GB{% if gb == 25 %} (default){% endif %}</option>
-      {% endfor %}
-    </select>
-    <p class="muted small">Downloading pauses rather than leave less than this free, so there's room for
-      everything else: radio, audiobooks and uploads.</p>
     <div class="form-buttons">
       <button class="button primary" type="submit">Save</button>
     </div>
@@ -88,6 +80,20 @@
   <div id="storage" class="storage" hx-get="/settings/storage" hx-trigger="load" hx-target="this" hx-swap="outerHTML">
     <p class="muted">Working out how much room things take…</p>
   </div>
+  <form class="edit-form" method="post" action="/settings/keep-free">
+    <label for="keep_free_gb">Keep free on the disk</label>
+    <select id="keep_free_gb" name="keep_free_gb">
+      {% for gb in keep_free.choices %}
+      <option value="{{ gb }}"{% if gb == keep_free.gb %} selected{% endif %}>{{ gb }} GB{% if gb == keep_free.default %} (default){% endif %}</option>
+      {% endfor %}
+    </select>
+    <p class="muted small">The app never fills the disk past this: uploads, adding to the library, converting
+      and podcast downloads stop and say so first, leaving room for the system and everything else.
+      A notice at the top of the pages warns you well before then.</p>
+    <div class="form-buttons">
+      <button class="button primary" type="submit">Save</button>
+    </div>
+  </form>
 </section>
 
 {# Each kind has its own Advanced page: this opens the one you're in. #}

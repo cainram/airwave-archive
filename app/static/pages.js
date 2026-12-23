@@ -71,6 +71,36 @@
     button.click();
   });
 
+  // Uploads: before sending, check they'll fit (the form knows how much
+  // room is left before the app stops saving: data-room, in bytes).
+  function sizeText(bytes) {
+    const gb = 1024 * 1024 * 1024;
+    return bytes >= gb ? (bytes / gb).toFixed(1) + " GB" : Math.round(bytes / (1024 * 1024)) + " MB";
+  }
+  document.addEventListener("submit", function (event) {
+    const form = event.target;
+    if (!form.matches || !form.matches("[data-room]")) return;
+    const note = form.querySelector("[data-no-room]");
+    let total = 0;
+    form.querySelectorAll("input[type=file]").forEach(function (box) {
+      Array.prototype.forEach.call(box.files || [], function (file) { total += file.size; });
+    });
+    const room = Number(form.getAttribute("data-room"));
+    if (total <= room) {
+      if (note) note.hidden = true;
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (note) {
+      note.textContent = "There isn't room on the disk for these: they come to " + sizeText(total) +
+        (room > 0 ? ", and only " + sizeText(room) + " can be added before the disk gets too full. "
+                  : ", and the disk is already as full as the app lets it get. ") +
+        "Free up some space, or choose fewer files. (How much the app keeps free is in Settings, under Storage.)";
+      note.hidden = false;
+    }
+  }, true);
+
   // Uploads: show how far along a (possibly big) upload is.
   document.addEventListener("htmx:xhr:progress", function (event) {
     const form = event.target.closest && event.target.closest("[data-upload-progress]");

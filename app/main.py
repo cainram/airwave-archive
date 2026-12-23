@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import os
+import tempfile
 import threading
 from collections import Counter
 from urllib.parse import quote, urlencode
@@ -21,6 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -37,7 +39,7 @@ from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
 from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
                  joining, kinds, onthisday, rolling, settings, storage,
-                 inbox, inbox_checks, listening, podcast_downloads, podcast_schedule, podcasts, renaming,
+                 diskspace, inbox, inbox_checks, listening, podcast_downloads, podcast_schedule, podcasts, renaming,
                  tagwriting, zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
@@ -168,6 +170,7 @@ def static_url(path: str) -> str:
 
 templates.env.globals["static_url"] = static_url
 templates.env.filters["size"] = format_size
+templates.env.filters["room"] = diskspace.size_text
 templates.env.filters["duration"] = format_duration
 templates.env.filters["bitrate"] = format_bitrate
 templates.env.filters["ago"] = time_ago
@@ -296,6 +299,31 @@ def start_book_feeds() -> None:
 
 
 @app.on_event("startup")
+def make_folders() -> None:
+    """Make any of the app's folders that are missing (in Docker they're all
+    inside one folder, /srv/airwave, so new ones like podcasts/ need no
+    step by hand), and hold uploads that are arriving on the same disk
+    (TMPDIR in compose.yaml), not the system disk."""
+    for folder in (LIBRARY_DIR, DATA_DIR, INBOX_DIR, AUDIOBOOKS_DIR, PODCASTS_DIR):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            log.warning("Couldn't make the folder %s", folder)
+    try:
+        with Session(get_engine()) as session:
+            diskspace.spare_bytes(session)    # (the background helpers' copy of "Keep free")
+    except Exception:   # noqa: BLE001
+        log.exception("Couldn't read the Keep free setting")
+    holding = os.environ.get("TMPDIR")
+    if holding:
+        try:
+            Path(holding).mkdir(parents=True, exist_ok=True)
+            tempfile.tempdir = holding   # (in case the system's was looked up already)
+        except OSError:
+            log.warning("Couldn't make %s: uploads are held in the system's temporary folder", holding)
+
+
+@app.on_event("startup")
 def start_podcast_downloads() -> None:
     """Start the helper that downloads podcast episodes, one at a time
     (app/podcast_downloads.py)."""
@@ -386,6 +414,58 @@ def is_mobile(request: Request) -> bool:
     return "Mobi" in request.headers.get("user-agent", "")
 
 
+def disk_warning():
+    """The disk-space warning for the top of the page, if there is one."""
+    try:
+        with Session(get_engine()) as session:
+            return diskspace.warning(session, [LIBRARY_DIR, AUDIOBOOKS_DIR, PODCASTS_DIR, INBOX_DIR, DATA_DIR])
+    except Exception:   # noqa: BLE001 (never let this stop a page)
+        log.exception("Couldn't look at the disk")
+        return None
+
+
+@app.post("/disk-warning/dismiss", response_class=HTMLResponse)
+def dismiss_disk_warning(request: Request, step: int = Form(0)):
+    """Hide the disk-space warning until the disk gets fuller still."""
+    with Session(get_engine()) as session:
+        diskspace.dismiss(session, step)
+        session.commit()
+    if "HX-Request" in request.headers:
+        return HTMLResponse("")
+    from urllib.parse import urlsplit
+    came_from = urlsplit(request.headers.get("referer", ""))
+    back = came_from.path + (f"?{came_from.query}" if came_from.query else "")
+    return RedirectResponse(safe_back(back) if came_from.path else "/", status_code=303)
+
+
+@app.exception_handler(diskspace.NoRoom)
+def no_room(request: Request, error: diskspace.NoRoom):
+    """Not enough room for something: say so plainly (400, so the page
+    shows it, as htmx shows forms with a mistake)."""
+    return disk_full_page(request, str(error))
+
+
+@app.exception_handler(OSError)
+@app.exception_handler(OperationalError)
+def maybe_disk_full(request: Request, error: Exception):
+    """The disk filled up while something was being saved (another
+    program may have written to it): say what happened, not "Internal
+    Server Error". Any other error is left as it was."""
+    if not diskspace.is_disk_full(error):
+        raise error
+    log.warning("The disk is full: %s", error)
+    return disk_full_page(request, "The disk filled up while this was being saved, so it wasn't saved. "
+                                   "Free up some space and try again.")
+
+
+def disk_full_page(request: Request, message: str):
+    from urllib.parse import urlsplit
+    came_from = urlsplit(request.headers.get("referer", ""))
+    back = safe_back(came_from.path + (f"?{came_from.query}" if came_from.query else "")) if came_from.path else "/"
+    return render(request, "disk_full.html", {"message": message, "back": back, "disk_warning": None},
+                  status_code=400)
+
+
 def render(request: Request, template: str, context: dict, status_code: int = 200):
     """Send a page. When htmx asks (a click inside the app), send only the
     title and the middle of the page, so the player bar isn't replaced."""
@@ -412,6 +492,8 @@ def render(request: Request, template: str, context: dict, status_code: int = 20
     context["kinds_shown"] = shown
     context["switch_list"] = [kinds.KINDS[name] for name in kinds.switch_list(shown, context["kind"])]
     context.setdefault("inbox_waiting", inbox_waiting(context["kind"]))
+    if "disk_warning" not in context:
+        context["disk_warning"] = None if context["mobile"] else disk_warning()
     if context["mobile"] and template in MANAGING_PAGES:
         template, status_code = "desktop_only.html", 200
         from urllib.parse import urlsplit
@@ -1693,6 +1775,7 @@ def render_book_inbox(request: Request, album: str | None = None, rows: list[tup
         "others": [b for b in books if b.album.casefold() != album.casefold()],
         "zips": zipimport.inbox_zips(inbox.folder_of(INBOX_DIR, "audiobooks")),
         "problems": list(problems), "upload_accept": inbox.upload_accept(),
+        "upload_room": diskspace.room_left(INBOX_DIR),
         "album": album, "values": values, "errors": errors, "problem": problem,
         "chosen": chosen, "rest": rest, "folder": folder, "own": own,
         "typed_marks": typed_marks or {},
@@ -1859,6 +1942,7 @@ def render_inbox(request: Request, typed=None, errors=None, problems=(), **notic
         "can_convert": convert.available(),
         "zips": zipimport.inbox_zips(inbox.folder_of(INBOX_DIR, "radio")), "problems": list(problems),
         "zone_names": TIME_ZONES, "inbox_dir": INBOX_DIR, "upload_accept": inbox.upload_accept(),
+        "upload_room": diskspace.room_left(INBOX_DIR),
         **notices,
     }, status_code=400 if errors or problems else 200)
 
@@ -1885,17 +1969,33 @@ def inbox_page(request: Request, uploaded: int | None = None, skipped: int | Non
                         swapped=swapped)
 
 
+def _let_go(upload) -> None:
+    """Empty an upload's held copy once it's saved, so a big batch needs
+    its room once, not twice, while it's being saved."""
+    try:
+        upload.file.truncate(0)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 async def receive_uploads(request: Request, kind: str):
     """Save uploaded files into a kind's inbox (never into the library or
-    the audiobooks). Zips are unpacked into it straight away."""
-    form = await read_request_form(request)
+    the audiobooks). Zips are unpacked into it straight away. Refused first
+    if they wouldn't fit (the page checks too, before sending)."""
     folder = inbox.folder_of(INBOX_DIR, kind)
+    try:
+        coming = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        coming = 0
+    diskspace.check(folder, coming, "these uploads")
+    form = await read_request_form(request)
     uploaded = skipped = unpacked = with_details = 0
     problems = []
     for upload in form.getlist("files"):
         filename = getattr(upload, "filename", "") or ""
         if zip_name := zipimport.safe_zip_name(filename):
             saved = folder / inbox.save_upload(upload.file, folder, "." + zip_name)
+            _let_go(upload)
             try:
                 result = unpack_zip(saved, kind)
             except zipimport.ZipProblem as problem:
@@ -1912,6 +2012,7 @@ async def receive_uploads(request: Request, kind: str):
             skipped += 1
             continue
         inbox.save_upload(upload.file, folder, name)
+        _let_go(upload)
         uploaded += 1
     notices = {"uploaded": uploaded, "skipped": skipped, "unpacked": unpacked, "with_details": with_details}
     if problems:
@@ -2719,9 +2820,13 @@ def podcasts_advanced_page(request: Request):
 def podcast_settings(session: Session) -> dict:
     """The Settings page's Podcasts choices, and what they are now."""
     return {"check_hours": podcast_schedule.check_hours(session),
-            "spare_gb": podcast_downloads.spare_bytes(session) // 1_000_000_000,
-            "check_choices": podcast_schedule.CHECK_CHOICES,
-            "spare_choices": podcast_downloads.SPARE_CHOICES}
+            "check_choices": podcast_schedule.CHECK_CHOICES}
+
+
+def keep_free_settings(session: Session) -> dict:
+    """The Storage section's "Keep free on the disk" choice."""
+    return {"gb": diskspace.spare_bytes(session) // diskspace.GB, "choices": diskspace.SPARE_CHOICES,
+            "default": 25}
 
 
 @app.get("/settings", response_class=HTMLResponse)
@@ -2731,8 +2836,9 @@ def settings_page(request: Request, saved: bool = False):
     with Session(get_engine()) as session:
         values = {"time_zone": settings.time_zone(session)}
         pods = podcast_settings(session)
+        keep_free = keep_free_settings(session)
     return render(request, "settings.html", {"values": values, "errors": {}, "saved": saved,
-                                             "time_zones": TIME_ZONES, "pods": pods})
+                                             "time_zones": TIME_ZONES, "pods": pods, "keep_free": keep_free})
 
 
 @app.get("/settings/storage", response_class=HTMLResponse)
@@ -2746,18 +2852,28 @@ def settings_storage(request: Request):
 
 
 @app.post("/settings/podcasts", response_class=HTMLResponse)
-def save_podcast_settings(request: Request, check_hours: int = Form(-1), spare_gb: int = Form(-1)):
-    """Podcasts' choices: how often shows are checked by themselves, and
-    how much room downloading keeps free."""
-    if check_hours not in podcast_schedule.CHECK_CHOICES or spare_gb not in podcast_downloads.SPARE_CHOICES:
-        raise HTTPException(status_code=400, detail="Pick from the lists.")
+def save_podcast_settings(request: Request, check_hours: int = Form(-1)):
+    """Podcasts' choice: how often shows are checked by themselves."""
+    if check_hours not in podcast_schedule.CHECK_CHOICES:
+        raise HTTPException(status_code=400, detail="Pick from the list.")
     with Session(get_engine()) as session:
         settings.put(session, "podcast_check_hours", str(check_hours))
-        settings.put(session, "podcast_spare_gb", str(spare_gb))
         session.commit()
     podcast_schedule.wake()
-    podcast_downloads.wake()
     return go_to(request, "/settings?saved=1#podcasts-heading")
+
+
+@app.post("/settings/keep-free", response_class=HTMLResponse)
+def save_keep_free(request: Request, keep_free_gb: int = Form(-1)):
+    """How much room the app always leaves free on the disk."""
+    if keep_free_gb not in diskspace.SPARE_CHOICES:
+        raise HTTPException(status_code=400, detail="Pick from the list.")
+    with Session(get_engine()) as session:
+        settings.put(session, diskspace.SETTING, str(keep_free_gb))
+        session.commit()
+        diskspace.spare_bytes(session)        # (the helpers' copy of the choice)
+    podcast_downloads.wake()
+    return go_to(request, "/settings?saved=1#storage-heading")
 
 
 @app.post("/settings/kinds", response_class=HTMLResponse)
@@ -2784,8 +2900,10 @@ async def save_settings(request: Request):
     if errors:
         with Session(get_engine()) as session:
             pods = podcast_settings(session)
+            keep_free = keep_free_settings(session)
         return render(request, "settings.html", {"values": values, "errors": errors, "saved": False,
-                                                 "time_zones": TIME_ZONES, "pods": pods}, status_code=400)
+                                                 "time_zones": TIME_ZONES, "pods": pods, "keep_free": keep_free},
+                      status_code=400)
     with Session(get_engine()) as session:
         settings.save(session, values)
         session.commit()

@@ -38,7 +38,7 @@
   or into a new folder named after the series. Nothing in your library is ever replaced.</p>
 
 <form class="upload-form inbox-upload" method="post" action="/inbox/upload"
-      enctype="multipart/form-data" data-upload-progress>
+      enctype="multipart/form-data" data-upload-progress{% if upload_room is not none %} data-room="{{ upload_room }}"{% endif %}>
   <label for="files">Upload recordings</label>
   <input id="files" name="files" type="file" multiple required
          accept="{{ upload_accept }}">
@@ -49,6 +49,7 @@
     copying it onto the server's inbox folder is faster.)</p>
   <label class="any-file small"><input type="checkbox" data-any-file="#files"> Let me choose any file
     (if a recording is greyed out in the window)</label>
+  <p class="notice error" role="alert" data-no-room hidden></p>
   <progress hidden max="100" value="0"></progress>
   <div class="form-buttons">
     <button class="button primary" type="submit">Upload</button>

@@ -7,4 +7,5 @@
 <title>{% block title %}Airwave Archive{% endblock %}</title>
 {% with oob = true %}{% include "_menu.html" %}{% include "_kind_switch.html" %}{% include "_search_box.html" %}{% endwith %}
 <span hidden data-page-kind="{{ kind }}"></span>
+{% include "_disk_warning.html" %}
 {% block content %}{% endblock %}

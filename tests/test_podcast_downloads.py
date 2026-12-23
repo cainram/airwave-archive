@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import diskspace
 from app import podcast_downloads as downloads
 from app import podcasts
 from app.db import PodcastEpisode, PodcastShow, make_engine
@@ -37,7 +38,6 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(podcasts, "_open", fake_open)
     monkeypatch.setattr(downloads, "_open", fake_open)
     monkeypatch.setattr(podcasts, "_picture", lambda url, art_dir: None)
-    monkeypatch.setattr(downloads, "ROOM_TO_SPARE", 0)
     box = tmp_path / "podcasts"
     box.mkdir()
     monkeypatch.setattr(main, "PODCASTS_DIR", box)
@@ -136,7 +136,7 @@ def test_problems_are_kept_and_can_be_tried_again(client):
 
 
 def test_a_nearly_full_disk_pauses_downloading(client, monkeypatch):
-    monkeypatch.setattr(downloads, "ROOM_TO_SPARE", 10**18)
+    monkeypatch.setattr(diskspace, "DEFAULT_SPARE_GB", 10**9)
     client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"})
     assert downloads.download_next(client.engine, client.box) is False
     assert downloads.paused.startswith("The disk is nearly full")
