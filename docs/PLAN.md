@@ -393,7 +393,12 @@ radio, audiobooks and podcasts as three kinds in one app, each with its
 own inbox, feeds and search; audiobook feeds; pictures fetched or
 pasted from the web. The owner then turns to filling their own
 audiobook library on their main machine to test it, and development
-goes quiet for a while). Everything
+goes quiet for a while) and **v26.12.1** (2026-12-23: M4B chapters,
+renaming authors, Publish when ready, the Storage readout, choosing
+which kinds show, an Advanced page per kind, on-demand rolling feeds,
+OTRR tags, swapped series/title and out-of-line dates in the inbox,
+the one-command install; its notes say work has begun on podcasts,
+while a tester tries the audiobooks). Everything
 after that is on `main`, waiting for the next version (only when the
 owner asks for one).
 
@@ -1627,7 +1632,7 @@ on first run. Built automatically by GitHub for each release.
 ### Later — Going public
 - ✅ The GitHub repository is public (2026-11-10), with **Issues**,
   **Discussions** and the **Wiki** off, since there's no support channel.
-- ✅ Finished versions are published on GitHub **Releases** (v1.0, v2.0, v26.11.0, v26.11.1, v26.11.2, v26.11.3, v26.12.0).
+- ✅ Finished versions are published on GitHub **Releases** (v1.0, v2.0, v26.11.0, v26.11.1, v26.11.2, v26.11.3, v26.12.0, v26.12.1).
   Still to come there: the desktop installers and a ready-made Docker
   image.
 - **airwavearchive.org** (in progress: its own public repository,
