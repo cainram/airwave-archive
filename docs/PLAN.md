@@ -2227,6 +2227,13 @@ Each step is something to see and try on its own, on a branch with a
      went (with several downloading it was ambiguous; the tiles say which
      are downloading). A waiting show says "Ahead of them: A and B (N
      episodes). Downloads go 2 at a time, one per show."
+     The same day the owner chose to let the box shrink as shows finish:
+     one line per show still in line (waiting or downloading), up to
+     Downloads at once. It shrinks only when a whole show is done, never
+     between two episodes of a show; it grows only when something joins
+     (the owner's click, or a new episode of a show that wasn't in line).
+     Watched on a trial with five pretend shows at different speeds: 333
+     looks over three minutes, 4 size changes, one per show finished.
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 

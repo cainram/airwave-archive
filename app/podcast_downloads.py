@@ -248,7 +248,12 @@ def overall(session: Session) -> dict:
     states, held = {}, owner_paused(session)
     for e in everything:
         states.setdefault(e.show_id, "paused" if held else "downloading" if e in nows else "waiting")
+    # The box has a line for each download that can run: one per show still
+    # in line (waiting or downloading), up to "Downloads at once". It only
+    # shrinks as whole shows finish (not between two episodes of a show).
+    shows_in_line = len({e.show_id for e in everything})
     return {"busy": everything, "now": nows[0] if nows else None, "nows": nows, "at_once": at_once(session),
+            "slots": max(1, min(at_once(session), shows_in_line)),
             "waiting": len(waiting), "owner_paused": owner_paused(session),
             "new_waiting": sum(1 for e in waiting if e.front),
             "waiting_shows": len({e.show_id for e in waiting}),
