@@ -17,8 +17,13 @@ For each episode:
    added if that's taken; "Date unknown" when the feed gives no date). The
    name it had on the show's server is kept in the database.
 
-If anything goes wrong, the episode is marked "failed" with the reason, and
-can be tried again. (Trying again by itself comes with step 3.)
+If anything goes wrong, the episode is marked "failed" with the reason.
+It's tried again by itself (``retry_at``: after 10 minutes, then an hour;
+app/podcast_schedule.py lets it back into the queue), up to ``MAX_TRIES``
+in all; after that it waits for the owner's "Try again".
+
+How much room is kept free is the owner's choice in Settings
+(``podcast_spare_gb``, 25 GB unless changed).
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ import logging
 import re
 import shutil
 import threading
+from datetime import timedelta
 import urllib.error
 import urllib.request
 from pathlib import Path, PurePosixPath
@@ -38,7 +44,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app import podcasts
+from app import podcasts, settings
 from app.db import PodcastEpisode, PodcastShow, utcnow
 
 log = logging.getLogger(__name__)
@@ -46,7 +52,11 @@ log = logging.getLogger(__name__)
 WAITING, DOWNLOADING, DONE, FAILED = "waiting", "downloading", "done", "failed"
 BUSY = (WAITING, DOWNLOADING)
 TEMPORARY = ".downloading-"           # start of a half-downloaded file's name
-ROOM_TO_SPARE = 2_000_000_000         # bytes kept free on the disk
+ROOM_TO_SPARE = 25_000_000_000        # bytes kept free on the disk, unless Settings says otherwise
+SPARE_CHOICES = (10, 25, 50, 100, 200)  # GB, for Settings (generous: the disk is shared with
+                                        # radio, audiobooks and uploads, which don't check yet)
+MAX_TRIES = 3                         # tries in all before waiting for "Try again"
+RETRY_AFTER = (timedelta(minutes=10), timedelta(hours=1))   # after the 1st and 2nd failure
 GUESSED_BYTES_PER_SECOND = 16_000     # 128 kbit/s: for sizes the feed doesn't give
 CHUNK = 256 * 1024
 TIMEOUT = 60                          # seconds without a byte before giving up
@@ -138,6 +148,7 @@ def queue(episodes) -> int:
     for e in episodes:
         if e.audio_url and e.download_status not in (WAITING, DOWNLOADING, DONE):
             e.download_status, e.download_error, e.download_progress = WAITING, None, None
+            e.download_attempts, e.retry_at = 0, None
             n += 1
     return n
 
@@ -215,9 +226,10 @@ def _claim(engine: Engine, podcasts_dir: Path) -> int | None:
             paused = ("The podcasts folder isn't there." if problem == "missing"
                       else "The app isn't allowed to save files in the podcasts folder.")
             return None
-        free = room(podcasts_dir)
-        if free is not None and free < ROOM_TO_SPARE + guessed_bytes(episode):
-            paused = "The disk is nearly full (less than 2 GB would be left)."
+        free, spare = room(podcasts_dir), spare_bytes(session)
+        if free is not None and free < spare + guessed_bytes(episode):
+            paused = (f"The disk is nearly full (less than {spare // 1_000_000_000} GB would be left; "
+                      "you can change that in Settings).")
             return None
         paused = None
         episode.download_status, episode.download_progress = DOWNLOADING, 0.0
@@ -292,8 +304,7 @@ def download_next(engine: Engine, podcasts_dir: Path) -> bool:
     except _Cancelled:
         pass
     except (podcasts.CantFetch, urllib.error.URLError, OSError, ValueError) as error:
-        _update(engine, episode_id, download_status=FAILED, download_progress=None,
-                download_error=_reason(error))
+        _failed(engine, episode_id, _reason(error))
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -302,6 +313,19 @@ def download_next(engine: Engine, podcasts_dir: Path) -> bool:
 
 class _Cancelled(Exception):
     pass
+
+
+def _failed(engine: Engine, episode_id: int, reason: str) -> None:
+    """Mark a download failed, and when to try again (if it will be)."""
+    with Session(engine) as session:
+        episode = session.get(PodcastEpisode, episode_id)
+        if episode is None or episode.download_status != DOWNLOADING:
+            return
+        episode.download_attempts = (episode.download_attempts or 0) + 1
+        tries = episode.download_attempts
+        episode.retry_at = utcnow() + RETRY_AFTER[tries - 1] if tries < MAX_TRIES else None
+        episode.download_status, episode.download_progress, episode.download_error = FAILED, None, reason
+        session.commit()
 
 
 def _reason(error: Exception) -> str:
@@ -322,8 +346,30 @@ def retry(episodes) -> int:
     for e in episodes:
         if e.download_status == FAILED:
             e.download_status, e.download_error = WAITING, None
+            e.download_attempts, e.retry_at = 0, None
             n += 1
     return n
+
+
+def retry_due(session: Session) -> int:
+    """Failed downloads whose time to try again has come go back in the
+    queue (without counting as a fresh start). Returns how many."""
+    n = 0
+    for e in session.scalars(select(PodcastEpisode).where(
+            PodcastEpisode.download_status == FAILED, PodcastEpisode.retry_at.is_not(None),
+            PodcastEpisode.retry_at <= utcnow())):
+        e.download_status, e.retry_at = WAITING, None
+        n += 1
+    return n
+
+
+def spare_bytes(session: Session) -> int:
+    """How much room to keep free (the owner's choice in Settings)."""
+    try:
+        gb = int(settings.get(session, "podcast_spare_gb") or 0)
+    except ValueError:
+        gb = 0
+    return gb * 1_000_000_000 if gb in SPARE_CHOICES else ROOM_TO_SPARE
 
 
 def recover(engine: Engine, podcasts_dir: Path) -> None:

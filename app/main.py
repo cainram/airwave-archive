@@ -37,8 +37,8 @@ from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
 from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
                  joining, kinds, onthisday, rolling, settings, storage,
-                 inbox, inbox_checks, listening, podcast_downloads, podcasts, renaming, tagwriting,
-                 zipimport)
+                 inbox, inbox_checks, listening, podcast_downloads, podcast_schedule, podcasts, renaming,
+                 tagwriting, zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
 from app.artwork import HASH_PATTERN, MAX_PICTURE_BYTES, CantFetch, art_path, fetch_picture, save_picture
@@ -88,6 +88,18 @@ def time_ago(when: datetime | None) -> str:
             n = seconds // size
             return f"{n} {unit}{'' if n == 1 else 's'} ago"
     return "just now"
+
+
+def from_now(when: datetime | None) -> str:
+    """A UTC time to come -> 'in about 10 minutes', 'in 4 hours', 'soon'."""
+    if when is None:
+        return ""
+    seconds = int((when - utcnow()).total_seconds())
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            n = round(seconds / size)
+            return f"in about {n} {unit}{'' if n == 1 else 's'}"
+    return "soon"
 
 
 def added_date(when: datetime | None) -> str:
@@ -159,6 +171,7 @@ templates.env.filters["size"] = format_size
 templates.env.filters["duration"] = format_duration
 templates.env.filters["bitrate"] = format_bitrate
 templates.env.filters["ago"] = time_ago
+templates.env.filters["from_now"] = from_now
 templates.env.filters["added_date"] = added_date
 templates.env.filters["feed_url"] = lambda feed: (
     f"/audiobooks/feeds/{feed.id}" if bookfeeds.is_it(feed) else f"/feeds/{feed.id}")
@@ -287,6 +300,7 @@ def start_podcast_downloads() -> None:
     """Start the helper that downloads podcast episodes, one at a time
     (app/podcast_downloads.py)."""
     podcast_downloads.start(get_engine, lambda: PODCASTS_DIR)
+    podcast_schedule.start(get_engine, art_dir)
 
 
 @app.on_event("startup")
@@ -798,6 +812,7 @@ def podcast_show(request: Request, show_id: int, added: int = 0, already: int = 
         show = get_show(session, show_id)
         episodes = podcasts.episodes_of(session, show)
         status = podcast_downloads_status(session, show)
+        next_check = podcast_schedule.next_check(session, show)
         session.expunge_all()
     dated = [e.published_at for e in episodes if e.published_at]
     not_yet = [e for e in episodes if e.audio_url and not podcast_downloads.wanted(e)]
@@ -812,6 +827,8 @@ def podcast_show(request: Request, show_id: int, added: int = 0, already: int = 
         "all_bytes": sum(podcast_downloads.guessed_bytes(e) for e in episodes if e.audio_url),
         "free": podcast_downloads.room(PODCASTS_DIR),
         "folder_problem": podcast_downloads.folder_problem(PODCASTS_DIR), "podcasts_dir": PODCASTS_DIR,
+        "next_check": next_check,
+        "moved_recently": show.moved_at is not None and utcnow() - show.moved_at < timedelta(days=30),
         "added": added, "already": already, "checked": checked, "queued": queued, **status})
 
 
@@ -2699,14 +2716,23 @@ def podcasts_advanced_page(request: Request):
     return render(request, "podcasts_advanced.html", {})
 
 
+def podcast_settings(session: Session) -> dict:
+    """The Settings page's Podcasts choices, and what they are now."""
+    return {"check_hours": podcast_schedule.check_hours(session),
+            "spare_gb": podcast_downloads.spare_bytes(session) // 1_000_000_000,
+            "check_choices": podcast_schedule.CHECK_CHOICES,
+            "spare_choices": podcast_downloads.SPARE_CHOICES}
+
+
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, saved: bool = False):
     """Settings (the cog in the top bar): the order of the kinds of media,
-    your time zone, and the way to the Advanced tools."""
+    your time zone, podcasts' choices, and the way to the Advanced tools."""
     with Session(get_engine()) as session:
         values = {"time_zone": settings.time_zone(session)}
+        pods = podcast_settings(session)
     return render(request, "settings.html", {"values": values, "errors": {}, "saved": saved,
-                                             "time_zones": TIME_ZONES})
+                                             "time_zones": TIME_ZONES, "pods": pods})
 
 
 @app.get("/settings/storage", response_class=HTMLResponse)
@@ -2717,6 +2743,21 @@ def settings_storage(request: Request):
                              storage.PODCASTS: PODCASTS_DIR,
                              storage.APP_DATA: DATA_DIR, storage.INBOX: INBOX_DIR})
     return templates.TemplateResponse(request, "_storage.html", {"disks": disks})
+
+
+@app.post("/settings/podcasts", response_class=HTMLResponse)
+def save_podcast_settings(request: Request, check_hours: int = Form(-1), spare_gb: int = Form(-1)):
+    """Podcasts' choices: how often shows are checked by themselves, and
+    how much room downloading keeps free."""
+    if check_hours not in podcast_schedule.CHECK_CHOICES or spare_gb not in podcast_downloads.SPARE_CHOICES:
+        raise HTTPException(status_code=400, detail="Pick from the lists.")
+    with Session(get_engine()) as session:
+        settings.put(session, "podcast_check_hours", str(check_hours))
+        settings.put(session, "podcast_spare_gb", str(spare_gb))
+        session.commit()
+    podcast_schedule.wake()
+    podcast_downloads.wake()
+    return go_to(request, "/settings?saved=1#podcasts-heading")
 
 
 @app.post("/settings/kinds", response_class=HTMLResponse)
@@ -2741,8 +2782,10 @@ async def move_kind(request: Request):
 async def save_settings(request: Request):
     values, errors = settings.read_form(await read_request_form(request))
     if errors:
+        with Session(get_engine()) as session:
+            pods = podcast_settings(session)
         return render(request, "settings.html", {"values": values, "errors": errors, "saved": False,
-                                                 "time_zones": TIME_ZONES}, status_code=400)
+                                                 "time_zones": TIME_ZONES, "pods": pods}, status_code=400)
     with Session(get_engine()) as session:
         settings.save(session, values)
         session.commit()

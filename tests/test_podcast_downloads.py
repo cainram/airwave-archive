@@ -25,6 +25,9 @@ def client(tmp_path, monkeypatch):
              "https://example.org/ep-2.mp3": (MP3, "audio/mpeg")}
 
     def fake_open(url):
+        if url not in pages:
+            import urllib.error
+            raise urllib.error.URLError("no such host")
         body, kind = pages[url]
         if isinstance(body, int):
             import urllib.error

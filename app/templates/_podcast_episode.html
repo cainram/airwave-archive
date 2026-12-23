@@ -43,7 +43,9 @@
         <form method="post" action="/podcasts/episodes/{{ e.id }}/cancel" hx-post="/podcasts/episodes/{{ e.id }}/cancel">
           <button class="button small-button" type="submit">Cancel</button></form>
       {% elif e.download_status == "failed" %}
-        <span class="warning-text">Couldn't download it: {{ e.download_error }}</span>
+        <span class="warning-text">Couldn't download it{% if not e.retry_at and e.download_attempts > 1 %} after
+          {{ e.download_attempts }} tries{% endif %}: {{ e.download_error }}</span>
+        {% if e.retry_at %}<span class="muted">The app tries again {{ e.retry_at | from_now }}.</span>{% endif %}
         <form method="post" action="/podcasts/episodes/{{ e.id }}/retry" hx-post="/podcasts/episodes/{{ e.id }}/retry">
           <button class="button small-button" type="submit">Try again</button></form>
       {% elif e.download_status == "done" %}

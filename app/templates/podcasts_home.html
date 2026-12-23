@@ -16,6 +16,7 @@
       {{ picture(show.art_hash, show.title) }}
       <span class="tile-name">{{ show.title }}</span>
       <span class="muted small">{{ count }} episode{{ "" if count == 1 else "s" }}</span>
+      {% if show.check_failures > 1 %}<span class="tile-genres small warning-text">Feed not working</span>{% endif %}
     </a>
   </li>
   {% endfor %}

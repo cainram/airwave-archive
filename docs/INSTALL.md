@@ -211,7 +211,7 @@ episodes from now on**; any episode can also be downloaded on its own.
 Episodes download in the background, one at a time, into
 `/srv/airwave/podcasts/`, one folder per show
 (`Show/2026-12-20 - Title.mp3`), and play in the app. Downloading pauses
-when less than 2 GB would be left on the disk.
+when less than 25 GB would be left on the disk (change that in Settings).
 
 **Updating from a version before podcast downloads?** Make the folder
 first, so it's yours rather than Docker's:

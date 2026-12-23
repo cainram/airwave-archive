@@ -12,10 +12,16 @@
   ("1 new episode." if checked == 1 else checked ~ " new episodes.") }}</div>{% endif %}
 {% if queued %}<div class="notice success" role="status">{{ queued }} episode{{ " is" if queued == 1 else "s are" }}
   waiting to download, newest first. You can leave this page meanwhile.</div>{% endif %}
-{% if show.check_error %}<div class="notice warning" role="status">The last check didn't work: {{ show.check_error }}
-  The episodes below are what the feed said before.</div>{% endif %}
+{% if show.check_error %}<div class="notice warning" role="status">
+  {% if show.check_failures > 1 and show.failing_since %}The show's feed hasn't worked since
+    {{ show.failing_since | added_date }} ({{ show.check_failures }} checks in a row): {{ show.check_error }}
+    The show may have ended or moved. Everything here stays, downloads included; the app keeps trying.
+  {% else %}The last check didn't work: {{ show.check_error }} The episodes below are what the feed said
+    before; the app tries again at the next check.{% endif %}</div>{% endif %}
+{% if show.moved_at and moved_recently %}<div class="notice" role="status">This show's feed moved to a new address
+  {{ show.moved_at | added_date }}, and the app follows it now: {{ show.feed_url }}</div>{% endif %}
 {% if show.new_feed_url %}<div class="notice warning" role="status">The show's feed says it has moved to
-  {{ show.new_feed_url }}.</div>{% endif %}
+  {{ show.new_feed_url }}, but that address didn't work, so the app is staying with the old one.</div>{% endif %}
 {% if folder_problem and not mobile %}
 <div class="notice warning" role="status">
   <p><strong>Episodes can't be downloaded yet:</strong>
@@ -30,7 +36,7 @@ cd ~/airwave-archive && git pull && docker compose up -d --build</pre>
   <div class="summary-text">
     <h1>{{ show.title }}</h1>
     <p class="muted">
-      {%- if show.author %}{{ show.author }} · {% endif -%}
+      {%- if show.author and show.author != show.title %}{{ show.author }} · {% endif -%}
       {{ episodes | length }} episode{{ "" if episodes | length == 1 else "s" }}
       {%- if seconds %} · {{ seconds | duration }}{% endif -%}
       {%- if first and last %} · {{ first.year }}{% if last.year != first.year %}–{{ last.year }}{% endif %}{% endif %}</p>
@@ -50,7 +56,8 @@ cd ~/airwave-archive && git pull && docker compose up -d --build</pre>
     <p class="muted small">
       {%- if show.keep == "all" %}Keeping every episode{% elif show.keep == "new" %}Keeping new episodes{% endif -%}
       {%- if done %}{% if show.keep %} · {% endif %}{{ done }} downloaded ({{ done_bytes | size }}){% endif -%}
-      {%- if show.keep or done %} · {% endif %}Feed checked {{ show.checked_at | ago }}{% if show.link %} ·
+      {%- if show.keep or done %} · {% endif %}Checked {{ show.checked_at | ago }}
+      {%- if next_check %}, next {{ next_check | from_now }}{% endif %}{% if show.link %} ·
       <a href="{{ show.link }}" target="_blank" rel="noopener noreferrer">The show's web site</a>{% endif %}</p>
   </div>
   {% if not mobile %}
