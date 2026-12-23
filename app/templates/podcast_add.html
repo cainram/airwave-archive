@@ -1,0 +1,19 @@
+{% extends layout %}
+{% block title %}Add a show · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="/podcasts">← Podcasts</a></nav>
+<h1>Add a show</h1>
+{% if problem %}<div class="notice error" role="alert">{{ problem }}</div>{% endif %}
+<form class="edit-form" method="post" action="/podcasts/add">
+  <label for="address">The show's feed address</label>
+  <input id="address" name="address" type="text" inputmode="url" autocomplete="off" value="{{ address }}"
+         placeholder="https://…" required autofocus>
+  <p class="muted small">Most shows list their feed on their web site, often as “RSS”. An Apple Podcasts
+    page's address works too, and so does the show's own web site if it names its feed.
+    The app goes to the internet only when you press the button, to read the show's feed.</p>
+  <div class="form-buttons">
+    <button class="button primary" type="submit">Subscribe</button>
+    <a class="button" href="/podcasts">Cancel</a>
+  </div>
+</form>
+{% endblock %}

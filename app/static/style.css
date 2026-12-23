@@ -962,3 +962,11 @@ h2.tag-file { font-size: 1.05rem; margin: 0 0 2px; }
 .book-progress { margin-top: 8px; }
 .book-details .progress-bar { max-width: 280px; }
 .pick-books { max-height: none; }
+
+/* Podcasts: a show's episodes. */
+.podcast-episodes { list-style: none; padding: 0; margin: 16px 0 0; }
+.podcast-episode { padding: 10px 0; border-top: 1px solid var(--line); }
+.podcast-episode-head { display: flex; flex-direction: column; gap: 2px; }
+.podcast-episode .title { font-weight: 600; }
+.podcast-notes summary { cursor: pointer; margin-top: 4px; }
+.podcast-notes .series-about { margin-top: 6px; }

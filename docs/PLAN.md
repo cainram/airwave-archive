@@ -2096,6 +2096,27 @@ Each step is something to see and try on its own, on a branch with a
    or one episode per chapter; a feed per book series with each book a
    "season"; a rolling feed giving a chapter a night.
 5. **Podcast subscriptions:** RSS, and downloading in the background.
+   The owner's choices (2026-12-23): when subscribing, choose per show
+   "Keep everything" (with how many episodes and roughly how much room)
+   or "Only new episodes from now on" (the back episodes can be fetched
+   later); check every 6 hours, with "Check now"; files named
+   `Show/YYYY-MM-DD - Title.mp3` (the original name kept in the
+   database); their own folder, `/srv/airwave/podcasts`. **Podcasts may
+   have more choices in Settings than radio and audiobooks** (owner,
+   2026-12-23: podcasts differ by nature), while their everyday pages
+   stay as calm as the rest.
+   - *Step 1 built (2026-12-23; database version 45, `app/podcasts.py`):*
+     subscribing and looking. Podcasts' home lists the shows (tiles) and
+     has **Add a show**: paste a feed address, an Apple Podcasts page
+     (Apple's lookup gives the feed), or the show's web site (whose page
+     names its feed). The show's page has its picture (the app's own
+     copy), description, and every episode its feed lists, newest first
+     (date, length, season and episode number, trailer/bonus, folded show
+     notes). **Check for new episodes** fetches it again; episodes that
+     drop out of the feed are kept, marked "No longer in the feed".
+     ☰ Actions → Unsubscribe. The app reaches the internet only when a
+     button is pressed. Nothing is downloaded yet, so no folder is needed.
+   - *Next:* step 2, downloading and playing; step 3, checking by itself.
 6. **Importing old podcast archives:** matching files to a feed, CSV,
    OPML.
 

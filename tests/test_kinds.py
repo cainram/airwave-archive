@@ -64,7 +64,7 @@ def test_each_kind_has_its_own_home_and_menu(client):
     assert '<form id="search-box" class="search-box" action="/audiobooks/search"' in books
     assert not re.search(r'id="search-box"[^>]* hidden', books)
     shows = client.get("/podcasts").text
-    assert "Podcasts are on their way." in shows and switch(shows)[0] == "Podcasts"
+    assert "No podcasts yet." in shows and switch(shows)[0] == "Podcasts"
     assert re.search(r'id="search-box"[^>]* hidden', shows)
     radio = client.get("/radio").text
     assert switch(radio)[0] == "Radio" and menu(radio)[1] == "Series"
@@ -179,7 +179,7 @@ def test_a_new_browser_opens_on_the_first_kind(client):
     move(client, "podcasts:up")
     client.cookies.clear()
     front = client.get("/").text
-    assert "Podcasts are on their way." in front and switch(front)[0] == "Podcasts"
+    assert "No podcasts yet." in front and switch(front)[0] == "Podcasts"
     # The browser's own last kind still wins.
     client.get("/radio")
     assert switch(client.get("/").text)[0] == "Radio"
