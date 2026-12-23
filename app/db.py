@@ -87,7 +87,8 @@ DB_FILENAME = "airwave.db"
 #      moved_at; podcast_episodes.download_attempts, retry_at)
 #  48: the podcast download queue's order (podcast_episodes.queued_at, front)
 #  49: podcasts' Continue listening and New episodes (podcast_listening.dismissed)
-SCHEMA_VERSION = 49
+#  50: private feeds of podcasts (feeds.podcast_show_id)
+SCHEMA_VERSION = 50
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -653,10 +654,14 @@ class Feed(Base):
     # anniversaries of the ticked series, FeedSeries), or an audiobook feed
     # (app/bookfeeds.py): "book" (one book, book_id), "book_series" (every
     # book of the series named in `series`) or "book_picks" (the books
-    # chosen for it, FeedBook). None: an ordinary radio one.
+    # chosen for it, FeedBook), or a podcast's: "podcast_show". None: an
+    # ordinary radio one.
     kind: Mapped[str | None]
     # A book feed's book (None if the book has gone).
     book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"))
+    # A podcast's feed ("podcast_show", app/podcastfeeds.py): its show
+    # (version 50; the feed goes when the show is unsubscribed).
+    podcast_show_id: Mapped[int | None] = mapped_column(ForeignKey("podcast_shows.id", ondelete="SET NULL"))
 
     picks: Mapped[list[FeedItem]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True)
@@ -977,6 +982,10 @@ def _migrate(conn) -> None:
         conn.exec_driver_sql(
             "UPDATE podcast_episodes SET queued_at = (SELECT added_at FROM podcast_shows "
             "WHERE podcast_shows.id = podcast_episodes.show_id) WHERE download_status IN ('waiting', 'downloading')")
+    # Version 50: private feeds of podcasts.
+    if "podcast_show_id" not in _columns(conn, "feeds"):
+        conn.exec_driver_sql("ALTER TABLE feeds ADD COLUMN podcast_show_id INTEGER "
+                             "REFERENCES podcast_shows(id) ON DELETE SET NULL")
     # Version 49: × on the Podcasts home page's rows.
     if "dismissed" not in _columns(conn, "podcast_listening"):
         conn.exec_driver_sql("ALTER TABLE podcast_listening ADD COLUMN dismissed BOOLEAN NOT NULL DEFAULT 0")

@@ -2263,10 +2263,25 @@ Each step is something to see and try on its own, on a branch with a
      itself every 2 seconds (`/podcasts/episodes/{id}/row`), since there's
      no downloads box on the page. Episodes not in the library yet are
      found too. Tried on the owner's two shows: about 0.1 s a search.
-   - *Private feeds:* a feed of one show for podcast apps, of its
-     downloaded episodes (including ones the show removed), real release
-     dates, newest first, new downloads joining by themselves; listed on
-     podcasts' Feeds page. A feed of chosen episodes maybe later.
+   - *Private feeds (database version 50, `feeds.podcast_show_id`;
+     `app/podcastfeeds.py`):* a show's ☰ Actions → **Make a podcast
+     feed** (then "Its podcast feed"): an ordinary feed (`kind =
+     "podcast_show"`), a draft until published, with radio's private
+     address, New private link, Unpublish, QR code and Delete. It holds
+     every episode of the show the app has downloaded (whose file is
+     there), including ones the show took out of its own feed, newest
+     first (`itunes:type` episodic), with the show's real release dates
+     (an episode its feed gave no date: when it was downloaded, never a
+     made-up one) and the show's own ids (guids); new downloads join by
+     themselves. The show's name, host, picture and description are read
+     live. Files are sent from the podcasts folder
+     (`/feeds/<token>/podcast/<episode id>.mp3`), only a published
+     feed's own downloaded episodes. Listed on podcasts' Feeds page (the
+     phone: published ones only). Unsubscribing deletes the show's feed
+     (the confirmation page says so); deleting the feed keeps the show.
+     Tried on a trial copy: The Why Files' 329 episodes (41.3 GB) in
+     0.15 s. A feed of chosen episodes from several shows maybe later
+     (owner: yes, later).
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 

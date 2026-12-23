@@ -244,7 +244,9 @@ These come from the plan and should not be changed without the owner's OK:
   (only after the confirmation page), and the episodes from the app
 - `app/export.py`: export zips (tagged copies, manifest, pictures), made
   while they download
-- `app/feeds.py`: podcast feeds (RSS) for podcast apps: which recordings
+- `app/feeds.py`: podcast feeds (RSS) for podcast apps (radio's;
+  audiobooks' are in `app/bookfeeds.py`, podcasts' in
+  `app/podcastfeeds.py`): which recordings
   a feed holds, their dates (when added to the feed, never invented),
   the RSS itself, and QR codes
 - `app/rolling.py`: rolling feeds (episodes come out on a schedule): the
@@ -294,6 +296,10 @@ These come from the plan and should not be changed without the owner's OK:
   trying a failed download again after 10 minutes, then an hour (3 tries
   in all); deleting a show's files when it's unsubscribed (after the page
   listing them)
+- `app/podcastfeeds.py`: private podcast feeds of podcasts: a show's
+  feed for podcast apps (`feeds.kind = "podcast_show"`,
+  `podcast_show_id`) of its downloaded episodes, with their real dates
+  and own ids, newest first; the RSS and the files it sends
 - `app/podcast_schedule.py`: podcasts keeping up by themselves (step 3):
   one background helper that, every 5 minutes, checks the shows due (by
   Settings' "Check shows for new episodes", every 6 hours unless changed,
