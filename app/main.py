@@ -2857,7 +2857,9 @@ def podcasts_advanced_page(request: Request):
 def podcast_settings(session: Session) -> dict:
     """The Settings page's Podcasts choices, and what they are now."""
     return {"check_hours": podcast_schedule.check_hours(session),
-            "check_choices": podcast_schedule.CHECK_CHOICES}
+            "check_choices": podcast_schedule.CHECK_CHOICES,
+            "at_once": podcast_downloads.at_once(session), "at_once_choices": podcast_downloads.AT_ONCE_CHOICES,
+            "at_once_default": podcast_downloads.AT_ONCE_DEFAULT}
 
 
 def keep_free_settings(session: Session) -> dict:
@@ -2889,14 +2891,19 @@ def settings_storage(request: Request):
 
 
 @app.post("/settings/podcasts", response_class=HTMLResponse)
-def save_podcast_settings(request: Request, check_hours: int = Form(-1)):
-    """Podcasts' choice: how often shows are checked by themselves."""
-    if check_hours not in podcast_schedule.CHECK_CHOICES:
-        raise HTTPException(status_code=400, detail="Pick from the list.")
+def save_podcast_settings(request: Request, check_hours: int = Form(-1), at_once: int | None = Form(None)):
+    """Podcasts' choices: how often shows are checked by themselves, and
+    how many episodes download at once."""
+    if check_hours not in podcast_schedule.CHECK_CHOICES or (
+            at_once is not None and at_once not in podcast_downloads.AT_ONCE_CHOICES):
+        raise HTTPException(status_code=400, detail="Pick from the lists.")
     with Session(get_engine()) as session:
         settings.put(session, "podcast_check_hours", str(check_hours))
+        if at_once is not None:
+            settings.put(session, podcast_downloads.AT_ONCE_SETTING, str(at_once))
         session.commit()
     podcast_schedule.wake()
+    podcast_downloads.wake()
     return go_to(request, "/settings?saved=1#podcasts-heading")
 
 

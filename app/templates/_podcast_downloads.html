@@ -27,10 +27,15 @@
       time. You can leave this page meanwhile.{% else %}You can leave this page meanwhile.{% endif %}</p>
     {% else %}
     <p><strong>{{ "1 episode" if n == 1 else n ~ " episodes" }} waiting</strong> (about {{ waiting_bytes | room }}).</p>
+    {% if at_once > 1 %}
+    <p class="muted small" title="{{ ahead_names }}">Ahead of {{ "it" if n == 1 else "them" }}: {{ ahead_names }}
+      ({{ "1 episode" if ahead == 1 else ahead ~ " episodes" }}). Downloads go {{ at_once }} at a time, one per show.</p>
+    {% else %}
     <p class="muted small" title="{{ ahead_names }}">{{ "Its" if n == 1 else "Their" }} turn comes after {{ ahead_names }}
       ({{ "1 episode" if ahead == 1 else ahead ~ " episodes" }} ahead).</p>
-    <p class="muted small">Downloads go one at a time: episodes you ask for, and new ones, first; then each
-      show's back catalogue in the order you chose them.</p>
+    {% endif %}
+    <p class="muted small">Episodes you ask for, and new ones, go first; then each show's back catalogue in
+      the order you chose them.</p>
     {% endif %}
   </div>
   <div class="form-buttons">

@@ -172,6 +172,19 @@ def line(session: Session) -> list[PodcastEpisode]:
 
 
 PAUSE_SETTING = "podcast_downloads_paused"
+AT_ONCE_SETTING = "podcast_downloads_at_once"
+AT_ONCE_CHOICES = (1, 2, 3, 4)
+AT_ONCE_DEFAULT = 2
+
+
+def at_once(session: Session) -> int:
+    """How many episodes download at the same time (the owner's choice in
+    Settings; never two of the same show)."""
+    try:
+        n = int(settings.get(session, AT_ONCE_SETTING) or AT_ONCE_DEFAULT)
+    except ValueError:
+        n = AT_ONCE_DEFAULT
+    return n if n in AT_ONCE_CHOICES else AT_ONCE_DEFAULT
 
 
 def owner_paused(session: Session) -> bool:
@@ -220,21 +233,23 @@ def show_situation(session: Session, show: PodcastShow) -> dict:
     return {"busy": busy, "now": now, "ahead": len(before), "ahead_names": names(whose),
             "ahead_show": before[0].show_id if before else None,
             "waiting_bytes": sum(guessed_bytes(e) for e in busy if e is not now),
-            "next": busy[0], "paused": paused, "owner_paused": owner_paused(session), "stopped": 0}
+            "next": busy[0], "paused": paused, "owner_paused": owner_paused(session), "stopped": 0,
+            "at_once": at_once(session)}
 
 
 def overall(session: Session) -> dict:
     """The Podcasts home page's box: the one downloading, and how many
     wait from how many shows; and each show's state for its tile."""
     everything = line(session)
-    now = everything[0] if everything and everything[0].download_status == DOWNLOADING else None
-    waiting = [e for e in everything if e is not now]
-    if now is not None:
-        now.show                     # (loaded now: the page names it)
+    nows = [e for e in everything if e.download_status == DOWNLOADING]
+    waiting = [e for e in everything if e.download_status != DOWNLOADING]
+    for e in nows:
+        e.show                       # (loaded now: the page names it)
     states, held = {}, owner_paused(session)
     for e in everything:
-        states.setdefault(e.show_id, "paused" if held else "downloading" if e is now else "waiting")
-    return {"busy": everything, "now": now, "waiting": len(waiting), "owner_paused": owner_paused(session),
+        states.setdefault(e.show_id, "paused" if held else "downloading" if e in nows else "waiting")
+    return {"busy": everything, "now": nows[0] if nows else None, "nows": nows, "at_once": at_once(session),
+            "waiting": len(waiting), "owner_paused": owner_paused(session),
             "new_waiting": sum(1 for e in waiting if e.front),
             "waiting_shows": len({e.show_id for e in waiting}),
             "waiting_bytes": sum(guessed_bytes(e) for e in waiting), "states": states,
@@ -304,8 +319,14 @@ def _claim(engine: Engine, podcasts_dir: Path) -> int | None:
     with _CLAIM, Session(engine) as session:
         if owner_paused(session):
             return None
+        downloading = list(session.scalars(
+            select(PodcastEpisode).where(PodcastEpisode.download_status == DOWNLOADING)))
+        if len(downloading) >= at_once(session):
+            return None
+        # (One per show at a time: no show's server gets several at once.)
         episode = session.scalars(
-            select(PodcastEpisode).where(PodcastEpisode.download_status == WAITING)
+            select(PodcastEpisode).where(PodcastEpisode.download_status == WAITING,
+                                         PodcastEpisode.show_id.not_in({e.show_id for e in downloading}))
             .order_by(*in_line()).limit(1)).first()
         if episode is None:
             paused = None
@@ -316,7 +337,9 @@ def _claim(engine: Engine, podcasts_dir: Path) -> int | None:
                       else "The app isn't allowed to save files in the podcasts folder.")
             return None
         free, spare = room(podcasts_dir), diskspace.spare_bytes(session)
-        if free is not None and free < spare + guessed_bytes(episode):
+        # (Room for this one, and for what the others still have to come.)
+        coming = sum(guessed_bytes(e) * (1 - (e.download_progress or 0)) for e in downloading)
+        if free is not None and free < spare + guessed_bytes(episode) + coming:
             paused = (f"The disk is nearly full (less than {diskspace.size_text(spare)} would be left; "
                       "you can change that in Settings, under Storage).")
             return None
@@ -502,17 +525,20 @@ _started = False
 
 
 def start(get_engine: Callable[[], Engine], get_dir: Callable[[], Path]) -> None:
-    """Start the helper (once)."""
+    """Start the helpers (once): as many as could ever be asked for; each
+    only takes an episode while fewer than the owner's "Downloads at once"
+    are going. What a restart interrupted is tidied first, before any
+    helper starts (so none of their files is mistaken for a leftover)."""
     global _started
     if _started:
         return
     _started = True
+    try:
+        recover(get_engine(), get_dir())
+    except Exception:   # noqa: BLE001
+        log.exception("Couldn't tidy up the podcast downloads")
 
-    def work() -> None:
-        try:
-            recover(get_engine(), get_dir())
-        except Exception:
-            log.exception("Couldn't tidy up the podcast downloads")
+    def helper() -> None:
         while True:
             try:
                 while download_next(get_engine(), get_dir()):
@@ -522,4 +548,5 @@ def start(get_engine: Callable[[], Engine], get_dir: Callable[[], Path]) -> None
             _WAKE.wait(timeout=60)
             _WAKE.clear()
 
-    threading.Thread(target=work, name="podcast-downloads", daemon=True).start()
+    for n in range(1, max(AT_ONCE_CHOICES) + 1):
+        threading.Thread(target=helper, name=f"podcast-downloads-{n}", daemon=True).start()
