@@ -63,7 +63,7 @@
     <select id="check_hours" name="check_hours">
       {% for h in pods.check_choices %}
       <option value="{{ h }}"{% if h == pods.check_hours %} selected{% endif %}>
-        {%- if h == 0 %}Only when I press “Check for new episodes”{% elif h == 1 %}Every hour{% elif h == 24 %}Once a day{% else %}Every {{ h }} hours{% endif %}{% if h == 6 %} (usual){% endif %}</option>
+        {%- if h == 0 %}Only when I press “Check for new episodes”{% elif h == 1 %}Every hour{% elif h == 24 %}Once a day{% else %}Every {{ h }} hours{% endif %}{% if h == 6 %} (default){% endif %}</option>
       {% endfor %}
     </select>
     <p class="muted small">New episodes of the shows you keep are downloaded as they're found. This is the
@@ -71,10 +71,11 @@
     <label for="spare_gb">Keep free on the disk</label>
     <select id="spare_gb" name="spare_gb">
       {% for gb in pods.spare_choices %}
-      <option value="{{ gb }}"{% if gb == pods.spare_gb %} selected{% endif %}>{{ gb }} GB{% if gb == 2 %} (usual){% endif %}</option>
+      <option value="{{ gb }}"{% if gb == pods.spare_gb %} selected{% endif %}>{{ gb }} GB{% if gb == 25 %} (default){% endif %}</option>
       {% endfor %}
     </select>
-    <p class="muted small">Downloading pauses rather than leave less than this free, so the disk never fills up.</p>
+    <p class="muted small">Downloading pauses rather than leave less than this free, so there's room for
+      everything else: radio, audiobooks and uploads.</p>
     <div class="form-buttons">
       <button class="button primary" type="submit">Save</button>
     </div>

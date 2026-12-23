@@ -65,24 +65,24 @@ def test_how_often_is_the_owners_choice(client, tmp_path):
 
 def test_the_settings_page_saves_the_choices(client):
     page = text(client.get("/settings").text)
-    assert "Check shows for new episodes" in page and "Every 6 hours (usual)" in page
-    assert "Keep free on the disk" in page and "2 GB (usual)" in page
-    sent = client.post("/settings/podcasts", data={"check_hours": "24", "spare_gb": "10"}, follow_redirects=False)
+    assert "Check shows for new episodes" in page and "Every 6 hours (default)" in page
+    assert "Keep free on the disk" in page and "25 GB (default)" in page
+    sent = client.post("/settings/podcasts", data={"check_hours": "24", "spare_gb": "100"}, follow_redirects=False)
     assert sent.status_code == 303
     with Session(client.engine) as session:
         assert schedule.check_hours(session) == 24
-        assert downloads.spare_bytes(session) == 10_000_000_000
-    assert client.post("/settings/podcasts", data={"check_hours": "5", "spare_gb": "10"}).status_code == 400
+        assert downloads.spare_bytes(session) == 100_000_000_000
+    assert client.post("/settings/podcasts", data={"check_hours": "5", "spare_gb": "100"}).status_code == 400
 
 
 def test_the_spare_room_is_the_owners_choice(client, monkeypatch):
-    monkeypatch.setattr(downloads, "room", lambda folder: 6_000_000_000)
-    set_setting(client, "podcast_spare_gb", "5")
+    monkeypatch.setattr(downloads, "room", lambda folder: 60_000_000_000)
+    set_setting(client, "podcast_spare_gb", "50")
     client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"})
-    assert downloads.download_next(client.engine, client.box) is True    # 6 GB free, 5 kept: fine
-    set_setting(client, "podcast_spare_gb", "10")
+    assert downloads.download_next(client.engine, client.box) is True    # 60 GB free, 50 kept: fine
+    set_setting(client, "podcast_spare_gb", "100")
     assert downloads.download_next(client.engine, client.box) is False
-    assert "less than 10 GB would be left" in downloads.paused
+    assert "less than 100 GB would be left" in downloads.paused
 
 
 def test_failed_downloads_are_tried_again_by_themselves(client, tmp_path):

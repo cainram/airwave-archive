@@ -2127,7 +2127,7 @@ Each step is something to see and try on its own, on a branch with a
      `Show/YYYY-MM-DD - Title.ext` ("Date unknown - Title" without a date;
      a number added if taken), keeping the server's name in the database
      and the file's real length. It pauses, saying why, when less than
-     2 GB would be left, or when the podcasts folder is missing or can't be
+     2 GB (now 25 GB by default) would be left, or when the podcasts folder is missing or can't be
      written (the page gives the two commands). A failed download keeps
      its reason, with **Try again**; **Stop downloading** empties the
      queue; a restart halfway starts that episode again. Downloaded
@@ -2151,9 +2151,12 @@ Each step is something to see and try on its own, on a branch with a
      every 5 minutes: shows whose last check is older than the owner's
      choice are checked one at a time, and new episodes of kept shows
      download. **Settings → Podcasts** (the first of podcasts' own
-     choices): "Check shows for new episodes" (every 1, 3, 6 (usual), 12
+     choices): "Check shows for new episodes" (every 1, 3, 6 (default), 12
      or 24 hours, or only when I press Check) and "Keep free on the disk"
-     (1, 2 (usual), 5, 10, 20 or 50 GB). A failed download is tried again
+     (10, 25 (default), 50, 100 or 200 GB: made much more generous by the
+     owner the same day, since the disk is shared with radio, audiobooks
+     and uploads, which don't check for room yet; how to share the disk
+     between the kinds is still to decide). The choices say "(default)". A failed download is tried again
      after 10 minutes, then an hour, 3 tries in all ("The app tries again
      in about 10 minutes"; then "after 3 tries", waiting for Try again,
      which starts afresh). A feed that says it moved

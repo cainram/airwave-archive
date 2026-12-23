@@ -282,7 +282,7 @@ These come from the plan and should not be changed without the owner's OK:
   helper downloading newest first under a hidden name, checking it's
   audio, then naming it `Show/YYYY-MM-DD - Title.mp3` in the podcasts
   folder (`AIRWAVE_PODCASTS`, `/srv/airwave/podcasts`); pausing when the
-  disk is nearly full (Settings' "Keep free", 2 GB unless changed);
+  disk is nearly full (Settings' "Keep free", 25 GB unless changed);
   trying a failed download again after 10 minutes, then an hour (3 tries
   in all); deleting a show's files when it's unsubscribed (after the page
   listing them)

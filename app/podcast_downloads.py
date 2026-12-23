@@ -23,7 +23,7 @@ app/podcast_schedule.py lets it back into the queue), up to ``MAX_TRIES``
 in all; after that it waits for the owner's "Try again".
 
 How much room is kept free is the owner's choice in Settings
-(``podcast_spare_gb``, 2 GB unless changed).
+(``podcast_spare_gb``, 25 GB unless changed).
 """
 
 from __future__ import annotations
@@ -52,8 +52,9 @@ log = logging.getLogger(__name__)
 WAITING, DOWNLOADING, DONE, FAILED = "waiting", "downloading", "done", "failed"
 BUSY = (WAITING, DOWNLOADING)
 TEMPORARY = ".downloading-"           # start of a half-downloaded file's name
-ROOM_TO_SPARE = 2_000_000_000         # bytes kept free on the disk, unless Settings says otherwise
-SPARE_CHOICES = (1, 2, 5, 10, 20, 50)  # GB, for Settings
+ROOM_TO_SPARE = 25_000_000_000        # bytes kept free on the disk, unless Settings says otherwise
+SPARE_CHOICES = (10, 25, 50, 100, 200)  # GB, for Settings (generous: the disk is shared with
+                                        # radio, audiobooks and uploads, which don't check yet)
 MAX_TRIES = 3                         # tries in all before waiting for "Try again"
 RETRY_AFTER = (timedelta(minutes=10), timedelta(hours=1))   # after the 1st and 2nd failure
 GUESSED_BYTES_PER_SECOND = 16_000     # 128 kbit/s: for sizes the feed doesn't give
