@@ -80,7 +80,7 @@ def test_keep_everything_downloads_every_episode(client):
     sent = client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"}, follow_redirects=False)
     assert sent.headers["location"].endswith("?queued=2")
     page = " ".join(client.get(sent.headers["location"]).text.split())
-    assert "Starting to download 2 episodes" in page and "What should the app keep" not in page
+    assert "Getting ready to download" in page and "What should the app keep" not in page
     run_downloads(client)
     found = episodes(client)
     assert {e.download_status for e in found.values()} == {"done"}
@@ -212,7 +212,7 @@ def test_the_page_keeps_up_by_itself(client):
     assert f'"watch": "{second.id}"' in sent.text
     # Still waiting: the box says it's starting, and sends no rows.
     box = client.get(f"/podcasts/shows/{client.show_id}/downloads", params={"watch": str(second.id)}).text
-    assert "Starting to download 1 episode" in box and "episode-" not in box
+    assert "Getting ready to download" in box and "episode-" not in box
     run_downloads(client)
     box = client.get(f"/podcasts/shows/{client.show_id}/downloads", params={"watch": str(second.id)}).text
     assert "Downloaded." in box and "every 2s" not in box                  # done: it stops asking

@@ -839,8 +839,22 @@ def podcasts_home(request: Request, removed: str = ""):
     """Podcasts' home page: the shows subscribed to, and "Add a show"."""
     with Session(get_engine()) as session:
         rows = podcasts.shows(session)
+        everything = podcast_downloads.overall(session)
         session.expunge_all()
-    return render(request, "podcasts_home.html", {"kind": "podcasts", "rows": rows, "removed": removed})
+    return render(request, "podcasts_home.html", {"kind": "podcasts", "rows": rows, "removed": removed,
+                                                  **everything})
+
+
+@app.get("/podcasts/downloads", response_class=HTMLResponse)
+def podcasts_downloads_box(request: Request):
+    """The Podcasts home page's downloads box (every 2 seconds while
+    anything's on its way), with the tiles' tags."""
+    with Session(get_engine()) as session:
+        everything = podcast_downloads.overall(session)
+        show_ids = list(session.scalars(select(PodcastShow.id)))
+        session.expunge_all()
+    return templates.TemplateResponse(request, "_podcasts_overall.html", {
+        **everything, "show_ids": show_ids, "polled": True, "mobile": False})
 
 
 @app.get("/podcasts/add", response_class=HTMLResponse)
@@ -879,10 +893,7 @@ def get_show(session: Session, show_id: int) -> PodcastShow:
 
 def podcast_downloads_status(session: Session, show: PodcastShow) -> dict:
     """What the show page's downloads box shows."""
-    busy = [e for e in podcasts.episodes_of(session, show) if e.download_status in podcast_downloads.BUSY]
-    return {"show": show, "busy": busy,
-            "now": next((e for e in busy if e.download_status == podcast_downloads.DOWNLOADING), None),
-            "paused": podcast_downloads.paused if busy else None}
+    return {"show": show, **podcast_downloads.show_situation(session, show)}
 
 
 @app.get("/podcasts/shows/{show_id}", response_class=HTMLResponse)
@@ -984,7 +995,7 @@ def podcast_episode_action(request: Request, episode_id: int, action: str):
         episode = get_podcast_episode(session, episode_id)
         show_id = episode.show_id
         if action == "download":
-            podcast_downloads.queue([episode])
+            podcast_downloads.queue([episode], front=True)
         elif action == "cancel":
             podcast_downloads.cancel([episode])
         elif action == "retry":

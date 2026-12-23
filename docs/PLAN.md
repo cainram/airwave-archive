@@ -2184,6 +2184,21 @@ Each step is something to see and try on its own, on a branch with a
      adding to the library moves files instead of copying (which briefly
      needed their room twice); uploads are held on that disk while they
      arrive, and each one's held copy is let go as soon as it's saved.
+   - *The download queue's order (2026-12-23, database version 48; the
+     owner saw two shows' back catalogues take turns, and the second
+     show's box flip to "Starting to download…" whenever it wasn't its
+     episode):* still one download at a time, but in line: episodes asked
+     for one by one (and "Try again") and new episodes found by a check
+     go to the front; whole back catalogues follow one show at a time, in
+     the order chosen, newest first (`queued_at`, `front`). A show's box
+     says where it stands: downloading (then N more from this show, about
+     X GB), or "N episodes waiting (about X GB). Their turn comes after
+     <show> (K episodes ahead)" with "See what's downloading". The
+     Podcasts home page has one box for everything (what's downloading,
+     N episodes waiting from K shows, about X GB) and Downloading /
+     Waiting to download tags on the tiles, all keeping up by themselves.
+     No time estimate (owner: with many servers involved it would only
+     frustrate).
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 

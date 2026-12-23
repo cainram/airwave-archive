@@ -7,19 +7,29 @@
      hx-get="/podcasts/shows/{{ show.id }}/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"
      hx-vals='{"watch": "{{ busy | map(attribute="id") | join(",") }}"}'{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
   <div class="podcast-downloads-text">
+    {% set n = busy | length %}
     {% if paused %}
-    <p><strong>Downloading is paused:</strong> {{ paused }} {{ busy | length }} episode{{ " is" if busy | length == 1 else "s are" }}
+    <p><strong>Downloading is paused:</strong> {{ paused }} {{ n }} episode{{ " is" if n == 1 else "s are" }}
       waiting.</p>
     {% elif now %}
     <p><strong>Downloading “{{ now.title }}”</strong>
       {% if now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
       <span class="muted small">{{ (now.download_progress * 100) | round | int }}%</span>{% else %}<progress></progress>{% endif %}</p>
-    {% if busy | length > 1 %}<p class="muted small">Then {{ busy | length - 1 }} more, one at a time, newest first.
-      You can leave this page meanwhile.</p>{% endif %}
+    {% if n > 1 %}<p class="muted small">Then {{ n - 1 }} more from this show (about {{ waiting_bytes | room }}),
+      one at a time. You can leave this page meanwhile.</p>{% endif %}
+    {% elif ahead %}
+    <p><strong>{{ "1 episode" if n == 1 else n ~ " episodes" }} waiting</strong> (about {{ waiting_bytes | room }}).
+      {{ "Its" if n == 1 else "Their" }} turn comes after {{ ahead_names }}
+      ({{ "1 episode" if ahead == 1 else ahead ~ " episodes" }} ahead).</p>
+    <p class="muted small">Downloads go one at a time: episodes you ask for, and new ones, first; then each
+      show's back catalogue in the order you chose them.</p>
     {% else %}
-    <p><strong>Starting to download {{ "1 episode" if busy | length == 1 else busy | length ~ " episodes" }}…</strong></p>
+    <p><strong>Getting ready to download “{{ next.title }}”…</strong></p>
     {% endif %}
   </div>
+  {% if ahead and not now and ahead_show %}
+  <a class="button" href="/podcasts/shows/{{ ahead_show }}">See what's downloading</a>
+  {% endif %}
   <form method="post" action="/podcasts/shows/{{ show.id }}/stop-downloads">
     <button class="button" type="submit">Stop downloading</button>
   </form>

@@ -278,8 +278,12 @@ These come from the plan and should not be changed without the owner's OK:
   you are in each episode
 - `app/podcast_downloads.py`: downloading podcast episodes (step 2): the
   owner's choice per show (keep everything, or only new episodes), the
-  queue (in the database, so it survives a restart), one background
-  helper downloading newest first under a hidden name, checking it's
+  queue (in the database, so it survives a restart; its order, `in_line`:
+  episodes asked for one by one and new ones a check finds go to the
+  front, then whole back catalogues one show at a time in the order
+  chosen, newest first; each show's box says where it stands, and the
+  Podcasts home page has one box for everything), one background
+  helper downloading one at a time under a hidden name, checking it's
   audio, then naming it `Show/YYYY-MM-DD - Title.mp3` in the podcasts
   folder (`AIRWAVE_PODCASTS`, `/srv/airwave/podcasts`); pausing when the
   disk is nearly full (app/diskspace.py's "Keep free");

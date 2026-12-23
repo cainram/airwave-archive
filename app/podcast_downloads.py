@@ -4,7 +4,10 @@ Episodes the owner wants (a show's "Keep everything", a Download button,
 or new episodes of a show they chose to keep) wait in a queue kept in the
 database (``podcast_episodes.download_status``), so it carries on after a
 restart. One helper (a background *thread*: a line of work running
-alongside the pages) downloads them one at a time, newest first.
+alongside the pages) downloads them one at a time, in line (``in_line``):
+episodes asked for one by one, and new ones a check finds, go to the
+front; whole back catalogues ("Keep everything", "Download the other N")
+follow one show at a time, in the order chosen, newest first.
 
 For each episode:
 
@@ -137,17 +140,80 @@ def wanted(episode: PodcastEpisode) -> bool:
     return episode.download_status in (WAITING, DOWNLOADING, DONE)
 
 
-def queue(episodes) -> int:
+def queue(episodes, front: bool = False) -> int:
     """Ask for episodes to be downloaded (those not already done or on
-    their way). Returns how many joined the queue. (Call ``wake`` once
-    it's saved, or the helper may look before it's there.)"""
-    n = 0
+    their way). ``front``: they go to the front of the line (an episode
+    asked for on its own, or new ones a check found); otherwise they join
+    the end, as one show's back catalogue. Returns how many joined the
+    queue. (Call ``wake`` once it's saved, or the helper may look before
+    it's there.)"""
+    n, now = 0, utcnow()
     for e in episodes:
         if e.audio_url and e.download_status not in (WAITING, DOWNLOADING, DONE):
             e.download_status, e.download_error, e.download_progress = WAITING, None, None
             e.download_attempts, e.retry_at = 0, None
+            e.queued_at, e.front = now, front
             n += 1
     return n
+
+
+def in_line():
+    """The queue's order: the front first, then by when queued (a show's
+    back catalogue at a time), newest first within each."""
+    return (PodcastEpisode.front.desc(), PodcastEpisode.queued_at.is_(None), PodcastEpisode.queued_at,
+            PodcastEpisode.published_at.is_(None), PodcastEpisode.published_at.desc(), PodcastEpisode.id.desc())
+
+
+def line(session: Session) -> list[PodcastEpisode]:
+    """Everything downloading and waiting, in order (the one downloading first)."""
+    return list(session.scalars(
+        select(PodcastEpisode).where(PodcastEpisode.download_status.in_(BUSY))
+        .order_by(PodcastEpisode.download_status != DOWNLOADING, *in_line())))
+
+
+def names(shows: list[str]) -> str:
+    """"A", "A and B", "A, B and 2 other shows"."""
+    if len(shows) <= 2:
+        return " and ".join(shows)
+    rest = len(shows) - 2
+    return f"{shows[0]}, {shows[1]} and {rest} other show{'' if rest == 1 else 's'}"
+
+
+def show_situation(session: Session, show: PodcastShow) -> dict:
+    """What a show's downloads box says: its episodes on their way
+    (``busy``), the one downloading (``now``, if it's this show's), and
+    otherwise what's ahead of them in line (``ahead``: how many episodes,
+    ``ahead_names``: whose)."""
+    everything = line(session)
+    busy = [e for e in everything if e.show_id == show.id]
+    if not busy:
+        return {"busy": [], "now": None, "ahead": 0, "ahead_names": "", "ahead_show": None, "next": None,
+                "waiting_bytes": 0, "paused": None}
+    first = everything.index(busy[0])
+    before = everything[:first]
+    whose = list(dict.fromkeys(e.show.title for e in before))
+    now = busy[0] if busy[0].download_status == DOWNLOADING else None
+    return {"busy": busy, "now": now, "ahead": len(before), "ahead_names": names(whose),
+            "ahead_show": before[0].show_id if before else None,
+            "waiting_bytes": sum(guessed_bytes(e) for e in busy if e is not now),
+            "next": busy[0], "paused": paused}
+
+
+def overall(session: Session) -> dict:
+    """The Podcasts home page's box: the one downloading, and how many
+    wait from how many shows; and each show's state for its tile."""
+    everything = line(session)
+    now = everything[0] if everything and everything[0].download_status == DOWNLOADING else None
+    waiting = [e for e in everything if e is not now]
+    if now is not None:
+        now.show                     # (loaded now: the page names it)
+    states = {}
+    for e in everything:
+        states.setdefault(e.show_id, "downloading" if e is now else "waiting")
+    return {"busy": everything, "now": now, "waiting": len(waiting),
+            "waiting_shows": len({e.show_id for e in waiting}),
+            "waiting_bytes": sum(guessed_bytes(e) for e in waiting), "states": states,
+            "paused": paused if everything else None}
 
 
 def cancel(episodes) -> int:
@@ -174,7 +240,7 @@ def queue_new(session: Session, show: PodcastShow, new_ids: list[int]) -> int:
     """After a check: new episodes of a show the owner chose to keep."""
     if not show.keep or not new_ids:
         return 0
-    return queue(session.scalars(select(PodcastEpisode).where(PodcastEpisode.id.in_(new_ids))))
+    return queue(session.scalars(select(PodcastEpisode).where(PodcastEpisode.id.in_(new_ids))), front=True)
 
 
 def room(podcasts_dir: Path) -> int | None:
@@ -207,14 +273,13 @@ def _open(url: str):
 
 
 def _claim(engine: Engine, podcasts_dir: Path) -> int | None:
-    """Take the next waiting episode (newest first), or None. Pauses
+    """Take the next waiting episode (in line: see ``in_line``), or None. Pauses
     (``paused``) when the disk is nearly full."""
     global paused
     with _CLAIM, Session(engine) as session:
         episode = session.scalars(
             select(PodcastEpisode).where(PodcastEpisode.download_status == WAITING)
-            .order_by(PodcastEpisode.published_at.is_(None), PodcastEpisode.published_at.desc(),
-                      PodcastEpisode.id.desc()).limit(1)).first()
+            .order_by(*in_line()).limit(1)).first()
         if episode is None:
             paused = None
             return None
@@ -344,6 +409,7 @@ def retry(episodes) -> int:
         if e.download_status == FAILED:
             e.download_status, e.download_error = WAITING, None
             e.download_attempts, e.retry_at = 0, None
+            e.queued_at, e.front = utcnow(), True      # (asked for: to the front)
             n += 1
     return n
 

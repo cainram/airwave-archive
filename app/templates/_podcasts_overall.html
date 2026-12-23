@@ -1,0 +1,28 @@
+{# The Podcasts home page's downloads box: what's downloading now, and how
+   much waits. Asked for again every 2 seconds while anything is on its way;
+   each answer brings the shows' tiles' Downloading / Waiting tags along. #}
+{% if busy %}
+<div id="podcasts-overall" class="notice podcast-downloads" role="status"
+     hx-get="/podcasts/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML">
+  <div class="podcast-downloads-text">
+    {% if paused %}
+    <p><strong>Downloading is paused:</strong> {{ paused }}</p>
+    {% elif now %}
+    <p><strong>Downloading “{{ now.title }}”</strong> from {{ now.show.title }}
+      {% if now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
+      <span class="muted small">{{ (now.download_progress * 100) | round | int }}%</span>{% else %}<progress></progress>{% endif %}</p>
+    {% else %}
+    <p><strong>Getting ready to download…</strong></p>
+    {% endif %}
+    {% if waiting %}<p class="muted small">{{ "1 episode" if waiting == 1 else waiting ~ " episodes" }} waiting
+      from {{ "1 show" if waiting_shows == 1 else waiting_shows ~ " shows" }} (about {{ waiting_bytes | room }}),
+      one at a time.</p>{% endif %}
+  </div>
+  {% if now %}<a class="button" href="/podcasts/shows/{{ now.show_id }}">Go to the show</a>{% endif %}
+</div>
+{% elif polled %}
+<div id="podcasts-overall" class="notice success" role="status">All downloads finished.</div>
+{% else %}
+<div id="podcasts-overall" hidden></div>
+{% endif %}
+{% if polled %}{% for show_id in show_ids %}{% with state = states.get(show_id), oob = true %}{% include "_podcast_tile_state.html" %}{% endwith %}{% endfor %}{% endif %}
