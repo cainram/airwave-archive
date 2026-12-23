@@ -110,6 +110,17 @@
     bar.value = Math.round(event.detail.loaded / event.detail.total * 100);
   });
 
+  // The top bar stays at the top on the desktop: keep its height in a CSS
+  // variable, so jumps to a spot on a page land just below it.
+  function measureTopbar() {
+    const bar = document.querySelector(".topbar");
+    const pinned = bar && getComputedStyle(bar).position === "sticky";
+    document.documentElement.style.setProperty("--topbar-height", pinned ? bar.offsetHeight + "px" : "0px");
+  }
+  document.addEventListener("DOMContentLoaded", measureTopbar);
+  window.addEventListener("resize", measureTopbar);
+  document.addEventListener("htmx:afterSettle", measureTopbar);
+
   // The light / dark switch in the top bar. The choice is kept in this
   // browser (base.html applies it before the page is drawn).
   function showTheme() {
