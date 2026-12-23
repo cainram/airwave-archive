@@ -273,16 +273,25 @@ These come from the plan and should not be changed without the owner's OK:
   tags; descriptions as plain text; dates as the feed gives them, never
   guessed), keeping shows and episodes (`podcast_shows`,
   `podcast_episodes`; episodes dropped from a feed are kept), checking
-  again, unsubscribing, where you are in each episode. It goes to the
-  internet only when the owner presses a button (until step 3)
+  again (following a feed that moves: `<itunes:new-feed-url>` or a
+  permanent redirect; counting checks that fail), unsubscribing, where
+  you are in each episode
 - `app/podcast_downloads.py`: downloading podcast episodes (step 2): the
   owner's choice per show (keep everything, or only new episodes), the
   queue (in the database, so it survives a restart), one background
   helper downloading newest first under a hidden name, checking it's
   audio, then naming it `Show/YYYY-MM-DD - Title.mp3` in the podcasts
   folder (`AIRWAVE_PODCASTS`, `/srv/airwave/podcasts`); pausing when the
-  disk is nearly full (2 GB spare); deleting a show's files when it's
-  unsubscribed (after the page listing them)
+  disk is nearly full (Settings' "Keep free", 2 GB unless changed);
+  trying a failed download again after 10 minutes, then an hour (3 tries
+  in all); deleting a show's files when it's unsubscribed (after the page
+  listing them)
+- `app/podcast_schedule.py`: podcasts keeping up by themselves (step 3):
+  one background helper that, every 5 minutes, checks the shows due (by
+  Settings' "Check shows for new episodes", every 6 hours unless changed,
+  or only when pressed), queues their new episodes, and lets failed
+  downloads due another try back in the queue. The only part of the app
+  that goes to the internet without a button being pressed
 - `app/storage.py`: the Settings page's Storage readout (like an
   iPhone's): each disk the app's folders are on, split into OS and other
   files, App data, Radio recordings, Audiobooks, Archived Podcasts,

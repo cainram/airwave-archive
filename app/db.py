@@ -83,7 +83,9 @@ DB_FILENAME = "airwave.db"
 #  45: podcasts: shows subscribed to and their episodes (podcast_shows, podcast_episodes tables)
 #  46: downloading podcasts (podcast_shows.keep, .folder; podcast_episodes.download_*, file_*,
 #      original_name; podcast_listening table)
-SCHEMA_VERSION = 46
+#  47: podcasts keeping up by themselves (podcast_shows.check_failures, failing_since, moved_from,
+#      moved_at; podcast_episodes.download_attempts, retry_at)
+SCHEMA_VERSION = 47
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -527,6 +529,12 @@ class PodcastShow(Base):
     # from now on). New episodes are downloaded either way.
     keep: Mapped[str | None]
     folder: Mapped[str | None]           # its folder in the podcasts folder, once it has one
+    # Keeping up by itself (version 47): checks that failed in a row, and
+    # since when; and the feed's old address, if it moved.
+    check_failures: Mapped[int] = mapped_column(default=0)
+    failing_since: Mapped[datetime | None]   # UTC
+    moved_from: Mapped[str | None]
+    moved_at: Mapped[datetime | None]        # UTC
 
     episodes: Mapped[list[PodcastEpisode]] = relationship(
         back_populates="show", cascade="all, delete-orphan", passive_deletes=True)
@@ -564,6 +572,9 @@ class PodcastEpisode(Base):
     file_bytes: Mapped[int | None]
     original_name: Mapped[str | None]    # the file's name on the show's server
     downloaded_at: Mapped[datetime | None]   # UTC
+    # Failed downloads are tried again by themselves (version 47).
+    download_attempts: Mapped[int] = mapped_column(default=0)
+    retry_at: Mapped[datetime | None]        # UTC: when it'll be tried again
 
     show: Mapped[PodcastShow] = relationship(back_populates="episodes")
     listening: Mapped[PodcastListening | None] = relationship(
@@ -938,6 +949,16 @@ def _migrate(conn) -> None:
             conn.exec_driver_sql(f"ALTER TABLE podcast_episodes ADD COLUMN {column} {kind}")
     conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_podcast_episodes_download_status "
                          "ON podcast_episodes (download_status)")
+    # Version 47: podcasts keeping up by themselves.
+    show_columns = _columns(conn, "podcast_shows")
+    for column, kind in (("check_failures", "INTEGER NOT NULL DEFAULT 0"), ("failing_since", "DATETIME"),
+                         ("moved_from", "VARCHAR"), ("moved_at", "DATETIME")):
+        if column not in show_columns:
+            conn.exec_driver_sql(f"ALTER TABLE podcast_shows ADD COLUMN {column} {kind}")
+    episode_columns = _columns(conn, "podcast_episodes")
+    for column, kind in (("download_attempts", "INTEGER NOT NULL DEFAULT 0"), ("retry_at", "DATETIME")):
+        if column not in episode_columns:
+            conn.exec_driver_sql(f"ALTER TABLE podcast_episodes ADD COLUMN {column} {kind}")
     # Version 20: converting inbox files.
     inbox_columns = _columns(conn, "inbox_items")
     for column, kind in (("convert_status", "VARCHAR"), ("convert_progress", "FLOAT"),

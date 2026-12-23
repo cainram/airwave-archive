@@ -1,15 +1,20 @@
 """Podcasts: shows the owner subscribes to by their feed address.
 
-Step 1 (2026-12-23): subscribing and looking. The app fetches a show's
-feed (an RSS file: the show's details and its list of episodes, with each
-episode's audio address) when the owner adds the show or presses "Check
-for new episodes", and keeps what it says in the database. Nothing is
-downloaded yet (step 2), and nothing happens by itself (step 3).
+The app fetches a show's feed (an RSS file: the show's details and its
+list of episodes, with each episode's audio address) when the owner adds
+the show or presses "Check for new episodes", and by itself on a schedule
+(app/podcast_schedule.py, step 3), and keeps what it says in the database.
+Downloading is app/podcast_downloads.py.
 
-The app only goes to the internet when the owner presses a button. The
-owner may paste the feed's address, an Apple Podcasts page's address (the
-app asks Apple's lookup for the feed's address), or the show's web site
-(whose page usually names its feed).
+The owner may paste the feed's address, an Apple Podcasts page's address
+(the app asks Apple's lookup for the feed's address), or the show's web
+site (whose page usually names its feed).
+
+**Feeds that move:** a feed that says it has moved (``<itunes:new-feed-url>``)
+or whose address sends the app on for good (a "permanent redirect", 301 or
+308) is followed: the show keeps the new address, and its page says so.
+**Feeds that stop working** are counted (``check_failures``, since
+``failing_since``); the page says how long, and the episodes stay.
 
 Episodes that drop out of a show's feed are kept: the archive remembers
 everything it has seen.
@@ -227,22 +232,45 @@ def parse_feed(data: bytes) -> FoundShow:
 
 # ------------------------------------------------------------------ fetching
 
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Notes whether every redirect on the way was permanent (301, 308)."""
+
+    def __init__(self):
+        self.hops, self.all_permanent = 0, True
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self.hops += 1
+        self.all_permanent = self.all_permanent and code in (301, 308)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _open(url: str):
-    """(Tests replace this.)"""
+    """(Tests replace this.) The response's ``permanent`` is True when it
+    came from another address for good (only permanent redirects)."""
     request = urllib.request.Request(url, headers={
         "User-Agent": USER_AGENT,
         "Accept": "application/rss+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5"})
-    return urllib.request.urlopen(request, timeout=FETCH_TIMEOUT)
+    redirects = _Redirects()
+    response = urllib.request.build_opener(redirects).open(request, timeout=FETCH_TIMEOUT)
+    response.permanent = redirects.hops > 0 and redirects.all_permanent
+    return response
 
 
 def _get(url: str, limit: int) -> tuple[bytes, str, str]:
     """(the body, its content type, the address it came from after any
     redirects). Raises CantFetch with a plain reason."""
+    data, kind, final, _moved = _get_moved(url, limit)
+    return data, kind, final
+
+
+def _get_moved(url: str, limit: int) -> tuple[bytes, str, str, bool]:
+    """``_get``, and whether it moved there for good."""
     try:
         with _open(url) as response:
             data = response.read(limit + 1)
             kind = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             final = response.geturl() or url
+            moved = bool(getattr(response, "permanent", False)) and final != url
     except urllib.error.HTTPError as error:
         if error.code == 404:
             raise CantFetch("Nothing was found at that address (error 404). Check it's the whole address.") from None
@@ -256,7 +284,7 @@ def _get(url: str, limit: int) -> tuple[bytes, str, str]:
         raise CantFetch(f"The app couldn't reach that address ({reason}).") from None
     if len(data) > limit:
         raise CantFetch("That feed is too big for the app to read.")
-    return data, kind, final
+    return data, kind, final, moved
 
 
 _APPLE_ID = re.compile(r"(?:podcasts|itunes)\.apple\.com/.*?\bid(\d+)", re.I)
@@ -274,6 +302,11 @@ class _FeedLink(HTMLParser):
         if tag == "link" and self.found is None and "alternate" in a.get("rel", "").lower() \
                 and a.get("type", "").lower() in ("application/rss+xml", "application/atom+xml") and a.get("href"):
             self.found = a["href"].strip()
+
+
+def _just_secure(old: str, new: str) -> bool:
+    """The same address, only made secure (http:// -> https://)."""
+    return old.lower().startswith("http://") and new.lower().startswith("https://") and old[7:] == new[8:]
 
 
 def find_feed(address: str) -> tuple[str, FoundShow]:
@@ -300,7 +333,7 @@ def find_feed(address: str) -> tuple[str, FoundShow]:
             raise CantFetch("Apple didn't say where that show's feed is. Try the show's own web site, "
                             "or its feed address.")
         address = feed
-    data, kind, final = _get(address, MAX_FEED_BYTES)
+    data, kind, final, moved = _get_moved(address, MAX_FEED_BYTES)
     if kind in ("text/html", "application/xhtml+xml") or data.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html")):
         finder = _FeedLink()
         finder.feed(data[:PAGE_BYTES].decode("utf-8", "replace"))
@@ -308,8 +341,8 @@ def find_feed(address: str) -> tuple[str, FoundShow]:
             raise CantFetch("That's a web page, and it doesn't say where its podcast feed is. "
                             "Look on the show's site for “RSS” and paste that address.")
         address = urljoin(final, finder.found)
-        data, kind, final = _get(address, MAX_FEED_BYTES)
-    return address, parse_feed(data)
+        data, kind, final, moved = _get_moved(address, MAX_FEED_BYTES)
+    return (final if moved else address), parse_feed(data)
 
 
 # ------------------------------------------------------------------ the database
@@ -381,15 +414,34 @@ def subscribe(session: Session, address: str, art_dir: Path) -> tuple[PodcastSho
 
 
 def check(session: Session, show: PodcastShow, art_dir: Path) -> list[PodcastEpisode]:
-    """Fetch a show's feed again. Returns the new episodes. A failure is
-    kept on the show (``check_error``), and raised."""
+    """Fetch a show's feed again (following it if it has moved). Returns
+    the new episodes. A failure is kept on the show (``check_error``, and
+    counted), and raised."""
     try:
-        data, _kind, _final = _get(show.feed_url, MAX_FEED_BYTES)
+        data, _kind, final, moved = _get_moved(show.feed_url, MAX_FEED_BYTES)
         found = parse_feed(data)
     except CantFetch as error:
         show.check_error = str(error)
         show.checked_at = utcnow()
+        show.check_failures = (show.check_failures or 0) + 1
+        show.failing_since = show.failing_since or show.checked_at
         raise
+    new_address = final if moved else None
+    # The feed says where it's gone: follow it if that works.
+    if found.new_feed_url and found.new_feed_url != show.feed_url:
+        try:
+            data, _kind, final, _moved = _get_moved(found.new_feed_url, MAX_FEED_BYTES)
+            found = parse_feed(data)
+            new_address = final
+        except CantFetch:
+            pass   # (stay put: the page shows where it says it's gone)
+    if new_address and new_address != show.feed_url:
+        taken = show_by_feed(session, new_address)
+        if taken is None or taken.id == show.id:
+            if not _just_secure(show.feed_url, new_address):   # (http -> https isn't worth a notice)
+                show.moved_from, show.moved_at = show.feed_url, utcnow()
+            show.feed_url = new_address
+    show.check_failures, show.failing_since = 0, None
     _show, new = save_show(session, show.feed_url, found, art_dir, show)
     return new
 

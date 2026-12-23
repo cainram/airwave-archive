@@ -2146,8 +2146,26 @@ Each step is something to see and try on its own, on a branch with a
      its buttons swap just that row, and the downloads box (every 2 s)
      brings along the rows it watches as they change (Waiting → a
      progress bar → ▶ and "Downloaded · size"). Its actions are buttons.
-   - *Next:* step 3, checking by itself (every 6 hours), trying failed
-     downloads again, feeds that move or vanish.
+   - *Step 3 built (2026-12-23; database version 47,
+     `app/podcast_schedule.py`):* keeping up by itself. A helper looks
+     every 5 minutes: shows whose last check is older than the owner's
+     choice are checked one at a time, and new episodes of kept shows
+     download. **Settings → Podcasts** (the first of podcasts' own
+     choices): "Check shows for new episodes" (every 1, 3, 6 (usual), 12
+     or 24 hours, or only when I press Check) and "Keep free on the disk"
+     (1, 2 (usual), 5, 10, 20 or 50 GB). A failed download is tried again
+     after 10 minutes, then an hour, 3 tries in all ("The app tries again
+     in about 10 minutes"; then "after 3 tries", waiting for Try again,
+     which starts afresh). A feed that says it moved
+     (`<itunes:new-feed-url>`) or forwards for good (301/308) is followed
+     (the page says so for 30 days; http→https quietly), unless the new
+     address fails or another show has it. A feed that stops working is
+     counted: after two failures in a row the page says since when ("The
+     show may have ended or moved. Everything here stays"), and its home
+     tile says "Feed not working"; it clears on the next good check. The
+     show page says when it was checked and when it's next due. The
+     "Podcast feeds" heading in Settings (the time zone) became "Feeds you
+     make for podcast apps", so it isn't confused with Podcasts.
 6. **Importing old podcast archives:** matching files to a feed, CSV,
    OPML.
 
