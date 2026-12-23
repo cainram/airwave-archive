@@ -6,8 +6,11 @@ services:
     container_name: airwave-archive
     restart: unless-stopped
     ports:
-      # "host port:container port". Open http://<server>:8000 in a browser.
-      - "8000:8000"
+      # "host port:container port". The host port is AIRWAVE_PORT from the
+      # .env file next to this one, which install.sh writes (it asks, and
+      # suggests 80 for a new install); 8000 without it. To change it, run
+      # install.sh again, or edit .env and run "docker compose up -d".
+      - "${AIRWAVE_PORT:-8000}:8000"
     environment:
       # Where each part lives inside the app's one folder (below).
       AIRWAVE_LIBRARY: /airwave/library

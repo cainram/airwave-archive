@@ -27,11 +27,14 @@ the app and starts it):
    ```
 
 3. Type your password when asked. The first time takes a few minutes.
+   It asks which **port** to use (see "Change the port" below): press
+   **Enter** to take 80, so the address needs no port.
 4. At the end it prints the address to open in a browser, like
-   `http://192.168.1.50:8000`. Then carry on at **Step 4** below to add
+   `http://192.168.1.50`. Then carry on at **Step 4** below to add
    recordings.
 
-Running the same command again later updates the app. It never touches
+Running the same command again later updates the app (or changes the
+port: type a new one when asked). It never touches
 your recordings, audiobooks or the app's database. (To use `docker`
 commands yourself without `sudo`, log out and back in once.)
 
@@ -268,6 +271,40 @@ folder. Once the new version is working, you can delete these copies.
 
 ---
 
+## Change the port
+
+A **port** is like an apartment number for the app on the server: the
+address `http://192.168.1.50:8080` means "the app at number 8080 on that
+server". Browsers use 80 when an address names no number, so the install
+script suggests **80** for a new install (`http://192.168.1.50` is then
+enough), or 8000 if another program already has 80. An install that has
+a port keeps it unless you type another.
+
+1. Log in to the server and run the install command again:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/cainram/airwave-archive/main/install.sh | bash
+   ```
+
+   (Or, from inside `~/airwave-archive`: `bash install.sh`.)
+2. When it asks `Port for Airwave Archive [8000]:` (the brackets show the
+   port it has now), type the new number
+   (for example `8080`) and press **Enter**. If another program is using
+   that number, it says so and asks again.
+3. At the end it prints the new address. Open that one from now on, and
+   update any bookmarks.
+4. **Feeds on your phone use the old address**, so add each one again:
+   open the app's **Feeds** page, open the feed, and scan its QR code.
+
+The answer is kept in a small file, `~/airwave-archive/.env`, so updates
+keep your port. Without that file (an install done by hand, as in Step 3
+above), the app uses 8000. To set the port by hand, put this
+line in that file, then run `docker compose up -d`:
+
+```
+AIRWAVE_PORT=80
+```
+
 ## Everyday commands
 
 Run these from inside the `~/airwave-archive` folder.
@@ -275,6 +312,7 @@ Run these from inside the `~/airwave-archive` folder.
 | To… | Run |
 |-----|-----|
 | Update to the newest version | `git pull && docker compose up -d --build` |
+| Change the port | `bash install.sh` (it asks; see above) |
 | Stop the app | `docker compose down` |
 | Start it again | `docker compose up -d` |
 | See its log (for troubleshooting) | `docker compose logs --tail 50` |

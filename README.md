@@ -161,7 +161,8 @@ cd airwave-archive
 docker compose up -d --build
 ```
 
-Then open `http://<server-address>:8000`.
+Then open `http://<server-address>:8000`. To use another port, see
+"Change the port" in [docs/INSTALL.md](docs/INSTALL.md).
 
 To update later, run `git pull && docker compose up -d --build` in the
 same folder. The database is updated automatically, and a backup copy of
