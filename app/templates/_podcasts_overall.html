@@ -5,35 +5,39 @@
 <div id="podcasts-overall" class="notice podcast-downloads steady" role="status"
      hx-get="/podcasts/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML">
   <div class="podcast-downloads-text">
-    {# Always three lines, each cut short with "…" if it's too long, so the
-       box keeps its size whatever the titles (the shows below don't jump). #}
+    {# A heading, one line for each download that can run at once (the
+       owner's "Downloads at once"; empty ones stay as space), and a summary.
+       Every line is cut short with "…" if it's too long, so the box keeps
+       its size whatever the titles and states (the shows below don't jump). #}
     {% set others = waiting - new_waiting %}
+    {% set lines = [] %}
     {% if owner_paused %}
     <p><strong>Downloading is paused.</strong></p>
-    <p class="muted small">{% if new_waiting %}{{ "1 new episode" if new_waiting == 1 else new_waiting ~ " new episodes" }}{% if others %} and
-      {{ others }} other{{ "" if others == 1 else "s" }}{% endif %}{% else %}{{ "1 episode" if waiting == 1 else waiting ~ " episodes" }}{% endif %}
-      waiting from {{ "1 show" if waiting_shows == 1 else waiting_shows ~ " shows" }} (about {{ waiting_bytes | room }}).</p>
-    <p class="muted small">New episodes keep joining the front of the line, and go first when you resume.</p>
+    {% set _ = lines.append(((("1 new episode" if new_waiting == 1 else new_waiting ~ " new episodes") ~ ((" and " ~ others ~ (" other" if others == 1 else " others")) if others else "")) if new_waiting else ("1 episode" if waiting == 1 else waiting ~ " episodes")) ~ " waiting from " ~ ("1 show" if waiting_shows == 1 else waiting_shows ~ " shows") ~ " (about " ~ (waiting_bytes | room) ~ ").") %}
+    {% set _ = lines.append("New episodes keep joining the front of the line, and go first when you resume.") %}
     {% elif paused %}
     <p><strong>Downloading is paused.</strong></p>
-    <p class="muted small wraps">{{ paused }}</p>
-    <p class="muted small">{{ "1 episode" if busy | length == 1 else busy | length ~ " episodes" }} waiting.</p>
+    {% set _ = lines.append(paused) %}
+    {% set _ = lines.append(("1 episode" if busy | length == 1 else busy | length ~ " episodes") ~ " waiting.") %}
     {% else %}
-    {% if now %}
-    <p title="“{{ now.title }}” from {{ now.show.title }}"><strong>Downloading “{{ now.title }}”</strong></p>
-    <p class="muted small" title="{{ now.show.title }}">{% if now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
-      {{ (now.download_progress * 100) | round | int }}%{% else %}<progress></progress>{% endif %} · from {{ now.show.title }}</p>
-    {% else %}
-    <p><strong>Getting ready to download…</strong></p>
-    <p class="muted small"><progress></progress></p>
+    <p><strong>{% if nows %}Downloading {{ "1 episode" if nows | length == 1 else nows | length ~ " episodes at once" }}{% else %}Getting ready to download…{% endif %}</strong></p>
     {% endif %}
+    {% if owner_paused or paused %}
+    {% for i in range(at_once + 1) %}<p class="muted small{% if paused and not owner_paused and i == 0 %} wraps{% endif %}">{{ lines[i] if i < lines | length else "" }}&nbsp;</p>{% endfor %}
+    {% else %}
+    {% for i in range(at_once) %}
+    {% set e = nows[i] if i < nows | length else none %}
+    <p class="muted small download-line"{% if e %} title="“{{ e.title }}” from {{ e.show.title }}"{% endif %}>
+      {%- if e %}{% if e.download_progress %}<progress max="100" value="{{ (e.download_progress * 100) | round | int }}"></progress>
+      <span class="percent">{{ (e.download_progress * 100) | round | int }}%</span>{% else %}<progress></progress>
+      <span class="percent"></span>{% endif %} <span class="download-title">“{{ e.title }}”</span> · {{ e.show.title }}
+      {%- else %}&nbsp;{% endif %}</p>
+    {% endfor %}
     <p class="muted small">{% if waiting %}{{ "1 episode" if waiting == 1 else waiting ~ " episodes" }} waiting
-      from {{ "1 show" if waiting_shows == 1 else waiting_shows ~ " shows" }} (about {{ waiting_bytes | room }}),
-      one at a time.{% else %}This is the last one.{% endif %}</p>
+      from {{ "1 show" if waiting_shows == 1 else waiting_shows ~ " shows" }} (about {{ waiting_bytes | room }}).{% else %}Nothing else waiting.{% endif %}</p>
     {% endif %}
   </div>
   <div class="form-buttons">
-    {% if now %}<a class="button" href="/podcasts/shows/{{ now.show_id }}">Go to the show</a>{% endif %}
     <form method="post" action="/podcasts/downloads/{{ 'resume' if owner_paused else 'pause' }}">
       <button class="button{% if owner_paused %} primary{% endif %}" type="submit">{{ "Resume downloading" if owner_paused else "Pause downloading" }}</button>
     </form>

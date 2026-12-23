@@ -1010,3 +1010,6 @@ pre.command { white-space: pre-wrap; word-break: break-all; padding: 8px 10px; b
   .podcast-downloads.steady { flex-wrap: wrap; }
   .podcast-downloads.steady .form-buttons { flex-wrap: wrap; }
 }
+.podcast-downloads.steady .download-line progress { width: 7rem; }
+.podcast-downloads.steady .download-line .percent { display: inline-block; width: 2.6rem; }
+.podcast-downloads.steady .download-line .download-title { color: var(--text); }

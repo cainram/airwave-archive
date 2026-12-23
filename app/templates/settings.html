@@ -68,6 +68,14 @@
     </select>
     <p class="muted small">New episodes of the shows you keep are downloaded as they're found. This is the
       only time the app goes to the internet by itself.</p>
+    <label for="at_once">Downloads at once</label>
+    <select id="at_once" name="at_once">
+      {% for n in pods.at_once_choices %}
+      <option value="{{ n }}"{% if n == pods.at_once %} selected{% endif %}>{{ n }}{% if n == pods.at_once_default %} (default){% endif %}</option>
+      {% endfor %}
+    </select>
+    <p class="muted small">Never two from the same show, so no show's server gets several at once. More
+      helps when some shows' servers are slow.</p>
     <div class="form-buttons">
       <button class="button primary" type="submit">Save</button>
     </div>

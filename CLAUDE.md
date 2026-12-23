@@ -282,8 +282,9 @@ These come from the plan and should not be changed without the owner's OK:
   episodes asked for one by one and new ones a check finds go to the
   front, then whole back catalogues one show at a time in the order
   chosen, newest first; each show's box says where it stands, and the
-  Podcasts home page has one box for everything), one background
-  helper downloading one at a time under a hidden name, checking it's
+  Podcasts home page has one box for everything), background helpers
+  downloading Settings' "Downloads at once" (2 unless changed; never two
+  of the same show) under a hidden name, checking it's
   audio, then naming it `Show/YYYY-MM-DD - Title.mp3` in the podcasts
   folder (`AIRWAVE_PODCASTS`, `/srv/airwave/podcasts`); pausing when the
   disk is nearly full (app/diskspace.py's "Keep free");

@@ -2213,6 +2213,20 @@ Each step is something to see and try on its own, on a branch with a
      "plus N the feed no longer lists" for ones kept after a feed dropped
      them, "· N couldn't be downloaded" when some failed, "All 329
      downloaded" when done; it keeps up as downloads finish.
+   - *Downloads at once (2026-12-23, owner's question: why only one?):*
+     Settings → Podcasts → "Downloads at once": 1, 2 (default), 3 or 4,
+     never two of the same show (many shows' files pass through the same
+     tracking addresses, so "per server" can't be told reliably; per show
+     keeps each back catalogue in order and no show's server gets several
+     at once). Four helpers start; each takes an episode only while fewer
+     than the choice are going. The disk check counts what the others
+     still have to come. The home page box: a heading ("Downloading 2
+     episodes at once"), one line per possible download (progress, title,
+     show; an empty one stays as space), and the waiting summary, so it
+     keeps one size for a given choice, paused or not. "Go to the show"
+     went (with several downloading it was ambiguous; the tiles say which
+     are downloading). A waiting show says "Ahead of them: A and B (N
+     episodes). Downloads go 2 at a time, one per show."
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 
