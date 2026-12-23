@@ -131,7 +131,7 @@ def test_subscribing_lists_the_episodes(client):
     assert "Subscribed to “The Test Hour”" in page
     assert "Second" in page and "First" in page and page.index("Second") < page.index("First")   # newest first
     assert "Episode 2" in page and "1:02:03" in page
-    home = client.get("/podcasts").text
+    home = client.get("/podcasts/shows").text
     assert "The Test Hour" in home and "2 episodes" in home
     # Subscribing again checks it again, and doesn't make a second show.
     again = client.post("/podcasts/add", data={"address": "https://example.org/feed.xml"}, follow_redirects=False)

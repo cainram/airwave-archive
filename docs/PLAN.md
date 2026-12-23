@@ -2244,7 +2244,8 @@ Each step is something to see and try on its own, on a branch with a
      more, and not finished; the last 4 played) and **New episodes** (the
      owner: "this is important"): downloaded episodes out in the last 30
      days, not played nor started, newest first, at most 3 from one show,
-     8 in all. Then the downloads box, then **Shows**. Each card has the
+     8 in all. Then the downloads box (the shows moved to their own page
+     later, below). Each card has the
      picture, the episode (to its place on the show's page), show, date
      and length (or a progress bar and time left), Play, and × to take it
      off (the place is kept; playing it again puts it back). On the phone
@@ -2303,6 +2304,13 @@ Each step is something to see and try on its own, on a branch with a
      (`SOURCES` gives a podcast feed's episodes; `_tables` its own
      release and skip tables). The feed page says how many of the show's
      episodes aren't downloaded (so not in the feed), with Download them.
+   - *A Shows page (owner, 2026-12-23; no database change):* podcasts'
+     menu is Home · Shows · Feeds, like audiobooks' Home · Books. Home
+     keeps Continue listening, New episodes and the downloads box; the
+     show tiles and **Add a show** move to **Shows** (`/podcasts/shows`,
+     with its own downloads box keeping the tiles' tags up to date). A
+     show's page goes back to "← All shows", and unsubscribing lands
+     there. Before any show is added, both pages say how to add one.
    - *Maybe someday (owner: "I don't know if I'll ever want that"):* a
      feed mixing several shows, or of hand-picked episodes.
 

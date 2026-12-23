@@ -3,7 +3,7 @@
     every episode its feed has listed, with Download or Play. -#}
 {% block title %}{{ show.title }} · Airwave Archive{% endblock %}
 {% block content %}
-<nav class="back"><a class="button" href="/podcasts">← Podcasts</a></nav>
+<nav class="back"><a class="button" href="/podcasts/shows">← All shows</a></nav>
 {% from "_art.html" import picture %}
 {% if added %}<div class="notice success" role="status">Subscribed to “{{ show.title }}”. Here's every
   episode its feed lists{% if episodes %} ({{ episodes | length }}){% endif %}.</div>{% endif %}

@@ -1,7 +1,7 @@
 {% extends layout %}
 {% block title %}Add a show · Airwave Archive{% endblock %}
 {% block content %}
-<nav class="back"><a class="button" href="/podcasts">← Podcasts</a></nav>
+<nav class="back"><a class="button" href="/podcasts/shows">← All shows</a></nav>
 <h1>Add a show</h1>
 {% if problem %}<div class="notice error" role="alert">{{ problem }}</div>{% endif %}
 <form class="edit-form" method="post" action="/podcasts/add">
@@ -13,7 +13,7 @@
     The app goes to the internet only when you press the button, to read the show's feed.</p>
   <div class="form-buttons">
     <button class="button primary" type="submit">Subscribe</button>
-    <a class="button" href="/podcasts">Cancel</a>
+    <a class="button" href="/podcasts/shows">Cancel</a>
   </div>
 </form>
 {% endblock %}

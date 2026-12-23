@@ -836,15 +836,27 @@ def home(request: Request):
 
 
 @app.get("/podcasts", response_class=HTMLResponse)
-def podcasts_home(request: Request, removed: str = ""):
-    """Podcasts' home page: the shows subscribed to, and "Add a show"."""
+def podcasts_home(request: Request):
+    """Podcasts' home page: Continue listening, New episodes and what's
+    downloading (the shows themselves are on Shows)."""
     with Session(get_engine()) as session:
-        rows = podcasts.shows(session)
+        any_shows = session.scalar(select(PodcastShow.id).limit(1)) is not None
         everything = podcast_downloads.overall(session)
         listening_rows = podcast_rows(session)
         session.expunge_all()
-    return render(request, "podcasts_home.html", {"kind": "podcasts", "rows": rows, "removed": removed,
+    return render(request, "podcasts_home.html", {"kind": "podcasts", "any_shows": any_shows, "page": "home",
                                                   **everything, **listening_rows})
+
+
+@app.get("/podcasts/shows", response_class=HTMLResponse)
+def podcasts_shows(request: Request, removed: str = ""):
+    """Podcasts' Shows page: the shows subscribed to, and "Add a show"."""
+    with Session(get_engine()) as session:
+        rows = podcasts.shows(session)
+        everything = podcast_downloads.overall(session)
+        session.expunge_all()
+    return render(request, "podcasts_shows.html", {"kind": "podcasts", "rows": rows, "removed": removed,
+                                                   "page": "shows", **everything})
 
 
 def podcast_rows(session: Session) -> dict:
@@ -874,18 +886,19 @@ def podcasts_pause(request: Request, action: str, back: str = Form("/podcasts"))
 
 
 @app.get("/podcasts/downloads", response_class=HTMLResponse)
-def podcasts_downloads_box(request: Request, rows: str | None = None):
-    """The Podcasts home page's downloads box (every 2 seconds while
-    anything's on its way), with the tiles' tags, and the Continue
-    listening and New episodes rows when a finished download changed them
-    (``rows`` is what the page has)."""
+def podcasts_downloads_box(request: Request, rows: str | None = None, page: str = "home"):
+    """The downloads box of Podcasts' Home and Shows pages (every 2 seconds
+    while anything's on its way), with the Shows page's tiles' tags, or the
+    home page's Continue listening and New episodes rows when a finished
+    download changed them (``rows`` is what the page has)."""
     with Session(get_engine()) as session:
         everything = podcast_downloads.overall(session)
         show_ids = list(session.scalars(select(PodcastShow.id)))
         listening_rows = podcast_rows(session)
         session.expunge_all()
     return templates.TemplateResponse(request, "_podcasts_overall.html", {
-        **everything, **listening_rows, "show_ids": show_ids, "polled": True,
+        **everything, **listening_rows, "show_ids": show_ids if page == "shows" else [], "polled": True,
+        "page": "shows" if page == "shows" else "home",
         "rows_changed": rows is not None and rows != listening_rows["rows_signature"],
         "mobile": is_mobile(request)})
 
@@ -1180,7 +1193,7 @@ def podcast_remove(request: Request, show_id: int):
         podcasts.remove(session, show)
         session.commit()
     podcast_downloads.remove_empty_folder(PODCASTS_DIR, folder)
-    return go_to(request, "/podcasts?" + urlencode({"removed": title}))
+    return go_to(request, "/podcasts/shows?" + urlencode({"removed": title}))
 
 
 @app.get("/radio", response_class=HTMLResponse)

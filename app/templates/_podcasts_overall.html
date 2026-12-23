@@ -1,10 +1,11 @@
-{# The Podcasts home page's downloads box: what's downloading now, and how
+{# Podcasts' Home and Shows pages' downloads box: what's downloading now, and how
    much waits. Asked for again every 2 seconds while anything is on its way;
-   each answer brings the shows' tiles' Downloading / Waiting tags along. #}
+   each answer brings the Shows page's tiles' Downloading / Waiting tags along
+   (`page` says which page it's on). #}
 {% if busy %}
 <div id="podcasts-overall" class="notice podcast-downloads steady" role="status"
      hx-get="/podcasts/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"
-     hx-vals='{"rows": "{{ rows_signature }}"}'>
+     hx-vals='{"page": "{{ page }}"{% if page == "home" %}, "rows": "{{ rows_signature }}"{% endif %}}'>
   <div class="podcast-downloads-text">
     {# A heading, one line for each download that can run (one per show
        still in line, up to the owner's "Downloads at once": it shrinks only
@@ -41,6 +42,7 @@
   </div>
   <div class="form-buttons">
     <form method="post" action="/podcasts/downloads/{{ 'resume' if owner_paused else 'pause' }}">
+      <input type="hidden" name="back" value="{{ '/podcasts/shows' if page == 'shows' else '/podcasts' }}">
       <button class="button{% if owner_paused %} primary{% endif %}" type="submit">{{ "Resume downloading" if owner_paused else "Pause downloading" }}</button>
     </form>
   </div>

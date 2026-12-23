@@ -29,7 +29,7 @@ def test_the_host_finds_the_show(client):
 def test_episodes_by_title_and_notes(client):
     page = text(search(client, "second"))
     assert "Episodes (1)" in page and "The Test Hour · " in page
-    assert "Shows" not in page
+    assert "Shows" not in page.split("Search podcasts Search", 1)[1]
     page = text(search(client, "notes for first"))
     assert "Episodes (1)" in page and "First" in page and "Second" not in page.split("Episodes")[1]
 
