@@ -992,3 +992,16 @@ pre.command { white-space: pre-wrap; word-break: break-all; padding: 8px 10px; b
 .disk-warning .form-buttons form { display: inline; margin: 0; }
 .podcast-downloads .form-buttons { margin-top: 0; flex-wrap: wrap; justify-content: flex-end; }
 .podcast-downloads .form-buttons form { margin: 0; }
+
+/* The downloads boxes (Podcasts home, each show) keep one size whatever
+   the titles: three lines, each cut short with "…", buttons on the right. */
+.podcast-downloads.steady { flex-wrap: nowrap; }
+.podcast-downloads.steady .podcast-downloads-text { flex: 1 1 0; min-width: 0; }
+.podcast-downloads.steady .podcast-downloads-text p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  line-height: 1.6rem; height: 1.6rem; }
+.podcast-downloads.steady .podcast-downloads-text p.wraps { white-space: normal; height: auto; }
+.podcast-downloads.steady .form-buttons { flex: 0 0 auto; flex-wrap: nowrap; }
+@media (max-width: 700px) {
+  .podcast-downloads.steady { flex-wrap: wrap; }
+  .podcast-downloads.steady .form-buttons { flex-wrap: wrap; }
+}

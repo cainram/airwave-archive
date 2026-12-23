@@ -3,31 +3,34 @@
    watching (`watch`); each answer brings their rows along when they change
    (`changed`), so the list keeps up by itself. #}
 {% if busy %}
-<div id="podcast-downloads" class="notice podcast-downloads" role="status"
+<div id="podcast-downloads" class="notice podcast-downloads steady" role="status"
      hx-get="/podcasts/shows/{{ show.id }}/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"
      hx-vals='{"watch": "{{ busy | map(attribute="id") | join(",") }}"}'{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
   <div class="podcast-downloads-text">
+    {# Always three lines, each cut short with "…" if it's too long, so the
+       box keeps its size (the episodes below don't jump). #}
     {% set n = busy | length %}
     {% if owner_paused %}
-    <p><strong>Downloading is paused.</strong> {{ "1 episode" if n == 1 else n ~ " episodes" }} of this show
-      waiting (about {{ waiting_bytes | room }}).</p>
+    <p><strong>Downloading is paused.</strong></p>
+    <p class="muted small">{{ "1 episode" if n == 1 else n ~ " episodes" }} of this show waiting (about {{ waiting_bytes | room }}).</p>
+    <p class="muted small">New episodes go first when you resume.</p>
     {% elif paused %}
-    <p><strong>Downloading is paused:</strong> {{ paused }} {{ n }} episode{{ " is" if n == 1 else "s are" }}
-      waiting.</p>
-    {% elif now %}
-    <p><strong>Downloading “{{ now.title }}”</strong>
-      {% if now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
-      <span class="muted small">{{ (now.download_progress * 100) | round | int }}%</span>{% else %}<progress></progress>{% endif %}</p>
-    {% if n > 1 %}<p class="muted small">Then {{ n - 1 }} more from this show (about {{ waiting_bytes | room }}),
-      one at a time. You can leave this page meanwhile.</p>{% endif %}
-    {% elif ahead %}
-    <p><strong>{{ "1 episode" if n == 1 else n ~ " episodes" }} waiting</strong> (about {{ waiting_bytes | room }}).
-      {{ "Its" if n == 1 else "Their" }} turn comes after {{ ahead_names }}
+    <p><strong>Downloading is paused.</strong></p>
+    <p class="muted small wraps">{{ paused }}</p>
+    <p class="muted small">{{ "1 episode" if n == 1 else n ~ " episodes" }} of this show waiting.</p>
+    {% elif now or not ahead %}
+    {% set e = now or next %}
+    <p title="{{ e.title }}"><strong>{% if now %}Downloading “{{ e.title }}”{% else %}Getting ready to download “{{ e.title }}”…{% endif %}</strong></p>
+    <p class="muted small">{% if now and now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
+      {{ (now.download_progress * 100) | round | int }}%{% else %}<progress></progress>{% endif %}</p>
+    <p class="muted small">{% if n > 1 %}Then {{ n - 1 }} more from this show (about {{ waiting_bytes | room }}), one at a
+      time. You can leave this page meanwhile.{% else %}You can leave this page meanwhile.{% endif %}</p>
+    {% else %}
+    <p><strong>{{ "1 episode" if n == 1 else n ~ " episodes" }} waiting</strong> (about {{ waiting_bytes | room }}).</p>
+    <p class="muted small" title="{{ ahead_names }}">{{ "Its" if n == 1 else "Their" }} turn comes after {{ ahead_names }}
       ({{ "1 episode" if ahead == 1 else ahead ~ " episodes" }} ahead).</p>
     <p class="muted small">Downloads go one at a time: episodes you ask for, and new ones, first; then each
       show's back catalogue in the order you chose them.</p>
-    {% else %}
-    <p><strong>Getting ready to download “{{ next.title }}”…</strong></p>
     {% endif %}
   </div>
   <div class="form-buttons">

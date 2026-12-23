@@ -141,7 +141,7 @@ def test_a_nearly_full_disk_pauses_downloading(client, monkeypatch):
     assert downloads.download_next(client.engine, client.box) is False
     assert downloads.paused.startswith("The disk is nearly full")
     page = text(client.get(f"/podcasts/shows/{client.show_id}").text)
-    assert "Downloading is paused: The disk is nearly full" in page
+    assert "Downloading is paused. The disk is nearly full" in page
     assert {e.download_status for e in episodes(client).values()} == {"waiting"}   # still waiting
 
 

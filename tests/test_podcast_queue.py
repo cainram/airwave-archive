@@ -63,7 +63,7 @@ def test_a_show_waiting_its_turn_says_so(client):
     mine = text(client.get(f"/podcasts/shows/{client.show_id}").text)
     assert "Downloading “Second”" in mine and "Then 1 more from this show" in mine
     home = client.get("/podcasts").text
-    assert "Downloading “Second” from The Test Hour" in text(home)
+    assert "Downloading “Second”" in text(home) and "from The Test Hour" in text(home)
     assert "3 episodes waiting from 2 shows" in text(home)
     assert ">Downloading</span>" in home and ">Waiting to download</span>" in home
 
