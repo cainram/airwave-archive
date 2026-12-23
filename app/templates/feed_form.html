@@ -1,10 +1,17 @@
 {% extends layout %}
 {% block title %}{{ "Edit feed" if feed else "Make a feed" }} · Airwave Archive{% endblock %}
 {% block content %}
-{% if feed %}{% set back = "/feeds/" ~ feed.id %}{% endif %}
+{#- Radio's feeds, and podcasts' (`pod`: a show's feed, made from its
+    page at /podcasts/shows/<id>/feed). -#}
+{% set pod = (feed and feed.kind == "podcast_show") or (not feed and show) %}
+{% if feed %}{% set back = feed | feed_url %}{% elif pod %}{% set back = "/podcasts/shows/" ~ show.id %}{% endif %}
 <nav class="back"><a class="button" href="{{ back }}">← {{ "Back without saving" if feed else "Back" }}</a></nav>
 <h1>{{ "Edit feed" if feed else "Make a feed" }}</h1>
-{% if not feed and series %}
+{% if not feed and pod %}
+<p class="muted">A private podcast feed of <strong>{{ show.title }}</strong>, for your phone: the
+  {{ totals.episodes }} episode{{ "" if totals.episodes == 1 else "s" }} the app has downloaded, and any it
+  downloads later. It starts as a draft: nothing can read it until you publish it.</p>
+{% elif not feed and series %}
 <p class="muted">A podcast feed of <strong>{{ series }}</strong>: all {{ totals.episodes }}
   episode{{ "" if totals.episodes == 1 else "s" }}, and any added to the series later.
   It starts as a draft: nothing can read it until you publish it.</p>
@@ -27,9 +34,9 @@
   </details>
   {% endif %}
 {% endif %}
-{% if feed or series or picked %}
-<form class="edit-form" method="post" action="{{ ('/feeds/' ~ feed.id ~ '/edit') if feed else '/feeds' }}">
-  {% if not feed %}
+{% if feed or series or picked or pod %}
+<form class="edit-form" method="post" action="{{ ('/feeds/' ~ feed.id ~ '/edit') if feed else ('/podcasts/shows/' ~ show.id ~ '/feed') if pod else '/feeds' }}">
+  {% if not feed and not pod %}
   <input type="hidden" name="series" value="{{ series }}">
   <input type="hidden" name="back" value="{{ back }}">
   {% for ep in picked %}<input type="hidden" name="ids" value="{{ ep.id }}">{% endfor %}
@@ -43,20 +50,28 @@
   <textarea id="description" name="description" rows="4" maxlength="4000"
             {% if errors.description %}aria-invalid="true" aria-describedby="description-error"{% endif %}>{{ values.description }}</textarea>
   {% if errors.description %}<p id="description-error" class="field-error">{{ errors.description }}</p>{% endif %}
-  <p class="muted small">Shown on the podcast's page in the app.</p>
+  <p class="muted small">Shown on the podcast's page in the app.{% if pod %} Left empty: the show's own.{% endif %}</p>
   <label for="author">Author <span class="muted">(optional)</span></label>
   <input id="author" name="author" type="text" value="{{ values.author }}" maxlength="200"
-         placeholder="Airwave Archive"
+         placeholder="{{ (show.author or 'Airwave Archive') if pod and show else 'Airwave Archive' }}"
          {% if errors.author %}aria-invalid="true" aria-describedby="author-error"{% endif %}>
   {% if errors.author %}<p id="author-error" class="field-error">{{ errors.author }}</p>{% endif %}
-  <p class="muted small">Shown under the podcast's name. Left empty: “Airwave Archive”.</p>
+  <p class="muted small">Shown under the podcast's name. Left empty: {% if pod %}the show's host{% else %}“Airwave Archive”{% endif %}.</p>
   <fieldset class="feed-order">
     <legend>Order in the podcast app</legend>
+    {% if pod %}
+    <label class="choice"><input type="radio" name="order" value="oldest" {% if values.order != "newest" %}checked{% endif %}>
+      <span>Oldest first <span class="muted small">— from the show's first episode, playing on to the next (good for reliving an archive)</span></span></label>
+    <label class="choice"><input type="radio" name="order" value="newest" {% if values.order == "newest" %}checked{% endif %}>
+      <span>Newest first <span class="muted small">— as the show lists them</span></span></label>
+    <p class="muted small">A rolling feed lets them out in this order too.</p>
+    {% else %}
     <label class="choice"><input type="radio" name="order" value="oldest" {% if values.order != "newest" %}checked{% endif %}>
       <span>Oldest first <span class="muted small">— in air-date order, playing on to the next (good for old radio)</span></span></label>
     <label class="choice"><input type="radio" name="order" value="newest" {% if values.order == "newest" %}checked{% endif %}>
       <span>Newest first <span class="muted small">— like most podcasts</span></span></label>
     <p class="muted small">Either way, an episode's parts stay in order: part 1, part 2…</p>
+    {% endif %}
   </fieldset>
   {% set is_rolling = values.release == "rolling" %}
   {% if can_switch or is_rolling %}
@@ -66,7 +81,7 @@
     <label class="choice"><input type="radio" name="release" value="all" {% if not is_rolling %}checked{% endif %}>
       <span>All at once <span class="muted small">— every episode is there when it's published, this may clutter your podcast app</span></span></label>
     <label class="choice"><input type="radio" name="release" value="rolling" {% if is_rolling %}checked{% endif %}>
-      <span>Rolling <span class="muted small">— one at a time on a schedule, like a station rerunning the series</span></span></label>
+      <span>Rolling <span class="muted small">— one at a time on a schedule, {{ "like hearing the show again from the start" if pod else "like a station rerunning the series" }}</span></span></label>
     {% else %}
     <input type="hidden" name="release" value="rolling">
     {% endif %}
@@ -125,14 +140,19 @@
                value="{{ values.roll_skip or 0 }}"
                hx-post="/feeds/skip-preview" hx-trigger="input changed delay:250ms"
                hx-include="closest form" hx-target="#skip-preview" hx-swap="outerHTML"
-               {% if feed %}hx-vals='{"feed": "{{ feed.id }}"}'{% endif %}
+               {% if feed %}hx-vals='{"feed": "{{ feed.id }}"}'{% elif pod %}hx-vals='{"show": "{{ show.id }}"}'{% endif %}
                {% if errors.roll_skip %}aria-invalid="true" aria-describedby="roll_skip-error"{% endif %}>
         <span>episodes <span class="muted small">— ones you've already heard, here or elsewhere</span></span>
       </div>
       {% if errors.roll_skip %}<p id="roll_skip-error" class="field-error">{{ errors.roll_skip }}</p>{% endif %}
       {% include "_skip_preview.html" %}
+      {% if pod %}
+      <p class="muted small">Episodes come out in the order above; ones the show releases later wait their
+        turn at the end. You can let more out early from the feed's page.</p>
+      {% else %}
       <p class="muted small">Episodes come out oldest first, an episode's parts together. You can let
         more out early from the feed's page.</p>
+      {% endif %}
     </div>
     {% if can_switch and feed %}
     <p class="muted small">This can't be changed once the feed is published.</p>

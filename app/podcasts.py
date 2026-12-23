@@ -466,7 +466,12 @@ def shows(session: Session) -> list[tuple[PodcastShow, int]]:
 def remove(session: Session, show: PodcastShow) -> None:
     """Unsubscribe: the show and what the app knows of its episodes go.
     (Its downloaded files are deleted first: podcast_downloads.delete_files,
-    after the confirmation page.)"""
+    after the confirmation page.) Its private feed goes too: its files
+    are gone."""
+    from app.podcastfeeds import the_feed
+    feed = the_feed(session, show)
+    if feed is not None:
+        session.delete(feed)
     session.delete(show)
 
 

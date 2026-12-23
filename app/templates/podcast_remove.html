@@ -18,7 +18,8 @@
 {% else %}
 <p>Nothing of it has been downloaded, so no files are deleted.</p>
 {% endif %}
-<p class="muted">The app also forgets the show's episodes and where you were in them.</p>
+<p class="muted">The app also forgets the show's episodes and where you were in them.{% if feed %}
+  Its podcast feed is deleted too{% if feed.published %}: podcast apps following it get nothing new{% endif %}.{% endif %}</p>
 <form method="post" action="/podcasts/shows/{{ show.id }}/remove">
   <div class="form-buttons">
     <button class="button danger" type="submit">Unsubscribe{% if files %} and delete {{ files | length }} file{{ "" if files | length == 1 else "s" }}{% endif %}</button>

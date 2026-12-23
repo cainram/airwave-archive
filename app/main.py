@@ -39,7 +39,7 @@ from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
 from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
                  joining, kinds, onthisday, rolling, settings, storage,
-                 diskspace, inbox, inbox_checks, listening, podcast_downloads, podcast_schedule, podcasts, renaming,
+                 diskspace, inbox, inbox_checks, listening, podcast_downloads, podcast_schedule, podcastfeeds, podcasts, renaming,
                  tagwriting, zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
@@ -177,7 +177,8 @@ templates.env.filters["ago"] = time_ago
 templates.env.filters["from_now"] = from_now
 templates.env.filters["added_date"] = added_date
 templates.env.filters["feed_url"] = lambda feed: (
-    f"/audiobooks/feeds/{feed.id}" if bookfeeds.is_it(feed) else f"/feeds/{feed.id}")
+    f"/audiobooks/feeds/{feed.id}" if bookfeeds.is_it(feed)
+    else f"/podcasts/feeds/{feed.id}" if podcastfeeds.is_it(feed) else f"/feeds/{feed.id}")
 templates.env.filters["tag_label"] = tag_label
 templates.env.filters["air_date"] = format_air_date
 
@@ -951,12 +952,13 @@ def podcast_show(request: Request, show_id: int, added: int = 0, already: int = 
         episodes = podcasts.episodes_of(session, show)
         status = podcast_downloads_status(session, show)
         next_check = podcast_schedule.next_check(session, show)
+        feed = podcastfeeds.the_feed(session, show)
         session.expunge_all()
     dated = [e.published_at for e in episodes if e.published_at]
     not_yet = [e for e in episodes if e.audio_url and not podcast_downloads.wanted(e)]
     done = [e for e in episodes if e.download_status == podcast_downloads.DONE]
     return render(request, "podcast_show.html", {
-        "kind": "podcasts", "show": show, "episodes": episodes,
+        "kind": "podcasts", "show": show, "episodes": episodes, "feed": feed,
         "first": min(dated) if dated else None, "last": max(dated) if dated else None,
         "seconds": sum(e.duration_seconds or 0 for e in episodes),
         "gone": sum(1 for e in episodes if not e.in_feed),
@@ -1158,9 +1160,11 @@ def podcast_remove_page(request: Request, show_id: int):
     with Session(get_engine()) as session:
         show = get_show(session, show_id)
         files = [e for e in podcasts.episodes_of(session, show) if e.file_path]
+        feed = podcastfeeds.the_feed(session, show)
         session.expunge_all()
     return render(request, "podcast_remove.html", {
-        "kind": "podcasts", "show": show, "files": files, "total": sum(e.file_bytes or 0 for e in files)})
+        "kind": "podcasts", "show": show, "files": files, "total": sum(e.file_bytes or 0 for e in files),
+        "feed": feed})
 
 
 @app.post("/podcasts/shows/{show_id}/remove", response_class=HTMLResponse)
@@ -3864,8 +3868,129 @@ async def save_book_picks(request: Request, feed_id: int):
 
 @app.get("/podcasts/feeds", response_class=HTMLResponse)
 def podcast_feeds_page(request: Request):
-    """Podcasts' own Feeds page: nothing yet, like the rest of podcasts."""
-    return render(request, "feeds.html", {"rows": [], "kind": "podcasts"})
+    """Podcasts' own Feeds page: the private feeds of shows."""
+    with Session(get_engine()) as session:
+        rows = []
+        for feed in podcastfeeds.all_feeds(session):
+            show = podcastfeeds.show_of(session, feed)
+            rolling.bring_up_to_date(session, feed)
+            episodes = podcastfeeds.episodes(session, feed, PODCASTS_DIR)
+            rows.append({"feed": feed, "title": podcastfeeds.title(session, feed), "show": show,
+                         "art": podcastfeeds.picture(session, feed), "episodes": len(episodes),
+                         "rolling": rolling.status(session, feed, episodes) if feed.rolling else None})
+        session.expunge_all()
+    return render(request, "feeds.html", {"rows": rows, "kind": "podcasts"})
+
+
+# A podcast feed's episodes (for app/rolling.py), from the podcasts folder.
+rolling.SOURCES[podcastfeeds.KIND] = lambda session, feed: podcastfeeds.episodes(session, feed, PODCASTS_DIR)
+
+
+def episodes_of_feed(session: Session, feed: Feed) -> list:
+    """A feed's episodes, in the order a rolling feed lets them out: a
+    podcast's downloaded ones, or radio's."""
+    if podcastfeeds.is_it(feed):
+        return podcastfeeds.episodes(session, feed, PODCASTS_DIR)
+    return feeds.feed_episodes(session, feed)
+
+
+def podcast_feed_or_404(session: Session, feed_id: int) -> Feed:
+    feed = session.get(Feed, feed_id)
+    if not podcastfeeds.is_it(feed):
+        raise HTTPException(status_code=404, detail="No such feed")
+    return feed
+
+
+@app.get("/podcasts/feeds/{feed_id}", response_class=HTMLResponse)
+def podcast_feed_page(request: Request, feed_id: int, made: bool = False, published: str = ""):
+    """A podcast's feed: whether it's published, its address and QR code,
+    how to add it on an iPhone, its schedule if it's rolling, and what's
+    in it (and what's coming)."""
+    with Session(get_engine()) as session:
+        feed = podcast_feed_or_404(session, feed_id)
+        rolling.bring_up_to_date(session, feed)
+        show = podcastfeeds.show_of(session, feed)
+        found = podcastfeeds.in_the_feed(session, feed, PODCASTS_DIR)
+        found.sort(key=lambda pair: (pair[1], *podcastfeeds.order_key(pair[0])[1:]),
+                   reverse=not feed.rolling and feed.newest_first)
+        status, coming = None, []
+        if feed.rolling:
+            episodes = podcastfeeds.episodes(session, feed, PODCASTS_DIR)
+            status = rolling.status(session, feed, episodes)
+            coming = rolling.waiting(session, feed, episodes)
+        # Episodes of the show the app hasn't downloaded: not in the feed.
+        not_yet = [e for e in (podcasts.episodes_of(session, show) if show else [])
+                   if e.audio_url and not podcast_downloads.wanted(e)]
+        title = podcastfeeds.title(session, feed)
+        art = podcastfeeds.picture(session, feed)
+        session.expunge_all()
+    now = utcnow()
+    address = f"{server_address(request)}/feeds/{feed.token}/feed.xml"
+    podcast_address = "podcast://" + address.split("://", 1)[1]
+    shown_out = found[-FEED_PAGE_ITEMS:] if feed.rolling else found[:FEED_PAGE_ITEMS]
+    return render(request, "podcast_feed.html", {
+        "kind": "podcasts", "feed": feed, "show": show, "title": title, "art": art,
+        "count": len(found), "bytes": sum(e.file_bytes or 0 for e, _ in found),
+        "first": [(e, rolling.day_words(feed, when, now) if feed.rolling else None) for e, when in shown_out],
+        "hidden_out": len(found) - len(shown_out),
+        "coming": coming[:FEED_PAGE_ITEMS], "hidden_coming": max(0, len(coming) - FEED_PAGE_ITEMS),
+        "rolling": status, "max_at_once": rolling.MAX_AT_ONCE,
+        "not_yet": len(not_yet),
+        "address": address, "podcast_address": podcast_address,
+        "qr": feeds.qr_svg(podcast_address) if feed.published else None,
+        "made": made, "published_now": published,
+    })
+
+
+@app.get("/podcasts/shows/{show_id}/feed", response_class=HTMLResponse)
+def new_podcast_feed_page(request: Request, show_id: int):
+    """Make the show's private feed: the form (its name, order, and how
+    episodes come out), or the feed it has already."""
+    with Session(get_engine()) as session:
+        show = get_show(session, show_id)
+        feed = podcastfeeds.the_feed(session, show)
+        if feed is not None:
+            return go_to(request, f"/podcasts/feeds/{feed.id}")
+        values = {"title": show.title, "description": "", "author": "", "order": "oldest",
+                  **rolling.form_values(None, settings.time_zone(session))}
+        return render_new_podcast_feed(request, session, show, values, {})
+
+
+def render_new_podcast_feed(request: Request, session: Session, show: PodcastShow, values: dict,
+                            errors: dict):
+    preview = skip_preview(session, None, "", [], values.get("roll_skip"), show.id, values["order"])
+    unsaved = Feed(kind=podcastfeeds.KIND, podcast_show_id=show.id, newest_first=False)
+    count = len(podcastfeeds.episodes(session, unsaved, PODCASTS_DIR))
+    session.expunge_all()
+    return render(request, "feed_form.html", {
+        "feed": None, "show": show, "series": "", "picked": [], "totals": {"episodes": count},
+        "values": values, "errors": errors, "can_switch": True, "time_zones": TIME_ZONES,
+        "skip": preview, "kind": "podcasts"}, status_code=400 if errors else 200)
+
+
+@app.post("/podcasts/shows/{show_id}/feed", response_class=HTMLResponse)
+async def make_podcast_feed(request: Request, show_id: int):
+    """Make the show's private feed (a draft) from the form, or go to the
+    one it has."""
+    values, errors = read_whole_feed_form(await read_request_form(request))
+    if errors and values["release"] == "all":
+        errors = {k: v for k, v in errors.items() if not k.startswith("roll_")}
+    with Session(get_engine()) as session:
+        show = get_show(session, show_id)
+        if (feed := podcastfeeds.the_feed(session, show)) is not None:
+            return go_to(request, f"/podcasts/feeds/{feed.id}")
+        if errors:
+            return render_new_podcast_feed(request, session, show, values, errors)
+        feed = podcastfeeds.make(session, show, values["title"])
+        feed.description = values["description"] or None
+        feed.author = values["author"] or None
+        feed.newest_first = values["order"] == "newest"
+        rolling.apply_form(feed, values)
+        if feed.rolling and skip_number(values["roll_skip"]):
+            rolling.skip(session, feed, skip_number(values["roll_skip"]), episodes_of_feed(session, feed))
+        session.commit()
+        feed_id = feed.id
+    return go_to(request, f"/podcasts/feeds/{feed_id}?made=1")
 
 
 def picked_episodes(session: Session, ids: list[int]) -> list[Episode]:
@@ -3884,10 +4009,14 @@ def skip_number(text) -> int:
 
 
 def skip_preview(session: Session, feed: Feed | None, series: str, ids: list[int],
-                 how_many) -> dict:
-    """Which episode a rolling feed starts with when its first few are skipped."""
+                 how_many, show_id: int | None = None, order: str = "oldest") -> dict:
+    """Which episode a rolling feed starts with when its first few are
+    skipped (a new podcast feed: of show ``show_id``, in ``order``)."""
     if feed is not None:
-        episodes = feeds.feed_episodes(session, feed)
+        episodes = episodes_of_feed(session, feed)
+    elif show_id is not None:
+        unsaved = Feed(kind=podcastfeeds.KIND, podcast_show_id=show_id, newest_first=order == "newest")
+        episodes = podcastfeeds.episodes(session, unsaved, PODCASTS_DIR)
     elif series:
         episodes = feeds.series_episodes(session, series)
     else:
@@ -3917,9 +4046,11 @@ async def feed_skip_preview(request: Request):
     feed_id = str(form.get("feed", ""))
     with Session(get_engine()) as session:
         feed = get_feed(session, int(feed_id)) if feed_id.isdigit() else None
+        show = str(form.get("show", ""))
         preview = skip_preview(session, feed, str(form.get("series", "")),
                                [int(i) for i in form.getlist("ids") if str(i).isdigit()],
-                               form.get("roll_skip"))
+                               form.get("roll_skip"), int(show) if show.isdigit() else None,
+                               str(form.get("order", "oldest")))
         session.expunge_all()
     return HTMLResponse(templates.get_template("_skip_preview.html").render(skip=preview))
 
@@ -4036,6 +4167,9 @@ def feed_page(request: Request, feed_id: int, made: bool = False, published: str
         feed = get_feed(session, feed_id)
         if bookfeeds.is_it(feed):
             return go_to(request, f"/audiobooks/feeds/{feed_id}")
+        if podcastfeeds.is_it(feed):
+            query = request.url.query
+            return go_to(request, f"/podcasts/feeds/{feed_id}" + (f"?{query}" if query else ""))
         rolling.bring_up_to_date(session, feed)
         found = feeds.feed_items(session, feed)
         art = feeds.feed_picture(session, feed, found)
@@ -4097,9 +4231,9 @@ def all_at_once_page(request: Request, feed_id: int):
         if not feed.rolling:
             return go_to(request, f"/feeds/{feed_id}")
         rolling.bring_up_to_date(session, feed)
-        waiting = len(rolling.waiting(session, feed, feeds.feed_episodes(session, feed)))
+        waiting = len(rolling.waiting(session, feed, episodes_of_feed(session, feed)))
         session.expunge_all()
-    return render(request, "feed_all_at_once.html", {"feed": feed, "waiting": waiting})
+    return render(request, "feed_all_at_once.html", {"feed": feed, "waiting": waiting, **feed_kind(feed)})
 
 
 @app.post("/feeds/{feed_id}/all-at-once")
@@ -4168,14 +4302,16 @@ def edit_feed_form(request: Request, feed_id: int):
                 "roll_zone": feed.roll_zone or rolling.DEFAULT_ZONE}, {})
         rolling.bring_up_to_date(session, feed)
         preview = skip_preview(session, feed, "", [], feed.roll_skip)
+        show = podcastfeeds.show_of(session, feed) if podcastfeeds.is_it(feed) else None
         session.expunge_all()
     return render(request, "feed_form.html", {
-        "feed": feed, "series": feed.series, "totals": None,
+        "feed": feed, "series": feed.series, "totals": None, "show": show,
         "values": {"title": feed.title, "description": feed.description or "",
                    "author": feed.author or "",
                    "order": "newest" if feed.newest_first else "oldest",
                    **rolling.form_values(feed)}, "errors": {},
-        "can_switch": rolling.can_switch(feed), "time_zones": TIME_ZONES, "skip": preview})
+        "can_switch": rolling.can_switch(feed), "time_zones": TIME_ZONES, "skip": preview,
+        **feed_kind(feed)})
 
 
 @app.post("/feeds/{feed_id}/edit", response_class=HTMLResponse)
@@ -4193,12 +4329,13 @@ async def edit_feed(request: Request, feed_id: int):
             errors = {k: v for k, v in errors.items() if not k.startswith("roll_")}
         if errors:
             preview = skip_preview(session, feed, "", [], values.get("roll_skip"))
+            show = podcastfeeds.show_of(session, feed) if podcastfeeds.is_it(feed) else None
             session.expunge_all()
             return render(request, "feed_form.html", {
-                "feed": feed, "series": feed.series, "totals": None,
+                "feed": feed, "series": feed.series, "totals": None, "show": show,
                 "values": values, "errors": errors,
                 "can_switch": rolling.can_switch(feed), "time_zones": TIME_ZONES,
-                "skip": preview},
+                "skip": preview, **feed_kind(feed)},
                 status_code=400)
         rolling.catch_up(session, feed)    # (releases due by the old time come out first)
         feed.title, feed.description = values["title"], values["description"] or None
@@ -4207,10 +4344,10 @@ async def edit_feed(request: Request, feed_id: int):
         rolling.apply_form(feed, values)
         if feed.rolling and skip_number(values["roll_skip"]) != (feed.roll_skip or 0):
             rolling.skip(session, feed, skip_number(values["roll_skip"]),
-                         feeds.feed_episodes(session, feed))
+                         episodes_of_feed(session, feed))
         elif not feed.rolling and feed.roll_skip and rolling.can_switch(feed):
             # A draft switched to "All at once": skipping is for rolling feeds only.
-            rolling.skip(session, feed, 0, feeds.feed_episodes(session, feed))
+            rolling.skip(session, feed, 0, episodes_of_feed(session, feed))
         feed.updated_at = utcnow()
         session.commit()
     return go_to(request, f"/feeds/{feed_id}")
@@ -4239,9 +4376,11 @@ def feed_picture_page(request: Request, feed_id: int, error: str | None = None):
     """Upload a picture for a feed, or go back to its series' picture."""
     with Session(get_engine()) as session:
         feed = get_feed(session, feed_id)
-        art = feeds.feed_picture(session, feed, feeds.feed_items(session, feed))
+        art = (podcastfeeds.picture(session, feed) if podcastfeeds.is_it(feed)
+               else feeds.feed_picture(session, feed, feeds.feed_items(session, feed)))
         session.expunge_all()
-    return render(request, "feed_picture.html", {"feed": feed, "art": art, "error": error},
+    return render(request, "feed_picture.html", {"feed": feed, "art": art, "error": error,
+                                                 **feed_kind(feed)},
                   status_code=400 if error else 200)
 
 
@@ -4278,6 +4417,8 @@ def new_link_page(request: Request, feed_id: int):
 
 def feed_kind(feed: Feed) -> dict:
     """A feed's pages under /feeds belong to its own kind (a book's to audiobooks)."""
+    if podcastfeeds.is_it(feed):
+        return {"kind": "podcasts"}
     return {"kind": "audiobooks"} if bookfeeds.is_it(feed) else {}
 
 
@@ -4355,12 +4496,13 @@ async def delete_feed(request: Request, feed_id: int):
         feed = get_feed(session, feed_id)
         if onthisday.is_it(feed):
             raise HTTPException(status_code=400, detail="The On this day feed is always there")
-        book = bookfeeds.is_it(feed)
+        book, podcast = bookfeeds.is_it(feed), podcastfeeds.is_it(feed)
         session.delete(feed)
         session.commit()
     if book:
         bookfeeds.wake()     # (its file is deleted)
-    return go_to(request, "/audiobooks/feeds?deleted=1" if book else "/feeds?deleted=1")
+    return go_to(request, "/audiobooks/feeds?deleted=1" if book
+                 else "/podcasts/feeds?deleted=1" if podcast else "/feeds?deleted=1")
 
 
 def published_feed(session: Session, token: str) -> Feed:
@@ -4380,6 +4522,9 @@ def feed_xml(request: Request, token: str):
         if bookfeeds.is_it(feed):
             body = bookfeeds.rss(session, feed, server_address(request))
             bookfeeds.wake()      # (a book changed since: its file is made again)
+        elif podcastfeeds.is_it(feed):
+            rolling.bring_up_to_date(session, feed)
+            body = podcastfeeds.rss(session, feed, server_address(request), PODCASTS_DIR)
         else:
             rolling.bring_up_to_date(session, feed)
             body = feeds.rss(session, feed, server_address(request))
@@ -4401,6 +4546,18 @@ def feed_book_file(token: str, name: str):
         return Response(json.dumps(bookfeeds.chapters_json(path), ensure_ascii=False),
                         media_type="application/json+chapters")
     return FileResponse(path, media_type="audio/mpeg")
+
+
+@app.api_route("/feeds/{token}/podcast/{name}", methods=["GET", "HEAD"])
+def feed_podcast_file(token: str, name: str):
+    """A downloaded podcast episode of a published podcast feed, for
+    podcast apps (any part of it, as asked)."""
+    with Session(get_engine()) as session:
+        feed = published_feed(session, token)
+        path = podcastfeeds.file_of(session, feed, name, PODCASTS_DIR) if podcastfeeds.is_it(feed) else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such recording")
+    return FileResponse(path, media_type=AUDIO_TYPES.get(path.suffix.lower(), "application/octet-stream"))
 
 
 @app.api_route("/feeds/{token}/audio/{name}", methods=["GET", "HEAD"])

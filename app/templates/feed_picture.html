@@ -3,7 +3,8 @@
 {% from "_picture_form.html" import picture_form with context %}
 {% block title %}Picture for {{ feed.title }} · Airwave Archive{% endblock %}
 {% block content %}
-<nav class="back"><a class="button" href="/feeds/{{ feed.id }}">← Back to the feed</a></nav>
+{% set pod = feed.kind == "podcast_show" %}
+<nav class="back"><a class="button" href="{{ feed | feed_url }}">← Back to the feed</a></nav>
 <h1>Picture for {{ feed.title }}</h1>
 {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
 <section class="summary with-art">
@@ -11,19 +12,20 @@
   <div class="summary-text">
     <p class="muted">
       {% if feed.art_hash %}This is a picture you uploaded for this feed.
-      {% elif feed.kind %}This is the feed's own picture, a tuning dial.
+      {% elif pod and art %}This is the show's picture.
+      {% elif feed.kind and not pod %}This is the feed's own picture, a tuning dial.
       {% elif art %}This is the series' picture.
       {% else %}This feed has no picture yet.{% endif %}
     </p>
-    <p class="muted small">A picture uploaded here is only for this feed: the series keeps its own.
+    <p class="muted small">A picture uploaded here is only for this feed: the {{ "show" if pod else "series" }} keeps its own.
       It's kept in the app's data folder; nothing is added to your library.</p>
   </div>
 </section>
-{{ picture_form("/feeds/" ~ feed.id ~ "/picture", "/feeds/" ~ feed.id, "Choose a different picture" if feed.art_hash else "Choose a picture") }}
+{{ picture_form("/feeds/" ~ feed.id ~ "/picture", feed | feed_url, "Choose a different picture" if feed.art_hash else "Choose a picture") }}
 {% if feed.art_hash %}
 <form method="post" action="/feeds/{{ feed.id }}/picture/remove"
-      hx-confirm="Stop using this picture for the feed? It goes back to {{ "the tuning dial" if feed.kind else "the series' picture (if there is one)" }}.">
-  <button class="button" type="submit">{{ "Use the tuning dial instead" if feed.kind else "Use the series' picture instead" }}</button>
+      hx-confirm="Stop using this picture for the feed? It goes back to {{ "the show's picture" if pod else "the tuning dial" if feed.kind else "the series' picture (if there is one)" }}.">
+  <button class="button" type="submit">{{ "Use the show's picture instead" if pod else "Use the tuning dial instead" if feed.kind else "Use the series' picture instead" }}</button>
 </form>
 {% endif %}
 <p class="muted small">Podcast apps may take a while (or a fresh follow) to show a new picture.</p>

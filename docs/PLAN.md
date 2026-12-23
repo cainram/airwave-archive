@@ -2263,10 +2263,48 @@ Each step is something to see and try on its own, on a branch with a
      itself every 2 seconds (`/podcasts/episodes/{id}/row`), since there's
      no downloads box on the page. Episodes not in the library yet are
      found too. Tried on the owner's two shows: about 0.1 s a search.
-   - *Private feeds:* a feed of one show for podcast apps, of its
-     downloaded episodes (including ones the show removed), real release
-     dates, newest first, new downloads joining by themselves; listed on
-     podcasts' Feeds page. A feed of chosen episodes maybe later.
+   - *Private feeds (database version 50, `feeds.podcast_show_id`;
+     `app/podcastfeeds.py`):* a show's ☰ Actions → **Make a podcast
+     feed** (then "Its podcast feed"): an ordinary feed (`kind =
+     "podcast_show"`), a draft until published, with radio's private
+     address, New private link, Unpublish, QR code and Delete. It holds
+     every episode of the show the app has downloaded (whose file is
+     there), including ones the show took out of its own feed, newest
+     first (`itunes:type` episodic), with the show's real release dates
+     (an episode its feed gave no date: when it was downloaded, never a
+     made-up one) and the show's own ids (guids); new downloads join by
+     themselves. The show's name, host, picture and description are read
+     live. Files are sent from the podcasts folder
+     (`/feeds/<token>/podcast/<episode id>.mp3`), only a published
+     feed's own downloaded episodes. Listed on podcasts' Feeds page (the
+     phone: published ones only). Unsubscribing deletes the show's feed
+     (the confirmation page says so); deleting the feed keeps the show.
+     Tried on a trial copy: The Why Files' 329 episodes (41.3 GB) in
+     0.15 s.
+   - *All of radio's feed choices (owner, 2026-12-23: "so you can dole
+     them out to your phone at whatever cadence you wish"; database
+     version 51, `podcast_feed_releases` and `podcast_feed_skips`, as
+     radio's `feed_releases` and `feed_skips` but for podcast episodes):*
+     "Make a podcast feed…" opens radio's feed form: the name (the
+     show's to start), description and author (left empty: the show's),
+     the order, and how episodes come out (all at once, or rolling:
+     on demand, every day, weekdays, Weekend Warrior, weekly, every N
+     days, at a time in a time zone; start with N; skip the first N,
+     with "you've played up to…"). Then Edit details, Change picture,
+     Release more now, Pause, Let everything out, as radio's. The owner's
+     choices: **oldest first** unless changed (for a podcast feed the
+     order is also the order a rolling feed lets them out), and
+     **brand-new episodes wait their turn at the end of the line**: these
+     feeds are for reliving a show's archive, not keeping up with it.
+     Rolling episodes are dated when they came out, with "First released
+     <date>." at the top of their notes; all-at-once ones keep the show's
+     dates. Episodes out the same moment go by the show's episode
+     numbers, then its feed's order. `app/rolling.py` serves both kinds
+     (`SOURCES` gives a podcast feed's episodes; `_tables` its own
+     release and skip tables). The feed page says how many of the show's
+     episodes aren't downloaded (so not in the feed), with Download them.
+   - *Maybe someday (owner: "I don't know if I'll ever want that"):* a
+     feed mixing several shows, or of hand-picked episodes.
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 

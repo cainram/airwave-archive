@@ -1,7 +1,7 @@
 {% extends layout %}
 {% block title %}Let everything out · Airwave Archive{% endblock %}
 {% block content %}
-<nav class="back"><a class="button" href="/feeds/{{ feed.id }}">← Back without changing</a></nav>
+<nav class="back"><a class="button" href="{{ feed | feed_url }}">← Back without changing</a></nav>
 <h1>Let everything out in “{{ feed.title }}”</h1>
 <div class="notice warning" role="alert">
   {% if waiting %}
@@ -18,6 +18,6 @@
 <form method="post" action="/feeds/{{ feed.id }}/all-at-once" class="form-buttons">
   <input type="hidden" name="confirm" value="yes">
   <button class="button primary" type="submit">Let everything out</button>
-  <a class="button" href="/feeds/{{ feed.id }}">Cancel</a>
+  <a class="button" href="{{ feed | feed_url }}">Cancel</a>
 </form>
 {% endblock %}

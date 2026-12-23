@@ -9,7 +9,7 @@
   <p class="muted small">⚠ That skips every episode: nothing is left to come out.</p>
   {%- else %}
   <p class="small">{{ "Next out" if skip.started else "Starts with" }}: the {{ skip.number | ordinal }} of {{ skip.total }},
-    <strong>{{ skip.episode.title or "Untitled" }}</strong>{% set aired = skip.episode | air_date(short=true) %}{% if aired %}
+    <strong>{{ skip.episode.title or "Untitled" }}</strong>{% set aired = (skip.episode.published_at | added_date if skip.episode.published_at else "") if skip.episode.show_id is defined else skip.episode | air_date(short=true) %}{% if aired %}
     <span class="muted">· {{ aired }}</span>{% endif %}</p>
   {%- endif %}
   {%- if skip.played and skip.played != skip.skip %}
