@@ -178,3 +178,29 @@ def test_a_waiting_show_with_two_at_once(client):
     downloads._claim(client.engine, client.box)
     page = text(client.get(f"/podcasts/shows/{third}").text)
     assert "Ahead of them: The Test Hour and Other Show (4 episodes). Downloads go 2 at a time, one per show." in page
+
+
+def test_the_home_box_has_a_line_per_show_in_line(client):
+    other = add_other(client)
+    client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"})
+    home = client.get("/podcasts").text
+    assert home.count('download-line') == 1                     # one show: one line (of 2 at once)
+    client.post(f"/podcasts/shows/{other}/keep", data={"keep": "all"})
+    assert client.get("/podcasts").text.count('download-line') == 2
+    # Between two episodes of a show, it keeps its line.
+    downloads._claim(client.engine, client.box)
+    assert client.get("/podcasts").text.count('download-line') == 2
+    client.post(f"/podcasts/shows/{other}/stop-downloads")
+    assert client.get("/podcasts").text.count('download-line') == 1
+
+
+def test_the_home_box_while_paused_keeps_its_lines(client):
+    other = add_other(client)
+    client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"})
+    client.post(f"/podcasts/shows/{other}/keep", data={"keep": "all"})
+    going = client.get("/podcasts").text
+    client.post("/podcasts/downloads/pause", data={"back": "/podcasts"})
+    paused = client.get("/podcasts")
+    assert paused.status_code == 200 and "Downloading is paused." in paused.text
+    box = lambda page: page[page.index('id="podcasts-overall"'):page.index("</div>\n</div>", page.index('id="podcasts-overall"'))]
+    assert box(going).count("<p") == box(paused.text).count("<p")      # the same number of lines

@@ -5,8 +5,9 @@
 <div id="podcasts-overall" class="notice podcast-downloads steady" role="status"
      hx-get="/podcasts/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML">
   <div class="podcast-downloads-text">
-    {# A heading, one line for each download that can run at once (the
-       owner's "Downloads at once"; empty ones stay as space), and a summary.
+    {# A heading, one line for each download that can run (one per show
+       still in line, up to the owner's "Downloads at once": it shrinks only
+       as whole shows finish; an empty one stays as space), and a summary.
        Every line is cut short with "…" if it's too long, so the box keeps
        its size whatever the titles and states (the shows below don't jump). #}
     {% set others = waiting - new_waiting %}
@@ -23,9 +24,9 @@
     <p><strong>{% if nows %}Downloading {{ "1 episode" if nows | length == 1 else nows | length ~ " episodes at once" }}{% else %}Getting ready to download…{% endif %}</strong></p>
     {% endif %}
     {% if owner_paused or paused %}
-    {% for i in range(at_once + 1) %}<p class="muted small{% if paused and not owner_paused and i == 0 %} wraps{% endif %}">{{ lines[i] if i < lines | length else "" }}&nbsp;</p>{% endfor %}
+    {% for i in range(slots + 1) %}<p class="muted small{% if paused and not owner_paused and i == 0 %} wraps{% endif %}">{{ lines[i] if i < lines | length else "" }}&nbsp;</p>{% endfor %}
     {% else %}
-    {% for i in range(at_once) %}
+    {% for i in range(slots) %}
     {% set e = nows[i] if i < nows | length else none %}
     <p class="muted small download-line"{% if e %} title="“{{ e.title }}” from {{ e.show.title }}"{% endif %}>
       {%- if e %}{% if e.download_progress %}<progress max="100" value="{{ (e.download_progress * 100) | round | int }}"></progress>
