@@ -11,7 +11,7 @@
   {% if kind == "audiobooks" %}
     {% set items = [("/audiobooks", "Home", "/ /audiobooks="), ("/audiobooks/books", "Books", "/audiobooks/books /audiobooks/genres"), ("/audiobooks/authors", "Authors", "/audiobooks/authors /audiobooks/readers"), ("/audiobooks/series", "Series", "/audiobooks/series"), ("/audiobooks/feeds", "Feeds", "/audiobooks/feeds"), ("/audiobooks/inbox", "Inbox", "/audiobooks/inbox")] %}
   {% elif kind == "podcasts" %}
-    {% set items = [("/podcasts", "Home", "/ /podcasts="), ("/podcasts/feeds", "Feeds", "/podcasts/feeds")] %}
+    {% set items = [("/podcasts", "Home", "/ /podcasts= /podcasts/shows /podcasts/add"), ("/podcasts/feeds", "Feeds", "/podcasts/feeds")] %}
   {% else %}
     {% set items = [("/", "Home", "/ /radio"), ("/series", "Series", "/series /library /files /review /import /groups /organize"), ("/calendar", "Calendar", "/calendar"), ("/feeds", "Feeds", "/feeds"), ("/inbox", "Inbox", "/inbox")] %}
   {% endif %}

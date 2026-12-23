@@ -16,7 +16,7 @@ from urllib.parse import quote, urlencode
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePath
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.db import (
     DB_FILENAME, InboxItem, FIRST_PARTS, MANUAL, WITH_PARTS, AudioFile, Book, BookFile, Episode, Feed,
-    LibraryConversion, RenameBatch, ScanRun, make_engine, utcnow,
+    LibraryConversion, PodcastShow, RenameBatch, ScanRun, make_engine, utcnow,
 )
 from app.episodes import (
     LONG_FIELDS, _clean, MONTHS, TEXT_FIELDS, TIME_PATTERN, TIME_ZONES, apply_confirmed, apply_edits,
@@ -37,7 +37,7 @@ from app.filenames import date_text, parse_filename
 from app.parts import nearby_files, renumber, set_parts
 from app import (airdates, audiobooks, bookfeeds, convert, converting, csvimport, deleting, export, feeds, genres, grouping,
                  joining, kinds, onthisday, rolling, settings, storage,
-                 inbox, inbox_checks, listening, renaming, tagwriting, zipimport)
+                 inbox, inbox_checks, listening, podcasts, renaming, tagwriting, zipimport)
 from app.search import search, words_of
 from app.bulk import BULK_FIELDS, apply_bulk, read_bulk_form, rename_series
 from app.artwork import HASH_PATTERN, MAX_PICTURE_BYTES, CantFetch, art_path, fetch_picture, save_picture
@@ -347,6 +347,7 @@ MANAGING_PAGES = {
     "series_about.html",
     "parts.html", "feed_form.html", "feed_picture.html", "feed_new_link.html",
     "feed_delete.html", "feed_add.html", "feed_all_at_once.html",
+    "podcast_add.html",
     "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html", "author_rename.html",
     "book_delete.html", "book_feed_picks.html", "book_about.html", "books_advanced.html",
     "podcasts_advanced.html",
@@ -718,20 +719,94 @@ def home(request: Request):
     kind = landing_kind(request)
     if kind == "audiobooks":
         return audiobooks_home(request)
-    if kind != "radio":
-        return kind_home(request, kind)
+    if kind == "podcasts":
+        return podcasts_home(request)
     return radio_home(request)
 
 
+# ------------------------------------------------------------------ podcasts
+
+
 @app.get("/podcasts", response_class=HTMLResponse)
-def podcasts_home(request: Request):
-    return kind_home(request, "podcasts")
+def podcasts_home(request: Request, removed: str = ""):
+    """Podcasts' home page: the shows subscribed to, and "Add a show"."""
+    with Session(get_engine()) as session:
+        rows = podcasts.shows(session)
+        session.expunge_all()
+    return render(request, "podcasts_home.html", {"kind": "podcasts", "rows": rows, "removed": removed})
 
 
-def kind_home(request: Request, kind: str):
-    """The home page of podcasts. Not built yet: it says so, and what will
-    be here."""
-    return render(request, "kind_home.html", {"kind": kind, "here": kinds.KINDS[kind]})
+@app.get("/podcasts/add", response_class=HTMLResponse)
+def podcast_add_form(request: Request):
+    return render(request, "podcast_add.html", {"kind": "podcasts", "address": "", "problem": None})
+
+
+@app.post("/podcasts/add", response_class=HTMLResponse)
+def podcast_add(request: Request, address: str = Form("")):
+    """Subscribe: fetch the show's feed (the app goes to the internet only
+    now) and keep what it says. Nothing is downloaded yet."""
+    if not address.strip():
+        problem = "Paste the show's feed address first."
+    else:
+        try:
+            with Session(get_engine()) as session:
+                show, is_new = podcasts.subscribe(session, address, art_dir())
+                session.commit()
+                show_id = show.id
+            return go_to(request, f"/podcasts/shows/{show_id}?{'added' if is_new else 'already'}=1")
+        except podcasts.CantFetch as error:
+            problem = str(error)
+    return render(request, "podcast_add.html", {"kind": "podcasts", "address": address, "problem": problem},
+                  status_code=400)
+
+
+def get_show(session: Session, show_id: int) -> PodcastShow:
+    show = session.get(PodcastShow, show_id)
+    if show is None:
+        raise HTTPException(status_code=404, detail="No such show")
+    return show
+
+
+@app.get("/podcasts/shows/{show_id}", response_class=HTMLResponse)
+def podcast_show(request: Request, show_id: int, added: int = 0, already: int = 0,
+                 checked: int | None = None):
+    """A show: its picture and description, then every episode its feed
+    has listed, newest first."""
+    with Session(get_engine()) as session:
+        show = get_show(session, show_id)
+        episodes = podcasts.episodes_of(session, show)
+        session.expunge_all()
+    dated = [e.published_at for e in episodes if e.published_at]
+    return render(request, "podcast_show.html", {
+        "kind": "podcasts", "show": show, "episodes": episodes,
+        "first": min(dated) if dated else None, "last": max(dated) if dated else None,
+        "seconds": sum(e.duration_seconds or 0 for e in episodes),
+        "gone": sum(1 for e in episodes if not e.in_feed),
+        "added": added, "already": already, "checked": checked})
+
+
+@app.post("/podcasts/shows/{show_id}/check", response_class=HTMLResponse)
+def podcast_check(request: Request, show_id: int):
+    """Fetch the show's feed again, for new episodes."""
+    with Session(get_engine()) as session:
+        show = get_show(session, show_id)
+        try:
+            new = podcasts.check(session, show, art_dir())
+        except podcasts.CantFetch:
+            new = None   # (the reason is kept on the show, and shown)
+        session.commit()
+    return go_to(request, f"/podcasts/shows/{show_id}" + ("" if new is None else f"?checked={new}"))
+
+
+@app.post("/podcasts/shows/{show_id}/remove", response_class=HTMLResponse)
+def podcast_remove(request: Request, show_id: int):
+    """Unsubscribe from a show (after the page's confirm)."""
+    with Session(get_engine()) as session:
+        show = get_show(session, show_id)
+        title = show.title
+        podcasts.remove(session, show)
+        session.commit()
+    return go_to(request, "/podcasts?" + urlencode({"removed": title}))
 
 
 @app.get("/radio", response_class=HTMLResponse)

@@ -1,0 +1,417 @@
+"""Podcasts: shows the owner subscribes to by their feed address.
+
+Step 1 (2026-12-23): subscribing and looking. The app fetches a show's
+feed (an RSS file: the show's details and its list of episodes, with each
+episode's audio address) when the owner adds the show or presses "Check
+for new episodes", and keeps what it says in the database. Nothing is
+downloaded yet (step 2), and nothing happens by itself (step 3).
+
+The app only goes to the internet when the owner presses a button. The
+owner may paste the feed's address, an Apple Podcasts page's address (the
+app asks Apple's lookup for the feed's address), or the show's web site
+(whose page usually names its feed).
+
+Episodes that drop out of a show's feed are kept: the archive remembers
+everything it has seen.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from html import unescape
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import artwork
+from app.db import PodcastEpisode, PodcastShow, utcnow
+
+log = logging.getLogger(__name__)
+
+FETCH_TIMEOUT = 30          # seconds
+MAX_FEED_BYTES = 60_000_000  # some long-running shows' feeds are tens of MB
+PAGE_BYTES = 2_000_000
+# A plain name for the app (no personal details): some hosts turn away
+# requests that don't say who's asking.
+USER_AGENT = "AirwaveArchive/1.0 (self-hosted podcast archiver)"
+
+ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
+CONTENT = "{http://purl.org/rss/1.0/modules/content/}"
+ATOM = "{http://www.w3.org/2005/Atom}"
+
+
+class CantFetch(Exception):
+    """A feed couldn't be fetched or read; the message says why, plainly."""
+
+
+# ------------------------------------------------------------------ reading a feed
+
+@dataclass
+class FoundEpisode:
+    guid: str
+    title: str
+    published_at: datetime | None = None   # UTC, as the feed says
+    description: str | None = None         # plain text
+    audio_url: str | None = None
+    audio_type: str | None = None
+    audio_bytes: int | None = None
+    duration_seconds: float | None = None
+    season: int | None = None
+    episode_number: int | None = None
+    episode_type: str | None = None        # "full", "trailer", "bonus"
+    link: str | None = None
+
+
+@dataclass
+class FoundShow:
+    title: str
+    author: str | None = None
+    description: str | None = None
+    link: str | None = None
+    image_url: str | None = None
+    new_feed_url: str | None = None         # <itunes:new-feed-url>: the show has moved
+    episodes: list[FoundEpisode] = field(default_factory=list)
+    skipped: int = 0                         # items with no audio
+
+
+class _Text(HTMLParser):
+    """HTML (as shows write their descriptions) to plain text, keeping
+    paragraphs and line breaks."""
+
+    BREAKS = {"br"}
+    BLOCKS = {"p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "tr"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.BREAKS:
+            self.parts.append("\n")
+        elif tag in self.BLOCKS:
+            self.parts.append("\n\n")
+        if tag == "li":
+            self.parts.append("• ")
+
+    def handle_endtag(self, tag):
+        if tag in self.BLOCKS:
+            self.parts.append("\n\n")
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def plain_text(html: str | None) -> str | None:
+    """A description as plain text: tags out, spaces tidied, at most one
+    empty line between paragraphs. None if nothing's left."""
+    if not html or not html.strip():
+        return None
+    if "<" in html:
+        parser = _Text()
+        parser.feed(html)
+        parser.close()
+        text = "".join(parser.parts)
+    else:
+        text = unescape(html)
+    lines = [" ".join(line.split()) for line in text.replace("\r", "").split("\n")]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return text or None
+
+
+def _text(element, *names) -> str | None:
+    """The first of ``names`` under ``element`` that has text, stripped."""
+    for name in names:
+        found = element.find(name)
+        if found is not None and found.text and found.text.strip():
+            return found.text.strip()
+    return None
+
+
+def parse_duration(text: str | None) -> float | None:
+    """<itunes:duration>: "1:02:03", "62:03", "3723" or "3723.5"."""
+    if not text:
+        return None
+    try:
+        parts = [float(p) for p in text.strip().split(":")]
+    except ValueError:
+        return None
+    if not parts or len(parts) > 3 or any(p < 0 for p in parts):
+        return None
+    seconds = 0.0
+    for p in parts:
+        seconds = seconds * 60 + p
+    return seconds or None
+
+
+def parse_date(text: str | None) -> datetime | None:
+    """<pubDate> (as in email: "Tue, 20 Dec 2026 05:00:00 GMT"), in UTC.
+    None if missing or unreadable: never a made-up date."""
+    if not text:
+        return None
+    try:
+        when = parsedate_to_datetime(text.strip())
+    except (TypeError, ValueError, IndexError):
+        try:   # some feeds write ISO dates instead
+            when = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _whole(text: str | None) -> int | None:
+    try:
+        return int(text.strip()) if text and text.strip() else None
+    except ValueError:
+        return None
+
+
+def parse_feed(data: bytes) -> FoundShow:
+    """Read an RSS feed. Raises CantFetch if it isn't one."""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        raise CantFetch("That address didn't give a podcast feed the app can read.") from None
+    channel = root.find("channel")
+    if root.tag != "rss" or channel is None:
+        raise CantFetch("That address didn't give a podcast feed (an RSS feed).")
+    image = channel.find(f"{ITUNES}image")
+    image_url = (image.get("href") or "").strip() if image is not None else ""
+    show = FoundShow(
+        title=_text(channel, "title") or "Untitled show",
+        author=_text(channel, f"{ITUNES}author", "managingEditor"),
+        description=plain_text(_text(channel, "description", f"{ITUNES}summary")),
+        link=_text(channel, "link"),
+        image_url=image_url or _text(channel, "image/url"),
+        new_feed_url=_text(channel, f"{ITUNES}new-feed-url"),
+    )
+    seen = set()
+    for item in channel.findall("item"):
+        enclosure = item.find("enclosure")
+        audio_url = (enclosure.get("url") or "").strip() if enclosure is not None else ""
+        if not audio_url:
+            show.skipped += 1
+            continue
+        title = _text(item, "title", f"{ITUNES}title") or "Untitled episode"
+        guid = _text(item, "guid") or audio_url
+        if guid in seen:
+            continue   # (a feed listing an episode twice)
+        seen.add(guid)
+        show.episodes.append(FoundEpisode(
+            guid=guid, title=title,
+            published_at=parse_date(_text(item, "pubDate")),
+            description=plain_text(_text(item, f"{CONTENT}encoded", "description", f"{ITUNES}summary")),
+            audio_url=audio_url,
+            audio_type=(enclosure.get("type") or "").strip() or None,
+            audio_bytes=_whole(enclosure.get("length")) or None,
+            duration_seconds=parse_duration(_text(item, f"{ITUNES}duration")),
+            season=_whole(_text(item, f"{ITUNES}season")),
+            episode_number=_whole(_text(item, f"{ITUNES}episode")),
+            episode_type=(_text(item, f"{ITUNES}episodeType") or "").lower() or None,
+            link=_text(item, "link"),
+        ))
+    return show
+
+
+# ------------------------------------------------------------------ fetching
+
+def _open(url: str):
+    """(Tests replace this.)"""
+    request = urllib.request.Request(url, headers={
+        "User-Agent": USER_AGENT,
+        "Accept": "application/rss+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5"})
+    return urllib.request.urlopen(request, timeout=FETCH_TIMEOUT)
+
+
+def _get(url: str, limit: int) -> tuple[bytes, str, str]:
+    """(the body, its content type, the address it came from after any
+    redirects). Raises CantFetch with a plain reason."""
+    try:
+        with _open(url) as response:
+            data = response.read(limit + 1)
+            kind = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            final = response.geturl() or url
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise CantFetch("Nothing was found at that address (error 404). Check it's the whole address.") from None
+        if error.code == 410:
+            raise CantFetch("That show's feed is gone: its host says it was removed (error 410).") from None
+        raise CantFetch(f"The site said no (error {error.code}).") from None
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        reason = getattr(error, "reason", None) or error
+        if "timed out" in str(reason):
+            raise CantFetch("The site took too long to answer.") from None
+        raise CantFetch(f"The app couldn't reach that address ({reason}).") from None
+    if len(data) > limit:
+        raise CantFetch("That feed is too big for the app to read.")
+    return data, kind, final
+
+
+_APPLE_ID = re.compile(r"(?:podcasts|itunes)\.apple\.com/.*?\bid(\d+)", re.I)
+
+
+class _FeedLink(HTMLParser):
+    """A web page's <link rel="alternate" type="application/rss+xml">."""
+
+    def __init__(self):
+        super().__init__()
+        self.found: str | None = None
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: (v or "") for k, v in attrs}
+        if tag == "link" and self.found is None and "alternate" in a.get("rel", "").lower() \
+                and a.get("type", "").lower() in ("application/rss+xml", "application/atom+xml") and a.get("href"):
+            self.found = a["href"].strip()
+
+
+def find_feed(address: str) -> tuple[str, FoundShow]:
+    """(the feed's address, what it says) for what the owner pasted: a
+    feed's address, an Apple Podcasts page, or a web page naming its feed.
+    Raises CantFetch with a plain reason."""
+    address = address.strip()
+    if address.lower().startswith(("feed://", "pcast://", "itpc://", "podcast://")):
+        address = "https://" + address.split("://", 1)[1]
+    if "://" not in address and "." in address:
+        address = "https://" + address
+    parts = urlsplit(address)
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        raise CantFetch("That isn't a web address: paste the show's feed address (it starts with https://).")
+    apple = _APPLE_ID.search(address)
+    if apple:
+        data, _kind, _final = _get(f"https://itunes.apple.com/lookup?id={apple[1]}&entity=podcast", PAGE_BYTES)
+        try:
+            results = json.loads(data).get("results") or []
+        except (ValueError, AttributeError):
+            results = []
+        feed = next((r.get("feedUrl") for r in results if r.get("feedUrl")), None)
+        if not feed:
+            raise CantFetch("Apple didn't say where that show's feed is. Try the show's own web site, "
+                            "or its feed address.")
+        address = feed
+    data, kind, final = _get(address, MAX_FEED_BYTES)
+    if kind in ("text/html", "application/xhtml+xml") or data.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html")):
+        finder = _FeedLink()
+        finder.feed(data[:PAGE_BYTES].decode("utf-8", "replace"))
+        if not finder.found:
+            raise CantFetch("That's a web page, and it doesn't say where its podcast feed is. "
+                            "Look on the show's site for “RSS” and paste that address.")
+        address = urljoin(final, finder.found)
+        data, kind, final = _get(address, MAX_FEED_BYTES)
+    return address, parse_feed(data)
+
+
+# ------------------------------------------------------------------ the database
+
+def show_by_feed(session: Session, feed_url: str) -> PodcastShow | None:
+    return session.scalar(select(PodcastShow).where(PodcastShow.feed_url == feed_url))
+
+
+def _picture(url: str | None, art_dir: Path) -> str | None:
+    """The show's picture, kept in the app's own pictures (None if it
+    can't be had: a show without its picture is still a show)."""
+    if not url:
+        return None
+    try:
+        return artwork.save_picture(artwork.fetch_picture(url, follow_page=False), art_dir)
+    except Exception:   # (a picture is never worth failing for)
+        log.info("Couldn't fetch a show's picture from %s", url, exc_info=True)
+        return None
+
+
+def save_show(session: Session, feed_url: str, found: FoundShow, art_dir: Path,
+              show: PodcastShow | None = None) -> tuple[PodcastShow, int]:
+    """Keep what a feed says: a new show, or ``show`` updated. Episodes are
+    matched by their id in the feed (guid); new ones are added, known ones
+    updated; ones no longer in the feed are kept. Returns (the show, how
+    many episodes are new)."""
+    now = utcnow()
+    if show is None:
+        show = PodcastShow(feed_url=feed_url, added_at=now)
+        session.add(show)
+    old_image = show.image_url
+    show.title, show.author, show.description = found.title, found.author, found.description
+    show.link, show.image_url = found.link, found.image_url
+    show.new_feed_url = found.new_feed_url if found.new_feed_url and found.new_feed_url != feed_url else None
+    show.checked_at, show.check_error = now, None
+    if found.image_url and (found.image_url != old_image or not show.art_hash):
+        show.art_hash = _picture(found.image_url, art_dir) or show.art_hash
+    session.flush()
+    known = {e.guid: e for e in session.scalars(
+        select(PodcastEpisode).where(PodcastEpisode.show_id == show.id))}
+    new = 0
+    for e in found.episodes:
+        episode = known.get(e.guid)
+        if episode is None:
+            episode = PodcastEpisode(show_id=show.id, guid=e.guid, first_seen_at=now)
+            session.add(episode)
+            new += 1
+        for name in ("title", "published_at", "description", "audio_url", "audio_type", "audio_bytes",
+                     "duration_seconds", "season", "episode_number", "episode_type", "link"):
+            setattr(episode, name, getattr(e, name))
+        episode.in_feed = True
+    found_ids = {e.guid for e in found.episodes}
+    for guid, episode in known.items():
+        if guid not in found_ids:
+            episode.in_feed = False
+    session.flush()
+    return show, new
+
+
+def subscribe(session: Session, address: str, art_dir: Path) -> tuple[PodcastShow, bool]:
+    """Add a show from what the owner pasted. Returns (the show, whether
+    it's new: False if it was already here, in which case it's checked
+    again). Raises CantFetch."""
+    feed_url, found = find_feed(address)
+    show = show_by_feed(session, feed_url)
+    is_new = show is None
+    show, _new = save_show(session, feed_url, found, art_dir, show)
+    return show, is_new
+
+
+def check(session: Session, show: PodcastShow, art_dir: Path) -> int:
+    """Fetch a show's feed again. Returns how many episodes are new. A
+    failure is kept on the show (``check_error``), and raised."""
+    try:
+        data, _kind, _final = _get(show.feed_url, MAX_FEED_BYTES)
+        found = parse_feed(data)
+    except CantFetch as error:
+        show.check_error = str(error)
+        show.checked_at = utcnow()
+        raise
+    _show, new = save_show(session, show.feed_url, found, art_dir, show)
+    return new
+
+
+def episodes_of(session: Session, show: PodcastShow) -> list[PodcastEpisode]:
+    """A show's episodes, newest first (those without a date last)."""
+    return list(session.scalars(
+        select(PodcastEpisode).where(PodcastEpisode.show_id == show.id)
+        .order_by(PodcastEpisode.published_at.is_(None), PodcastEpisode.published_at.desc(),
+                  PodcastEpisode.id.desc())))
+
+
+def shows(session: Session) -> list[tuple[PodcastShow, int]]:
+    """Every show, A–Z (ignoring "The"), with how many episodes it has."""
+    from sqlalchemy import func
+    counts = dict(session.execute(
+        select(PodcastEpisode.show_id, func.count()).group_by(PodcastEpisode.show_id)).all())
+    rows = [(s, counts.get(s.id, 0)) for s in session.scalars(select(PodcastShow))]
+    return sorted(rows, key=lambda r: re.sub(r"^the\s+", "", r[0].title.casefold()))
+
+
+def remove(session: Session, show: PodcastShow) -> None:
+    """Unsubscribe: the show and what the app knows of its episodes go.
+    (Nothing is downloaded yet, so there are no files to delete.)"""
+    session.delete(show)

@@ -1,0 +1,87 @@
+{% extends layout %}
+{#- One podcast: its details, then every episode its feed has listed. -#}
+{% block title %}{{ show.title }} · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="/podcasts">← Podcasts</a></nav>
+{% from "_art.html" import picture %}
+{% if added %}<div class="notice success" role="status">Subscribed to “{{ show.title }}”. Here's every
+  episode its feed lists{% if episodes %} ({{ episodes | length }}){% endif %}.</div>{% endif %}
+{% if already %}<div class="notice" role="status">You were already subscribed to this show: its feed was checked again.</div>{% endif %}
+{% if checked is not none %}<div class="notice success" role="status">{{ "No new episodes." if checked == 0 else
+  ("1 new episode." if checked == 1 else checked ~ " new episodes.") }}</div>{% endif %}
+{% if show.check_error %}<div class="notice warning" role="status">The last check didn't work: {{ show.check_error }}
+  The episodes below are what the feed said before.</div>{% endif %}
+{% if show.new_feed_url %}<div class="notice warning" role="status">The show's feed says it has moved to
+  {{ show.new_feed_url }}.</div>{% endif %}
+<section class="summary with-art">
+  {{ picture(show.art_hash, show.title, "large") }}
+  <div class="summary-text">
+    <h1>{{ show.title }}</h1>
+    <p class="muted">
+      {%- if show.author %}{{ show.author }} · {% endif -%}
+      {{ episodes | length }} episode{{ "" if episodes | length == 1 else "s" }}
+      {%- if seconds %} · {{ seconds | duration }}{% endif -%}
+      {%- if first and last %} · {{ first.year }}{% if last.year != first.year %}–{{ last.year }}{% endif %}{% endif %}</p>
+    {% if show.description %}
+    {% if mobile %}
+    <details class="about-fold">
+      <summary class="button">About this show</summary>
+      <p class="series-about">{{ show.description }}</p>
+    </details>
+    {% else %}
+    <div class="about-wrap three-lines" data-about>
+      <p class="series-about">{{ show.description }}</p>
+      <button class="more-button" type="button" aria-expanded="true" hidden>less</button>
+    </div>
+    {% endif %}
+    {% endif %}
+    <p class="muted small">Feed checked {{ show.checked_at | ago }}{% if show.link %} ·
+      <a href="{{ show.link }}" target="_blank" rel="noopener noreferrer">The show's web site</a>{% endif %}</p>
+  </div>
+  {% if not mobile %}
+  <div class="actions">
+    <form method="post" action="/podcasts/shows/{{ show.id }}/check">
+      <button class="button" type="submit">Check for new episodes</button>
+    </form>
+    <details class="drop">
+      <summary class="button"><span aria-hidden="true">☰</span>Actions</summary>
+      <div class="drop-list">
+        <form method="post" action="/podcasts/shows/{{ show.id }}/remove"
+              hx-confirm="Unsubscribe from “{{ show.title }}”? The app forgets its episodes.">
+          <button class="danger" type="submit">Unsubscribe…</button>
+        </form>
+      </div>
+    </details>
+  </div>
+  {% endif %}
+</section>
+{% if gone %}<p class="muted small">{{ gone }} episode{{ " is" if gone == 1 else "s are" }} no longer in the show's
+  feed, but kept here.</p>{% endif %}
+{% if episodes %}
+<ul class="podcast-episodes">
+  {% for e in episodes %}
+  <li class="podcast-episode">
+    <div class="podcast-episode-head">
+      <span class="title">{{ e.title }}</span>
+      <span class="muted small">
+        {%- if e.published_at %}{{ e.published_at | added_date }}{% else %}Date unknown{% endif -%}
+        {%- if e.duration_seconds %} · {{ e.duration_seconds | duration }}{% endif -%}
+        {%- if e.season %} · Season {{ e.season }}{% endif -%}
+        {%- if e.episode_number %} · Episode {{ e.episode_number }}{% endif -%}
+        {%- if e.episode_type in ("trailer", "bonus") %} · {{ e.episode_type | capitalize }}{% endif -%}
+        {%- if not e.in_feed %} · No longer in the feed{% endif -%}
+      </span>
+    </div>
+    {% if e.description %}
+    <details class="podcast-notes">
+      <summary class="muted small">Show notes</summary>
+      <p class="series-about">{{ e.description }}</p>
+    </details>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="notice">The show's feed doesn't list any episodes yet.</div>
+{% endif %}
+{% endblock %}

@@ -80,7 +80,8 @@ DB_FILENAME = "airwave.db"
 #  42: genres for audiobooks (book_genres table)
 #  43: chapters marked inside a book's file, an M4B's (book_chapters.own_title)
 #  44: an audiobook feed published by itself once its files are made (feeds.publish_when_ready)
-SCHEMA_VERSION = 44
+#  45: podcasts: shows subscribed to and their episodes (podcast_shows, podcast_episodes tables)
+SCHEMA_VERSION = 45
 
 # Where a value came from. Manual edits always win over automatic ones.
 MANUAL = "manual"
@@ -499,6 +500,56 @@ class BookListening(Base):
     updated_at: Mapped[datetime] = mapped_column(index=True)   # UTC
     # Taken off "Continue listening" (the place is kept).
     dismissed: Mapped[bool] = mapped_column(default=False)
+
+
+class PodcastShow(Base):
+    """A podcast the owner subscribed to, by its feed's address, with what
+    its feed said when last checked (app/podcasts.py). (Version 45.)"""
+
+    __tablename__ = "podcast_shows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feed_url: Mapped[str] = mapped_column(unique=True)
+    title: Mapped[str]
+    author: Mapped[str | None]
+    description: Mapped[str | None]      # plain text
+    link: Mapped[str | None]             # the show's web site
+    image_url: Mapped[str | None]        # its picture's address
+    art_hash: Mapped[str | None]         # the app's copy of that picture
+    new_feed_url: Mapped[str | None]     # where the feed says it has moved to
+    added_at: Mapped[datetime]           # UTC
+    checked_at: Mapped[datetime | None]  # UTC: when its feed was last fetched
+    check_error: Mapped[str | None]      # why the last check failed, if it did
+
+    episodes: Mapped[list[PodcastEpisode]] = relationship(
+        back_populates="show", cascade="all, delete-orphan", passive_deletes=True)
+
+
+class PodcastEpisode(Base):
+    """One episode of a podcast, as its feed listed it. Kept when it drops
+    out of the feed (``in_feed`` is then False). (Version 45.)"""
+
+    __tablename__ = "podcast_episodes"
+    __table_args__ = (UniqueConstraint("show_id", "guid"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    show_id: Mapped[int] = mapped_column(ForeignKey("podcast_shows.id", ondelete="CASCADE"), index=True)
+    guid: Mapped[str]                    # its id in the feed
+    title: Mapped[str]
+    published_at: Mapped[datetime | None]   # UTC, as the feed says (never guessed)
+    description: Mapped[str | None]      # plain text
+    audio_url: Mapped[str | None]
+    audio_type: Mapped[str | None]
+    audio_bytes: Mapped[int | None]      # as the feed says (often wrong)
+    duration_seconds: Mapped[float | None]
+    season: Mapped[int | None]
+    episode_number: Mapped[int | None]
+    episode_type: Mapped[str | None]     # "full", "trailer" or "bonus"
+    link: Mapped[str | None]
+    in_feed: Mapped[bool] = mapped_column(default=True)
+    first_seen_at: Mapped[datetime]      # UTC
+
+    show: Mapped[PodcastShow] = relationship(back_populates="episodes")
 
 
 class Feed(Base):
