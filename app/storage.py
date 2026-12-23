@@ -18,11 +18,14 @@ from pathlib import Path
 
 # The parts (each keeps its colour: see style.css), and the bar's order
 # (the owner's): the system's, the app's, then what you collect.
-RADIO, AUDIOBOOKS, FEEDS, APP_DATA, INBOX, OTHER = "radio", "audiobooks", "feeds", "data", "inbox", "other"
-LABELS = {RADIO: "Radio recordings", AUDIOBOOKS: "Audiobooks", FEEDS: "Podcast feed files",
-          APP_DATA: "App data", INBOX: "Waiting in the inbox", OTHER: "OS and other files"}
-ORDER = (OTHER, APP_DATA, RADIO, AUDIOBOOKS, FEEDS, INBOX)
-# (Podcasts, when they come: "Archived Podcasts", after AUDIOBOOKS. See PLAN.md.)
+RADIO, AUDIOBOOKS, PODCASTS, FEEDS, APP_DATA, INBOX, OTHER = (
+    "radio", "audiobooks", "podcasts", "feeds", "data", "inbox", "other")
+LABELS = {RADIO: "Radio recordings", AUDIOBOOKS: "Audiobooks", PODCASTS: "Archived Podcasts",
+          FEEDS: "Podcast feed files", APP_DATA: "App data", INBOX: "Waiting in the inbox",
+          OTHER: "OS and other files"}
+# ("Archived Podcasts" are the shows downloaded; "Podcast feed files" the
+# files the app makes for podcast apps, a different thing.)
+ORDER = (OTHER, APP_DATA, RADIO, AUDIOBOOKS, PODCASTS, FEEDS, INBOX)
 
 # What's inside the data folder: the podcast feeds' files (audiobooks
 # made into one file each, a part of their own), and the rest, for App
@@ -115,11 +118,11 @@ def _data_detail(data: Path) -> tuple[int, list[tuple[str, int]]]:
 
 
 def measure(folders: dict[str, Path]) -> list[Disk]:
-    """The disks the app's folders (``folders``: radio, audiobooks, data,
-    inbox) are on, each with what's using it, biggest disk first."""
+    """The disks the app's folders (``folders``: radio, audiobooks,
+    podcasts, data, inbox) are on, each with what's using it, biggest disk first."""
     by_disk: dict[int, list[Part]] = {}
     where: dict[int, Path] = {}
-    for key in (RADIO, AUDIOBOOKS, APP_DATA, INBOX):
+    for key in (RADIO, AUDIOBOOKS, PODCASTS, APP_DATA, INBOX):
         path = folders.get(key)
         if path is None or not path.is_dir():
             continue

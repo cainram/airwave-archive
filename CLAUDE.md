@@ -273,12 +273,20 @@ These come from the plan and should not be changed without the owner's OK:
   tags; descriptions as plain text; dates as the feed gives them, never
   guessed), keeping shows and episodes (`podcast_shows`,
   `podcast_episodes`; episodes dropped from a feed are kept), checking
-  again, unsubscribing. It goes to the internet only when the owner
-  presses a button; nothing is downloaded yet
+  again, unsubscribing, where you are in each episode. It goes to the
+  internet only when the owner presses a button (until step 3)
+- `app/podcast_downloads.py`: downloading podcast episodes (step 2): the
+  owner's choice per show (keep everything, or only new episodes), the
+  queue (in the database, so it survives a restart), one background
+  helper downloading newest first under a hidden name, checking it's
+  audio, then naming it `Show/YYYY-MM-DD - Title.mp3` in the podcasts
+  folder (`AIRWAVE_PODCASTS`, `/srv/airwave/podcasts`); pausing when the
+  disk is nearly full (2 GB spare); deleting a show's files when it's
+  unsubscribed (after the page listing them)
 - `app/storage.py`: the Settings page's Storage readout (like an
   iPhone's): each disk the app's folders are on, split into OS and other
-  files, App data, Radio recordings, Audiobooks, Podcast feed files and
-  the inbox, then free space (only reads; measured once the page shows)
+  files, App data, Radio recordings, Audiobooks, Archived Podcasts,
+  Podcast feed files and the inbox, then free space (only reads; measured once the page shows)
 - `app/kinds.py`: the three kinds of media (radio, audiobooks, podcasts):
   their order (set in Settings), which kind a page belongs to (by its
   address), and which kind "/" opens on (the browser's last, in a cookie)
@@ -335,6 +343,17 @@ as plain text links. Do the same for any new page.
 other actions go in a `<details class="drop">` menu ("☰ Actions"), with
 plain `<a>` / `<button>` items inside `.drop-list` (delete items get
 `class="danger"`). Do the same for any new page with several actions.
+
+**Actions are always buttons, never links** (owner, 2026-12-23): anything
+that does something (Download, Cancel, Try again, Mark played…) is a
+`<button class="button">` (`small-button` in long lists), never text
+styled as a link.
+
+**Pages keep up by themselves** (owner, 2026-12-23): when something runs
+in the background (downloads, converting…), the page shows what's
+happening and updates as it changes (htmx polling, swapping just the
+parts that changed), without a reload and without jumping to the top. A
+button on a long list answers with just its own row.
 
 **Browser checks against the owner's running app** must not save anything
 into their real database (it holds their edits, and test values could be

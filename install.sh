@@ -36,10 +36,10 @@ check_machine() {
 
 make_folders() {
     say "Making the app's folders in $FOLDERS"
-    sudo mkdir -p "$FOLDERS"/library "$FOLDERS"/audiobooks "$FOLDERS"/inbox "$FOLDERS"/data
+    sudo mkdir -p "$FOLDERS"/library "$FOLDERS"/audiobooks "$FOLDERS"/podcasts "$FOLDERS"/inbox "$FOLDERS"/data
     # The app runs as user number 1000. Only the folders themselves change
     # owner here, so a second run is quick and leaves your files alone.
-    sudo chown 1000:1000 "$FOLDERS" "$FOLDERS"/library "$FOLDERS"/audiobooks "$FOLDERS"/inbox "$FOLDERS"/data
+    sudo chown 1000:1000 "$FOLDERS" "$FOLDERS"/library "$FOLDERS"/audiobooks "$FOLDERS"/podcasts "$FOLDERS"/inbox "$FOLDERS"/data
 }
 
 install_docker() {

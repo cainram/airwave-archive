@@ -1,0 +1,28 @@
+{% extends layout %}
+{% block title %}Unsubscribe · Airwave Archive{% endblock %}
+{% block content %}
+<nav class="back"><a class="button" href="/podcasts/shows/{{ show.id }}">← Back without unsubscribing</a></nav>
+<h1>Unsubscribe from “{{ show.title }}”?</h1>
+{% if files %}
+<div class="notice warning" role="status">
+  <p><strong>{{ files | length }} downloaded episode{{ " is" if files | length == 1 else "s are" }} deleted for good
+    ({{ total | size }}),</strong> from the folder <strong>{{ show.folder }}</strong> in your podcasts folder.
+    This can't be undone.</p>
+</div>
+<details class="file-list"{% if files | length <= 10 %} open{% endif %}>
+  <summary>The {{ files | length }} file{{ "" if files | length == 1 else "s" }} that will be deleted</summary>
+  <ul class="small">
+    {% for e in files %}<li>{{ e.file_path }} <span class="muted">{{ (e.file_bytes or 0) | size }}</span></li>{% endfor %}
+  </ul>
+</details>
+{% else %}
+<p>Nothing of it has been downloaded, so no files are deleted.</p>
+{% endif %}
+<p class="muted">The app also forgets the show's episodes and where you were in them.</p>
+<form method="post" action="/podcasts/shows/{{ show.id }}/remove">
+  <div class="form-buttons">
+    <button class="button danger" type="submit">Unsubscribe{% if files %} and delete {{ files | length }} file{{ "" if files | length == 1 else "s" }}{% endif %}</button>
+    <a class="button" href="/podcasts/shows/{{ show.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

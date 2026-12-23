@@ -1,0 +1,33 @@
+{# The show page's downloads box. While episodes are waiting or downloading
+   it asks for itself again every 2 seconds (htmx), naming the episodes it's
+   watching (`watch`); each answer brings their rows along when they change
+   (`changed`), so the list keeps up by itself. #}
+{% if busy %}
+<div id="podcast-downloads" class="notice podcast-downloads" role="status"
+     hx-get="/podcasts/shows/{{ show.id }}/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"
+     hx-vals='{"watch": "{{ busy | map(attribute="id") | join(",") }}"}'{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  <div class="podcast-downloads-text">
+    {% if paused %}
+    <p><strong>Downloading is paused:</strong> {{ paused }} {{ busy | length }} episode{{ " is" if busy | length == 1 else "s are" }}
+      waiting.</p>
+    {% elif now %}
+    <p><strong>Downloading “{{ now.title }}”</strong>
+      {% if now.download_progress %}<progress max="100" value="{{ (now.download_progress * 100) | round | int }}"></progress>
+      <span class="muted small">{{ (now.download_progress * 100) | round | int }}%</span>{% else %}<progress></progress>{% endif %}</p>
+    {% if busy | length > 1 %}<p class="muted small">Then {{ busy | length - 1 }} more, one at a time, newest first.
+      You can leave this page meanwhile.</p>{% endif %}
+    {% else %}
+    <p><strong>Starting to download {{ "1 episode" if busy | length == 1 else busy | length ~ " episodes" }}…</strong></p>
+    {% endif %}
+  </div>
+  <form method="post" action="/podcasts/shows/{{ show.id }}/stop-downloads">
+    <button class="button" type="submit">Stop downloading</button>
+  </form>
+</div>
+{% elif finished %}
+<div id="podcast-downloads" class="notice success" role="status"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  {{ "Downloaded." if finished == 1 else "All downloads finished." }}</div>
+{% else %}
+<div id="podcast-downloads" hidden{% if oob %} hx-swap-oob="outerHTML"{% endif %}></div>
+{% endif %}
+{% for e in changed or [] %}{% with oob = true %}{% include "_podcast_episode.html" %}{% endwith %}{% endfor %}

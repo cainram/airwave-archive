@@ -1785,7 +1785,7 @@ building, the inbox, safety tools) should benefit all three.
     something or a feed is read (as rolling feeds do), and the first to
     reach the internet. It needs retries, disk-space limits and
     warnings, and handling of feeds that move or vanish.
-  - **Settings → Storage** (owner, 2026-12-09): podcasts get a line of
+  - **Settings → Storage** (owner, 2026-12-09; built 2026-12-23): podcasts get a line of
     their own, **"Archived Podcasts"**, right after Audiobooks (before
     "Podcast feed files", which are the files the app makes for podcast
     apps, a different thing). Add it to `ORDER` and `LABELS` in
@@ -2116,7 +2116,38 @@ Each step is something to see and try on its own, on a branch with a
      drop out of the feed are kept, marked "No longer in the feed".
      ☰ Actions → Unsubscribe. The app reaches the internet only when a
      button is pressed. Nothing is downloaded yet, so no folder is needed.
-   - *Next:* step 2, downloading and playing; step 3, checking by itself.
+   - *Step 2 built (2026-12-23; database version 46,
+     `app/podcast_downloads.py`):* downloading and playing. A new show's
+     page asks **What should the app keep of this show?**: **Keep
+     everything** (all N episodes, about X GB, and how much the disk has
+     free) or **Only new episodes from now on**; either way new episodes
+     found by "Check for new episodes" download, and any episode has its
+     own **Download**. One helper downloads, one at a time, newest first,
+     under a hidden name, checks it's audio the app can read, then names it
+     `Show/YYYY-MM-DD - Title.ext` ("Date unknown - Title" without a date;
+     a number added if taken), keeping the server's name in the database
+     and the file's real length. It pauses, saying why, when less than
+     2 GB would be left, or when the podcasts folder is missing or can't be
+     written (the page gives the two commands). A failed download keeps
+     its reason, with **Try again**; **Stop downloading** empties the
+     queue; a restart halfway starts that episode again. Downloaded
+     episodes play in the player bar, remember your place (resume, "N min
+     left", ✓ Played, Mark played / not played). ☰ Actions: "Download the
+     other N (about X GB)", "Keep only new episodes from now on",
+     Unsubscribe (now a page listing every downloaded file that will be
+     deleted). Settings → Storage has **Archived Podcasts** (berry,
+     #b83280 / #c94593 in dark, validated beside its neighbours). The
+     podcasts folder is in `compose.yaml`, `install.sh` and INSTALL.md.
+     *After trying it (owner, 2026-12-23):* the first download sat a
+     minute before starting (the helper was woken before the request was
+     saved, so it slept its 60 seconds), with no progress, and the
+     episode's row never changed until a reload. Now the helper is woken
+     after saving; each row is its own piece (`_podcast_episode.html`):
+     its buttons swap just that row, and the downloads box (every 2 s)
+     brings along the rows it watches as they change (Waiting → a
+     progress bar → ▶ and "Downloaded · size"). Its actions are buttons.
+   - *Next:* step 3, checking by itself (every 6 hours), trying failed
+     downloads again, feeds that move or vanish.
 6. **Importing old podcast archives:** matching files to a feed, CSV,
    OPML.
 
