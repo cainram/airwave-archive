@@ -368,10 +368,12 @@ These come from the plan and should not be changed without the owner's OK:
 - `Dockerfile`, `compose.yaml`: how the app is packaged and started
 - `install.sh`: the one-command install for Ubuntu (`curl … | bash`):
   the same steps as `docs/INSTALL.md` (folders, Docker, download, start);
-  running it again updates. It asks for the port (8000 unless changed;
-  kept in `.env` as `AIRWAVE_PORT`, which `compose.yaml` reads), so
-  running it again is also how to change the port (owner, 2026-12-23,
-  as in their other project). Keep the two in step.
+  running it again updates. It asks for the port and keeps the answer
+  in `.env` as `AIRWAVE_PORT`, which `compose.yaml` reads; running it
+  again is how to change it (owner, 2026-12-23). A new install suggests
+  80 (owner's choice), or 8000 if 80 is taken; an install that has a
+  port suggests that one. With no `.env`, compose uses 8000, so nobody's
+  port moves on an update. Keep the two in step.
 - `docs/INSTALL.md`: owner-facing install guide. Keep it accurate when
   setup steps change.
 

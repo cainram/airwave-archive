@@ -8,7 +8,8 @@
 # there, downloads the app into ~/airwave-archive, and starts it.
 # Running it again on a machine that has the app updates it; it never
 # touches your recordings, audiobooks or the app's database. It asks which
-# port the app's address uses (8000 unless changed), so running it again
+# port the app's address uses (80 for a new install, so the address needs
+# no port), so running it again
 # is also how to change the port. The answer is kept in
 # ~/airwave-archive/.env.
 #
@@ -20,7 +21,7 @@ set -euo pipefail
 FOLDERS=/srv/airwave
 APP="$HOME/airwave-archive"
 REPO=https://github.com/cainram/airwave-archive.git
-PORT=8000          # changed by choose_port, from the last answer or a new one
+PORT=80            # changed by choose_port, from the last answer or a new one
 OLD_PORT=""
 
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -99,11 +100,17 @@ port_taken() {
 
 choose_port() {
     OLD_PORT=$(port_before)
-    local suggested="${OLD_PORT:-8000}" answer keyboard=yes
+    # A new install suggests 80: browsers use it when an address names no
+    # port, so the server's address alone is enough. If something else has
+    # 80, then 8000, or the next free one after it. An install that has a
+    # port keeps it unless a new one is typed.
+    local suggested="${OLD_PORT:-80}" answer keyboard=yes
+    if [ -z "$OLD_PORT" ] && port_taken 80; then suggested=8000; fi
     while port_taken "$suggested"; do suggested=$((suggested + 1)); done
     say "Choosing the port"
     echo "A port is like an apartment number for the app on this server: its"
-    echo "address is http://<server-address>:<port>. Press Enter to keep [$suggested]."
+    echo "address is http://<server-address>:<port> (with 80, just http://<server-address>)."
+    echo "Press Enter to keep [$suggested]."
     while true; do
         answer=""
         # When piped from curl, the answer still comes from the keyboard.
@@ -145,14 +152,15 @@ start_app() {
 }
 
 finish() {
-    local address
+    local address shown=":$PORT"
     address=$(hostname -I 2>/dev/null | awk '{print $1}')
+    [ "$PORT" != 80 ] || shown=""          # browsers use 80 by themselves
     say "Airwave Archive is running"
     echo "Open it in a browser on another computer:"
-    echo "    http://${address:-<server-address>}:$PORT"
+    echo "    http://${address:-<server-address>}$shown"
     if command -v tailscale >/dev/null && tailscale ip -4 >/dev/null 2>&1; then
         echo "or over Tailscale:"
-        echo "    http://$(tailscale ip -4 | head -1):$PORT"
+        echo "    http://$(tailscale ip -4 | head -1)$shown"
     fi
     echo
     if [ -n "$OLD_PORT" ] && [ "$OLD_PORT" != "$PORT" ]; then
