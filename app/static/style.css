@@ -78,6 +78,11 @@ code { font-size: 0.9em; color: var(--accent); }
   border-bottom: 1px solid var(--line);
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px;
 }
+/* On the desktop the top bar stays at the top while the page scrolls
+   (owner's choice); on the phone it scrolls away, leaving room to listen.
+   Jumps to a spot on a page land below it (pages.js measures its height). */
+body:not(.mobile) .topbar { position: sticky; top: 0; z-index: 15; }
+html { scroll-padding-top: calc(var(--topbar-height, 0px) + 12px); }
 .menu { display: flex; flex-wrap: wrap; gap: 4px; }
 .menu a {
   padding: 6px 12px; border-radius: 6px; text-decoration: none; color: var(--text, inherit);
