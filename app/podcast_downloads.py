@@ -47,7 +47,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app import diskspace, podcasts
+from app import diskspace, podcasts, settings
 from app.db import PodcastEpisode, PodcastShow, utcnow
 
 log = logging.getLogger(__name__)
@@ -171,6 +171,27 @@ def line(session: Session) -> list[PodcastEpisode]:
         .order_by(PodcastEpisode.download_status != DOWNLOADING, *in_line())))
 
 
+PAUSE_SETTING = "podcast_downloads_paused"
+
+
+def owner_paused(session: Session) -> bool:
+    """Has the owner paused downloading (everything, until Resume)?"""
+    return settings.get(session, PAUSE_SETTING) == "1"
+
+
+def pause(session: Session) -> None:
+    """Pause all downloading: the line stays as it is (new episodes a check
+    finds still join its front), nothing downloads until ``resume``. The
+    episode downloading stops and goes back to the front of its place."""
+    settings.put(session, PAUSE_SETTING, "1")
+    for e in session.scalars(select(PodcastEpisode).where(PodcastEpisode.download_status == DOWNLOADING)):
+        e.download_status, e.download_progress = WAITING, None
+
+
+def resume(session: Session) -> None:
+    settings.put(session, PAUSE_SETTING, None)
+
+
 def names(shows: list[str]) -> str:
     """"A", "A and B", "A, B and 2 other shows"."""
     if len(shows) <= 2:
@@ -187,8 +208,11 @@ def show_situation(session: Session, show: PodcastShow) -> dict:
     everything = line(session)
     busy = [e for e in everything if e.show_id == show.id]
     if not busy:
+        # Kept in full, but some aren't downloaded or on their way: stopped.
+        left = [e for e in show.episodes if e.audio_url and e.download_status is None] if show.keep == "all" else []
         return {"busy": [], "now": None, "ahead": 0, "ahead_names": "", "ahead_show": None, "next": None,
-                "waiting_bytes": 0, "paused": None}
+                "waiting_bytes": 0, "paused": None, "owner_paused": False,
+                "stopped": len(left), "stopped_bytes": sum(guessed_bytes(e) for e in left)}
     first = everything.index(busy[0])
     before = everything[:first]
     whose = list(dict.fromkeys(e.show.title for e in before))
@@ -196,7 +220,7 @@ def show_situation(session: Session, show: PodcastShow) -> dict:
     return {"busy": busy, "now": now, "ahead": len(before), "ahead_names": names(whose),
             "ahead_show": before[0].show_id if before else None,
             "waiting_bytes": sum(guessed_bytes(e) for e in busy if e is not now),
-            "next": busy[0], "paused": paused}
+            "next": busy[0], "paused": paused, "owner_paused": owner_paused(session), "stopped": 0}
 
 
 def overall(session: Session) -> dict:
@@ -207,10 +231,11 @@ def overall(session: Session) -> dict:
     waiting = [e for e in everything if e is not now]
     if now is not None:
         now.show                     # (loaded now: the page names it)
-    states = {}
+    states, held = {}, owner_paused(session)
     for e in everything:
-        states.setdefault(e.show_id, "downloading" if e is now else "waiting")
-    return {"busy": everything, "now": now, "waiting": len(waiting),
+        states.setdefault(e.show_id, "paused" if held else "downloading" if e is now else "waiting")
+    return {"busy": everything, "now": now, "waiting": len(waiting), "owner_paused": owner_paused(session),
+            "new_waiting": sum(1 for e in waiting if e.front),
             "waiting_shows": len({e.show_id for e in waiting}),
             "waiting_bytes": sum(guessed_bytes(e) for e in waiting), "states": states,
             "paused": paused if everything else None}
@@ -277,6 +302,8 @@ def _claim(engine: Engine, podcasts_dir: Path) -> int | None:
     (``paused``) when the disk is nearly full."""
     global paused
     with _CLAIM, Session(engine) as session:
+        if owner_paused(session):
+            return None
         episode = session.scalars(
             select(PodcastEpisode).where(PodcastEpisode.download_status == WAITING)
             .order_by(*in_line()).limit(1)).first()

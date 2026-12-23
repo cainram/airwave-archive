@@ -5,7 +5,14 @@
 <div id="podcasts-overall" class="notice podcast-downloads" role="status"
      hx-get="/podcasts/downloads" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML">
   <div class="podcast-downloads-text">
-    {% if paused %}
+    {% if owner_paused %}
+    {% set others = waiting - new_waiting %}
+    <p><strong>Downloading is paused.</strong>
+      {% if new_waiting %}{{ "1 new episode" if new_waiting == 1 else new_waiting ~ " new episodes" }}{% if others %} and
+      {{ others }} other{{ "" if others == 1 else "s" }}{% endif %}{% else %}{{ "1 episode" if waiting == 1 else waiting ~ " episodes" }}{% endif %}
+      waiting from {{ "1 show" if waiting_shows == 1 else waiting_shows ~ " shows" }} (about {{ waiting_bytes | room }}).</p>
+    <p class="muted small">New episodes keep joining the front of the line, and go first when you resume.</p>
+    {% elif paused %}
     <p><strong>Downloading is paused:</strong> {{ paused }}</p>
     {% elif now %}
     <p><strong>Downloading “{{ now.title }}”</strong> from {{ now.show.title }}
@@ -14,11 +21,16 @@
     {% else %}
     <p><strong>Getting ready to download…</strong></p>
     {% endif %}
-    {% if waiting %}<p class="muted small">{{ "1 episode" if waiting == 1 else waiting ~ " episodes" }} waiting
+    {% if waiting and not owner_paused %}<p class="muted small">{{ "1 episode" if waiting == 1 else waiting ~ " episodes" }} waiting
       from {{ "1 show" if waiting_shows == 1 else waiting_shows ~ " shows" }} (about {{ waiting_bytes | room }}),
       one at a time.</p>{% endif %}
   </div>
-  {% if now %}<a class="button" href="/podcasts/shows/{{ now.show_id }}">Go to the show</a>{% endif %}
+  <div class="form-buttons">
+    {% if now %}<a class="button" href="/podcasts/shows/{{ now.show_id }}">Go to the show</a>{% endif %}
+    <form method="post" action="/podcasts/downloads/{{ 'resume' if owner_paused else 'pause' }}">
+      <button class="button{% if owner_paused %} primary{% endif %}" type="submit">{{ "Resume downloading" if owner_paused else "Pause downloading" }}</button>
+    </form>
+  </div>
 </div>
 {% elif polled %}
 <div id="podcasts-overall" class="notice success" role="status">All downloads finished.</div>

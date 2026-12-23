@@ -990,3 +990,5 @@ pre.command { white-space: pre-wrap; word-break: break-all; padding: 8px 10px; b
 .disk-warning p { margin: 0 0 .5rem; }
 .disk-warning .form-buttons { margin: 0; align-items: center; }
 .disk-warning .form-buttons form { display: inline; margin: 0; }
+.podcast-downloads .form-buttons { margin-top: 0; flex-wrap: wrap; justify-content: flex-end; }
+.podcast-downloads .form-buttons form { margin: 0; }

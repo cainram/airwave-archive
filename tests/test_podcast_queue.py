@@ -76,3 +76,55 @@ def test_the_home_box_keeps_up(client):
     box = client.get("/podcasts/downloads").text
     assert "All downloads finished." in box and "every 2s" not in box
     assert f'<span id="show-state-{client.show_id}" class="tile-genres small" hx-swap-oob="outerHTML"></span>' in box
+
+
+def test_pausing_holds_everything_and_new_episodes_still_go_first(client):
+    other = add_other(client)
+    client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"})
+    with Session(client.engine) as session:
+        session.scalar(select(PodcastEpisode).where(PodcastEpisode.guid == "ep-2")).download_status = "downloading"
+        session.commit()
+    home = text(client.get("/podcasts").text)
+    assert "Pause downloading" in home
+    client.post("/podcasts/downloads/pause", data={"back": "/podcasts"})
+    assert episodes(client)["ep-2"].download_status == "waiting"          # stopped, back in its place
+    assert downloads.download_next(client.engine, client.box) is False      # nothing downloads
+    with Session(client.engine) as session:                                 # a check finds a new one
+        downloads.queue([session.scalar(select(PodcastEpisode).where(PodcastEpisode.guid == "b-2"))], front=True)
+        session.commit()
+    home = client.get("/podcasts").text
+    assert "Downloading is paused. 1 new episode and 2 others waiting from 2 shows" in text(home)
+    assert "Resume downloading" in home and ">Downloads paused</span>" in home
+    show = text(client.get(f"/podcasts/shows/{client.show_id}").text)
+    assert "Downloading is paused. 2 episodes of this show waiting" in show and "Resume downloading" in show
+    client.post("/podcasts/downloads/resume", data={"back": "/podcasts"})
+    assert order(client)[0] == "b-2"
+    run_downloads(client)
+    assert all(episodes(client)[g].download_status == "done" for g in ("b-2", "ep-2", "ep-1"))
+
+
+def test_a_stopped_show_offers_to_carry_on(client):
+    client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"})
+    client.post(f"/podcasts/shows/{client.show_id}/stop-downloads")
+    page = text(client.get(f"/podcasts/shows/{client.show_id}").text)
+    assert "Stopped. 2 episodes aren't downloaded yet" in page and "at the end of the line" in page
+    client.post(f"/podcasts/shows/{client.show_id}/download-all")
+    assert order(client) == ["ep-2", "ep-1"]
+
+
+def test_the_count_of_downloaded_episodes(client):
+    page = text(client.get(f"/podcasts/shows/{client.show_id}").text)
+    assert "downloaded" not in page.split("Checked")[0][-60:]                # nothing yet: not said
+    first = episodes(client)["ep-1"]
+    client.post(f"/podcasts/episodes/{first.id}/download")
+    run_downloads(client)
+    assert "1 of 2 downloaded (" in text(client.get(f"/podcasts/shows/{client.show_id}").text)
+    client.post(f"/podcasts/shows/{client.show_id}/download-all")
+    run_downloads(client)
+    assert "All 2 downloaded (" in text(client.get(f"/podcasts/shows/{client.show_id}").text)
+    with Session(client.engine) as session:                                 # the feed drops one
+        session.scalar(select(PodcastEpisode).where(PodcastEpisode.guid == "ep-1")).in_feed = False
+        session.commit()
+    page = text(client.get(f"/podcasts/shows/{client.show_id}").text)
+    assert "1 of 1 downloaded, plus 1 the feed no longer lists (" not in page
+    assert "All 1 downloaded, plus 1 the feed no longer lists (" in page

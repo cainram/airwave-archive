@@ -1,0 +1,11 @@
+{# How many of the show's episodes are downloaded (the show page's details
+   line; it keeps up as downloads finish). "Of N" counts what the feed lists
+   now, with audio; ones downloaded before the feed dropped them are added
+   on, so nothing kept seems to vanish. #}
+{% set c = counts %}
+<span id="podcast-counts"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  {%- if c.done or c.gone_done or c.failed -%}
+  {%- if c.done == c.listed and c.listed %}All {{ c.listed }} downloaded{% else %}{{ c.done }} of {{ c.listed }} downloaded{% endif -%}
+  {%- if c.gone_done %}, plus {{ c.gone_done }} the feed no longer lists{% endif %} ({{ c.bytes | size }})
+  {%- if c.failed %} · {{ c.failed }} couldn't be downloaded{% endif %} · {% endif -%}
+</span>

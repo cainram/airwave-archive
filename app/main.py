@@ -845,6 +845,19 @@ def podcasts_home(request: Request, removed: str = ""):
                                                   **everything})
 
 
+@app.post("/podcasts/downloads/{action}", response_class=HTMLResponse)
+def podcasts_pause(request: Request, action: str, back: str = Form("/podcasts")):
+    """Pause all downloading (the line stays; nothing downloads until
+    Resume), or resume it."""
+    if action not in ("pause", "resume"):
+        raise HTTPException(status_code=404, detail="No such action")
+    with Session(get_engine()) as session:
+        (podcast_downloads.pause if action == "pause" else podcast_downloads.resume)(session)
+        session.commit()
+    podcast_downloads.wake()
+    return go_to(request, safe_back(back))
+
+
 @app.get("/podcasts/downloads", response_class=HTMLResponse)
 def podcasts_downloads_box(request: Request):
     """The Podcasts home page's downloads box (every 2 seconds while
@@ -893,7 +906,20 @@ def get_show(session: Session, show_id: int) -> PodcastShow:
 
 def podcast_downloads_status(session: Session, show: PodcastShow) -> dict:
     """What the show page's downloads box shows."""
-    return {"show": show, **podcast_downloads.show_situation(session, show)}
+    return {"show": show, **podcast_downloads.show_situation(session, show),
+            "counts": podcast_counts(podcasts.episodes_of(session, show))}
+
+
+def podcast_counts(episodes) -> dict:
+    """How many of a show's episodes are downloaded, for its details line:
+    of those the feed lists now (with audio), plus any downloaded before
+    the feed dropped them, and any that couldn't be downloaded."""
+    done = [e for e in episodes if e.download_status == podcast_downloads.DONE]
+    return {"listed": sum(1 for e in episodes if e.in_feed and e.audio_url),
+            "done": sum(1 for e in done if e.in_feed),
+            "gone_done": sum(1 for e in done if not e.in_feed),
+            "failed": sum(1 for e in episodes if e.download_status == podcast_downloads.FAILED),
+            "bytes": sum(e.file_bytes or 0 for e in done)}
 
 
 @app.get("/podcasts/shows/{show_id}", response_class=HTMLResponse)
@@ -941,7 +967,7 @@ def podcast_show_downloads(request: Request, show_id: int, watch: str = ""):
                    if (e.id in watched and e.id not in busy_ids) or e is status["now"]]
         session.expunge_all()
     return templates.TemplateResponse(request, "_podcast_downloads.html", {
-        **status, "changed": changed, "mobile": False,
+        **status, "changed": changed, "mobile": False, "send_counts": True,
         "finished": len(watched) if watched and not status["busy"] else 0})
 
 
@@ -1016,7 +1042,7 @@ def podcast_episode_action(request: Request, episode_id: int, action: str):
     row = templates.get_template("_podcast_episode.html").render(
         {"e": episode, "show": show, "mobile": False, "request": request})
     box = templates.get_template("_podcast_downloads.html").render(
-        {**status, "oob": True, "finished": 0, "request": request})
+        {**status, "oob": True, "finished": 0, "send_counts": True, "request": request})
     return HTMLResponse(row + box)
 
 

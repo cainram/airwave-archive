@@ -1,3 +1,3 @@
 <span id="show-state-{{ show_id }}" class="tile-genres small{% if state == 'downloading' %} tile-busy{% endif %}"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
-  {%- if state == "downloading" %}Downloading{% elif state == "waiting" %}Waiting to download{% endif -%}
+  {%- if state == "downloading" %}Downloading{% elif state == "waiting" %}Waiting to download{% elif state == "paused" %}Downloads paused{% endif -%}
 </span>

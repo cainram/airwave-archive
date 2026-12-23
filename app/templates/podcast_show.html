@@ -55,8 +55,7 @@ cd ~/airwave-archive && git pull && docker compose up -d --build</pre>
     {% endif %}
     <p class="muted small">
       {%- if show.keep == "all" %}Keeping every episode{% elif show.keep == "new" %}Keeping new episodes{% endif -%}
-      {%- if done %}{% if show.keep %} · {% endif %}{{ done }} downloaded ({{ done_bytes | size }}){% endif -%}
-      {%- if show.keep or done %} · {% endif %}Checked {{ show.checked_at | ago }}
+      {%- if show.keep %} · {% endif %}{% include "_podcast_counts.html" %}Checked {{ show.checked_at | ago }}
       {%- if next_check %}, next {{ next_check | from_now }}{% endif %}{% if show.link %} ·
       <a href="{{ show.link }}" target="_blank" rel="noopener noreferrer">The show's web site</a>{% endif %}</p>
   </div>

@@ -8,7 +8,10 @@
      hx-vals='{"watch": "{{ busy | map(attribute="id") | join(",") }}"}'{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
   <div class="podcast-downloads-text">
     {% set n = busy | length %}
-    {% if paused %}
+    {% if owner_paused %}
+    <p><strong>Downloading is paused.</strong> {{ "1 episode" if n == 1 else n ~ " episodes" }} of this show
+      waiting (about {{ waiting_bytes | room }}).</p>
+    {% elif paused %}
     <p><strong>Downloading is paused:</strong> {{ paused }} {{ n }} episode{{ " is" if n == 1 else "s are" }}
       waiting.</p>
     {% elif now %}
@@ -27,11 +30,29 @@
     <p><strong>Getting ready to download “{{ next.title }}”…</strong></p>
     {% endif %}
   </div>
-  {% if ahead and not now and ahead_show %}
+  <div class="form-buttons">
+  {% if owner_paused %}
+  <form method="post" action="/podcasts/downloads/resume">
+    <input type="hidden" name="back" value="/podcasts/shows/{{ show.id }}">
+    <button class="button primary" type="submit">Resume downloading</button>
+  </form>
+  {% elif ahead and not now and ahead_show %}
   <a class="button" href="/podcasts/shows/{{ ahead_show }}">See what's downloading</a>
   {% endif %}
   <form method="post" action="/podcasts/shows/{{ show.id }}/stop-downloads">
     <button class="button" type="submit">Stop downloading</button>
+  </form>
+  </div>
+</div>
+{% elif stopped %}
+<div id="podcast-downloads" class="notice podcast-downloads" role="status"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  <div class="podcast-downloads-text">
+    <p><strong>Stopped.</strong> {{ "1 episode isn't" if stopped == 1 else stopped ~ " episodes aren't" }}
+      downloaded yet (about {{ stopped_bytes | room }}).</p>
+    <p class="muted small">Downloading {{ "it puts it" if stopped == 1 else "them puts them" }} at the end of the line.</p>
+  </div>
+  <form method="post" action="/podcasts/shows/{{ show.id }}/download-all">
+    <button class="button" type="submit">Download {{ "it" if stopped == 1 else "them" }}</button>
   </form>
 </div>
 {% elif finished %}
@@ -40,4 +61,5 @@
 {% else %}
 <div id="podcast-downloads" hidden{% if oob %} hx-swap-oob="outerHTML"{% endif %}></div>
 {% endif %}
+{% if send_counts %}{% with oob = true %}{% include "_podcast_counts.html" %}{% endwith %}{% endif %}
 {% for e in changed or [] %}{% with oob = true %}{% include "_podcast_episode.html" %}{% endwith %}{% endfor %}

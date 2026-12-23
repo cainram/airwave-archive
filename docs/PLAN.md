@@ -2199,6 +2199,20 @@ Each step is something to see and try on its own, on a branch with a
      Waiting to download tags on the tiles, all keeping up by themselves.
      No time estimate (owner: with many servers involved it would only
      frustrate).
+   - *Pause, Stopped and the count (2026-12-23, same pull request):*
+     **Pause downloading** / **Resume downloading** on the Podcasts home
+     page's box (a setting, `podcast_downloads_paused`, so it lasts
+     through restarts): pause means pause, new episodes included, but new
+     ones still join the front of the line and go first on Resume (owner's
+     choice). The episode downloading goes back to its place. Each show's
+     box says it's paused, with Resume; tiles say "Downloads paused". A
+     show kept in full whose episodes were stopped says "Stopped. N
+     episodes aren't downloaded yet (about X GB)" with **Download them**
+     (they join the end of the line). The details line says "27 of 329
+     downloaded (1.4 GB)": of the episodes the feed lists now with audio,
+     "plus N the feed no longer lists" for ones kept after a feed dropped
+     them, "· N couldn't be downloaded" when some failed, "All 329
+     downloaded" when done; it keeps up as downloads finish.
 
 Radio's own open items (messy tags above) shouldn't stall meanwhile.
 
