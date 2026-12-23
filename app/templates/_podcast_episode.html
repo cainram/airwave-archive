@@ -1,15 +1,21 @@
 {#- One episode in a show's list (`e`, of `show`). Its own piece so it can
     be swapped on its own: after its buttons are pressed, and as its
-    download goes (the downloads box sends it along, `oob`). -#}
+    download goes (the downloads box sends it along, `oob`). In search
+    results (`searching`) it names its show, links to its place on the
+    show's page, and asks for itself again while it's downloading. -#}
 {% set place = e.listening %}
-<li class="podcast-episode" id="episode-{{ e.id }}"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+<li class="podcast-episode" id="episode-{{ e.id }}"{% if oob %} hx-swap-oob="outerHTML"{% endif %}
+    {%- if searching and e.download_status in ("waiting", "downloading") %} hx-get="/podcasts/episodes/{{ e.id }}/row"
+    hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{% endif %}>
   {% if e.download_status == "done" %}
   {% include "_podcast_play.html" %}
   {% else %}<span class="play-space" aria-hidden="true"></span>{% endif %}
   <div class="podcast-episode-body">
     <div class="podcast-episode-head">
-      <span class="title">{{ e.title }}</span>
+      {% if searching %}<a class="title" href="/podcasts/shows/{{ show.id }}#episode-{{ e.id }}">{{ e.title }}</a>
+      {% else %}<span class="title">{{ e.title }}</span>{% endif %}
       <span class="muted small">
+        {%- if searching %}{{ show.title }} · {% endif -%}
         {%- if e.published_at %}{{ e.published_at | added_date }}{% else %}Date unknown{% endif -%}
         {%- if e.duration_seconds %} · {{ e.duration_seconds | duration }}{% endif -%}
         {%- if e.season %} · Season {{ e.season }}{% endif -%}
@@ -22,7 +28,8 @@
     </div>
     {% if not mobile %}
     {# The buttons swap just this episode (htmx); without htmx they post as usual. #}
-    <div class="podcast-episode-state small" hx-target="#episode-{{ e.id }}" hx-swap="outerHTML">
+    <div class="podcast-episode-state small" hx-target="#episode-{{ e.id }}" hx-swap="outerHTML"
+         {%- if searching %} hx-vals='{"where": "search"}'{% endif %}>
       {% if e.download_status == "waiting" %}
         <span class="muted">Waiting to download…</span>
         <form method="post" action="/podcasts/episodes/{{ e.id }}/cancel" hx-post="/podcasts/episodes/{{ e.id }}/cancel">

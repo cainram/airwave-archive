@@ -572,3 +572,58 @@ def dismiss(session: Session, episode: PodcastEpisode) -> None:
         session.add(row)
         episode.listening = row
     row.dismissed = True
+
+
+# ------------------------------------------------------------- searching
+
+SEARCH_LIMIT = 100      # episodes shown at most (the newest that match)
+
+
+@dataclass
+class Found:
+    shows: list[PodcastShow]
+    episodes: list[PodcastEpisode]   # the newest that match, at most SEARCH_LIMIT
+    total: int                       # how many episodes match in all
+
+    def __bool__(self) -> bool:
+        return bool(self.shows or self.episodes)
+
+
+def search(session: Session, typed: str, limit: int = SEARCH_LIMIT) -> Found:
+    """Podcasts' own search (as audiobooks' is theirs): shows whose name,
+    host or description match, and episodes whose title or show notes do
+    (with their show's name, so "why files dragons" finds it). Every word
+    must match, in any order, and a word can be cut short. A show's name
+    alone finds the show, not all its episodes."""
+    from app.audiobooks import _folded, search_words
+    words = search_words(typed)
+    if not words:
+        return Found([], [], 0)
+    every_show = {s.id: s for s in session.scalars(select(PodcastShow))}
+    show_text = {i: _folded(" ".join(t for t in (s.title, s.author) if t)) for i, s in every_show.items()}
+
+    def matches(*texts) -> bool:
+        found = " ".join(texts)
+        return all(w in found for w in words)
+
+    def episode_matches(show_id, title, notes) -> bool:
+        # Every word in the show's name or the episode, but not all of them
+        # in the show's name (that finds the show itself; its episodes
+        # often name it in their notes, and would all come along).
+        name = show_text.get(show_id, "")
+        if matches(name):
+            return False
+        return matches(name, _folded(title or "") + " " + _folded(notes or ""))
+
+    found_shows = [s for i, s in every_show.items()
+                   if matches(show_text[i], _folded(s.description or ""))]
+    found_shows.sort(key=lambda s: re.sub(r"^the\s+", "", s.title.casefold()))
+    ids = [i for i, show_id, title, notes in session.execute(
+               select(PodcastEpisode.id, PodcastEpisode.show_id, PodcastEpisode.title,
+                      PodcastEpisode.description)
+               .order_by(PodcastEpisode.published_at.is_(None), PodcastEpisode.published_at.desc(),
+                         PodcastEpisode.id.desc()))
+           if episode_matches(show_id, title, notes)]
+    shown = ids[:limit]
+    rows = {e.id: e for e in session.scalars(select(PodcastEpisode).where(PodcastEpisode.id.in_(shown)))}
+    return Found(found_shows, [rows[i] for i in shown if i in rows], len(ids))

@@ -1,0 +1,48 @@
+{% extends layout %}
+{% from "_art.html" import picture %}
+{#- Podcasts' search (podcasts.search): shows, then episodes by their
+    titles and show notes, newest first. Radio and audiobooks have their
+    own. -#}
+{% block title %}{% if q %}“{{ q }}” · {% endif %}Search · Podcasts · Airwave Archive{% endblock %}
+{% block content %}
+<h1>Search podcasts</h1>
+<form class="search-page-form" action="/podcasts/search" method="get" role="search">
+  <input type="search" name="q" value="{{ q }}" aria-label="Search for"
+         placeholder="A show, an episode’s title, words from its show notes…" autofocus>
+  <button class="button primary" type="submit">Search</button>
+</form>
+
+{% if not q %}
+<p class="muted">Type a few words: a show’s name or host, an episode’s title, or words from its
+  show notes. Every word must match, in any order, and the end of a word can be left off
+  (“dino” finds dinosaurs). Episodes the app hasn’t downloaded are found too.</p>
+{% elif not found %}
+<div class="notice">Nothing found for <strong>{{ q }}</strong>. Try fewer words, or shorter ones.</div>
+{% else %}
+{% if found.shows %}
+<h2>Shows</h2>
+<ul class="tiles tiles-small">
+  {% for show in found.shows %}
+  <li>
+    <a class="tile" href="/podcasts/shows/{{ show.id }}">
+      {{ picture(show.art_hash, show.title) }}
+      <span class="tile-name">{{ show.title }}</span>
+      {% if show.author %}<span class="muted small">{{ show.author }}</span>{% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if found.episodes %}
+<h2>Episodes <span class="muted small">({{ found.total }})</span></h2>
+{% if found.total > found.episodes | length %}
+<p class="muted small">Showing the newest {{ found.episodes | length }}. Add a word or two to narrow it down.</p>
+{% endif %}
+<ul class="podcast-episodes">
+  {% for e in found.episodes %}
+  {% with show = e.show, searching = true %}{% include "_podcast_episode.html" %}{% endwith %}
+  {% endfor %}
+</ul>
+{% endif %}
+{% endif %}
+{% endblock %}
