@@ -215,6 +215,11 @@ These come from the plan and should not be changed without the owner's OK:
 - `app/otrr.py`: reads the details Old Time Radio Researchers' sets pack
   into their tags (series, date, episode number, title, stars, AFRS,
   notes), for the inbox
+- `app/inbox_checks.py`: second looks at radio's waiting files, which
+  the inbox page points out (never changes by itself): a batch whose
+  series and title came out the wrong way round (offered as one "Swap"
+  button), and air dates that break a series' line of episode numbers
+  (a note on the card, for the owner's judgement)
 - `app/grouping.py`: suggested groups (files that look like parts of
   one broadcast, by name), approving them, and remembering dismissed ones
 - `app/listening.py`: continue listening (where playback stopped in each

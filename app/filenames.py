@@ -351,6 +351,8 @@ def take_number_off(title: str | None) -> tuple[str | None, str | None]:
                 else text[:match.start()].rstrip(TITLE_END_JUNK))
         if number and rest:
             return number, rest
+        if rest and len(digits) > 1:   # "(000)": an audition or pilot, with no number
+            return None, rest
     return None, title
 
 
