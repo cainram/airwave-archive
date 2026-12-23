@@ -123,12 +123,12 @@ def test_a_feed_that_stops_working_is_counted(client, tmp_path):
     assert s.check_failures == 3 and s.failing_since is not None
     page = text(client.get(f"/podcasts/shows/{client.show_id}").text)
     assert "The show's feed hasn't worked since" in page and "3 checks in a row" in page
-    assert "Feed not working" in client.get("/podcasts").text
+    assert "Feed not working" in client.get("/podcasts/shows").text
     assert len(episodes(client)) == 2                                   # everything stays
     client.pages[URL] = (feed(*TWO), "application/rss+xml")
     client.post(f"/podcasts/shows/{client.show_id}/check")
     assert show(client).check_failures == 0 and show(client).failing_since is None
-    assert "Feed not working" not in client.get("/podcasts").text
+    assert "Feed not working" not in client.get("/podcasts/shows").text
 
 
 def test_a_feed_that_says_it_moved_is_followed(client):

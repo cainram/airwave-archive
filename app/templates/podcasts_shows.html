@@ -1,0 +1,31 @@
+{% extends layout %}
+{% block title %}Shows · Podcasts · Airwave Archive{% endblock %}
+{% block content %}
+{# Podcasts' Shows page: every show subscribed to, as tiles, and "Add a
+   show". The downloads box keeps the tiles' Downloading / Waiting tags up
+   to date. #}
+{% from "_art.html" import picture %}
+<div class="label-row">
+  <h1>Shows</h1>
+  {% if rows and not mobile %}<a class="button primary" href="/podcasts/add">Add a show</a>{% endif %}
+</div>
+{% if removed %}<div class="notice" role="status">Unsubscribed from “{{ removed }}”.</div>{% endif %}
+{% if rows %}
+{% include "_podcasts_overall.html" %}
+<ul class="tiles">
+  {% for show, count in rows %}
+  <li>
+    <a class="tile" href="/podcasts/shows/{{ show.id }}">
+      {{ picture(show.art_hash, show.title) }}
+      <span class="tile-name">{{ show.title }}</span>
+      <span class="muted small">{{ count }} episode{{ "" if count == 1 else "s" }}</span>
+      {% if show.check_failures > 1 %}<span class="tile-genres small warning-text">Feed not working</span>{% endif %}
+      {% with show_id = show.id, state = states.get(show.id) %}{% include "_podcast_tile_state.html" %}{% endwith %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+{% include "_podcasts_empty.html" %}
+{% endif %}
+{% endblock %}

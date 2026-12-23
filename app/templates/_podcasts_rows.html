@@ -41,4 +41,8 @@
   </ul>
 </section>
 {% endif %}
+{% if not unfinished and not fresh %}
+<p class="muted">Nothing new or half-heard right now.</p>
+<p><a class="button" href="/podcasts/shows">See all shows</a></p>
+{% endif %}
 </div>

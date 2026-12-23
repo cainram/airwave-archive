@@ -62,7 +62,7 @@ def test_a_show_waiting_its_turn_says_so(client):
     assert "See what's downloading" in page and "Getting ready" not in page
     mine = text(client.get(f"/podcasts/shows/{client.show_id}").text)
     assert "Downloading “Second”" in mine and "Then 1 more from this show" in mine
-    home = client.get("/podcasts").text
+    home = client.get("/podcasts/shows").text
     assert "Downloading 1 episode" in text(home) and "“Second” · The Test Hour" in text(home)
     assert "3 episodes waiting from 2 shows" in text(home)
     assert ">Downloading</span>" in home and ">Waiting to download</span>" in home
@@ -70,10 +70,10 @@ def test_a_show_waiting_its_turn_says_so(client):
 
 def test_the_home_box_keeps_up(client):
     client.post(f"/podcasts/shows/{client.show_id}/keep", data={"keep": "all"})
-    box = client.get("/podcasts/downloads").text
+    box = client.get("/podcasts/downloads?page=shows").text
     assert 'hx-trigger="every 2s"' in box and f'id="show-state-{client.show_id}"' in box
     run_downloads(client)
-    box = client.get("/podcasts/downloads").text
+    box = client.get("/podcasts/downloads?page=shows").text
     assert "All downloads finished." in box and "every 2s" not in box
     assert f'<span id="show-state-{client.show_id}" class="tile-genres small" hx-swap-oob="outerHTML"></span>' in box
 
@@ -92,7 +92,7 @@ def test_pausing_holds_everything_and_new_episodes_still_go_first(client):
     with Session(client.engine) as session:                                 # a check finds a new one
         downloads.queue([session.scalar(select(PodcastEpisode).where(PodcastEpisode.guid == "b-2"))], front=True)
         session.commit()
-    home = client.get("/podcasts").text
+    home = client.get("/podcasts/shows").text
     assert "Downloading is paused. 1 new episode and 2 others waiting from 2 shows" in text(home)
     assert "Resume downloading" in home and ">Downloads paused</span>" in home
     show = text(client.get(f"/podcasts/shows/{client.show_id}").text)
@@ -140,7 +140,7 @@ def test_two_at_once_one_per_show(client):
     claimed = [downloads._claim(client.engine, client.box) for _ in range(3)]
     got = {e.guid for e in episodes(client).values() if e.download_status == "downloading"}
     assert claimed[2] is None and got == {"ep-2", "b-2"}            # 2 at once, one from each show
-    home = client.get("/podcasts").text
+    home = client.get("/podcasts/shows").text
     assert "Downloading 2 episodes at once" in text(home)
     assert "“Second” · The Test Hour" in text(home) and "“Other 2” · Other Show" in text(home)
     assert text(home).count(">Downloading</span>") == 0 and home.count(">Downloading</span>") == 2

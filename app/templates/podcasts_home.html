@@ -1,40 +1,13 @@
 {% extends layout %}
 {% block title %}Podcasts · Airwave Archive{% endblock %}
 {% block content %}
-{# Podcasts' home page: Continue listening, New episodes, what's
-   downloading, and the shows subscribed to. #}
-{% from "_art.html" import picture %}
-<div class="label-row">
-  <h1>Podcasts</h1>
-  {% if rows and not mobile %}<a class="button primary" href="/podcasts/add">Add a show</a>{% endif %}
-</div>
-{% if removed %}<div class="notice" role="status">Unsubscribed from “{{ removed }}”.</div>{% endif %}
-{% if rows %}
+{# Podcasts' home page: Continue listening, New episodes and what's
+   downloading. The shows themselves are on the Shows page. #}
+<h1>Podcasts</h1>
+{% if any_shows %}
 {% include "_podcasts_rows.html" %}
 {% include "_podcasts_overall.html" %}
-<h2>Shows</h2>
-<ul class="tiles">
-  {% for show, count in rows %}
-  <li>
-    <a class="tile" href="/podcasts/shows/{{ show.id }}">
-      {{ picture(show.art_hash, show.title) }}
-      <span class="tile-name">{{ show.title }}</span>
-      <span class="muted small">{{ count }} episode{{ "" if count == 1 else "s" }}</span>
-      {% if show.check_failures > 1 %}<span class="tile-genres small warning-text">Feed not working</span>{% endif %}
-      {% with show_id = show.id, state = states.get(show.id) %}{% include "_podcast_tile_state.html" %}{% endwith %}
-    </a>
-  </li>
-  {% endfor %}
-</ul>
-{% elif mobile %}
-<div class="notice">No podcasts yet.</div>
 {% else %}
-<div class="notice">
-  <p><strong>No podcasts yet.</strong> Subscribe to a show by pasting its feed address. The app keeps
-    its own copy of what the show has published, so it stays here even if the show disappears.</p>
-</div>
-<p><a class="button primary" href="/podcasts/add">Add a show</a></p>
-<p class="muted small">Switch between radio, audiobooks and podcasts with the drop-down at the top.
-  The order it lists them in is set in <a href="/settings">Settings</a>.</p>
+{% include "_podcasts_empty.html" %}
 {% endif %}
 {% endblock %}
