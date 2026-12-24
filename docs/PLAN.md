@@ -2315,6 +2315,19 @@ Each step is something to see and try on its own, on a branch with a
      with its own downloads box keeping the tiles' tags up to date). A
      show's page goes back to "← All shows", and unsubscribing lands
      there. Before any show is added, both pages say how to add one.
+   - *Finding a show by name (owner, 2026-12-24; no database change):*
+     **Add a show** starts with "Find it by name": Search asks Apple's
+     podcast directory (free, no account or key; only when pressed,
+     `podcasts.search_directory`), and lists up to 25 shows with a feed
+     address: picture (loaded by the browser from Apple), name, host,
+     genre, episode count, latest episode, and **Subscribe** (the same as
+     pasting its feed), or **Subscribed** for one already kept. Pasting a
+     feed's address stays below. Tried for real: about 0.2 s a search.
+   - *Next: Podcast Index too (owner: "I DEFINITELY want podcast index as
+     well"):* the open directory, which lists independent and old shows
+     Apple doesn't. It needs a free account's key and secret, entered in
+     Settings (never in the code, which is public); searching both
+     directories once a key is there.
    - *Maybe someday (owner: "I don't know if I'll ever want that"):* a
      feed mixing several shows, or of hand-picked episodes.
 

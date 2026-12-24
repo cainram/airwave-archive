@@ -8,7 +8,9 @@ Downloading is app/podcast_downloads.py.
 
 The owner may paste the feed's address, an Apple Podcasts page's address
 (the app asks Apple's lookup for the feed's address), or the show's web
-site (whose page usually names its feed).
+site (whose page usually names its feed). Or they search for the show by
+name: ``search_directory`` asks Apple's podcast directory, only when they
+press Search, and each show found carries its feed's address.
 
 **Feeds that move:** a feed that says it has moved (``<itunes:new-feed-url>``)
 or whose address sends the app on for good (a "permanent redirect", 301 or
@@ -34,7 +36,7 @@ from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -343,6 +345,69 @@ def find_feed(address: str) -> tuple[str, FoundShow]:
         address = urljoin(final, finder.found)
         data, kind, final, moved = _get_moved(address, MAX_FEED_BYTES)
     return (final if moved else address), parse_feed(data)
+
+
+DIRECTORY_LIMIT = 25    # shows a directory search lists at most
+
+
+@dataclass
+class DirectoryShow:
+    """A show a podcast directory found: enough to choose it and subscribe."""
+    name: str
+    feed_url: str
+    host: str | None = None
+    episodes: int | None = None
+    latest: datetime | None = None          # its newest episode, as the directory says
+    genre: str | None = None
+    picture_url: str | None = None          # the directory's small picture (the browser loads it)
+    page_url: str | None = None             # the show's page in the directory
+    directory: str = "Apple Podcasts"
+
+
+def _directory_date(text) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00")) if text else None
+    except ValueError:
+        return None
+
+
+def search_directory(typed: str, limit: int = DIRECTORY_LIMIT) -> list[DirectoryShow]:
+    """Shows whose name (or host) matches what was typed, from Apple's
+    podcast directory: free, with no account or key. Only shows with a feed
+    address are listed (Apple-only shows have none). Raises CantFetch with
+    a plain reason."""
+    typed = " ".join(typed.split())
+    if not typed:
+        return []
+    query = urlencode({"media": "podcast", "entity": "podcast", "limit": limit, "term": typed})
+    try:
+        data, _kind, _final = _get(f"https://itunes.apple.com/search?{query}", PAGE_BYTES)
+    except CantFetch as error:
+        raise CantFetch(f"Apple's podcast directory couldn't be searched. {error}") from None
+    try:
+        results = json.loads(data).get("results") or []
+    except (ValueError, AttributeError):
+        raise CantFetch("Apple's podcast directory gave an answer the app couldn't read. "
+                        "Try again in a moment.") from None
+    found, seen = [], set()
+    for r in results:
+        if not isinstance(r, dict):
+            continue
+        feed, name = (r.get("feedUrl") or "").strip(), (r.get("collectionName") or "").strip()
+        if not feed or not name or feed in seen:
+            continue
+        seen.add(feed)
+        count = r.get("trackCount")
+        host = (r.get("artistName") or "").strip() or None
+        found.append(DirectoryShow(
+            name=name, feed_url=feed,
+            host=None if host == name else host,
+            episodes=count if isinstance(count, int) and count > 0 else None,
+            latest=_directory_date(r.get("releaseDate")),
+            genre=(r.get("primaryGenreName") or "").strip() or None,
+            picture_url=r.get("artworkUrl100") or r.get("artworkUrl60"),
+            page_url=r.get("collectionViewUrl")))
+    return found
 
 
 # ------------------------------------------------------------------ the database
