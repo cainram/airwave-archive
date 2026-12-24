@@ -274,7 +274,9 @@ These come from the plan and should not be changed without the owner's OK:
 - `app/podcasts.py`: podcasts (step 1, subscribing and looking):
   finding a show's feed from what was pasted (its feed address, an Apple
   Podcasts page, or the show's site), finding a show by name in Apple's
-  podcast directory (`search_directory`, the Add a show page's Search), reading the feed (RSS, iTunes
+  podcast directory (`search_directory`) and Podcast Index's (`search_index`,
+  with the key and secret from Settings), both at once (`find_shows`, the
+  Add a show page's Search), reading the feed (RSS, iTunes
   tags; descriptions as plain text; dates as the feed gives them, never
   guessed), keeping shows and episodes (`podcast_shows`,
   `podcast_episodes`; episodes dropped from a feed are kept), checking

@@ -1,11 +1,13 @@
 {% extends layout %}
 {% block title %}Add a show · Airwave Archive{% endblock %}
 {% block content %}
-{# Add a show: find it by name in Apple's podcast directory (the app asks
-   only when Search is pressed), or paste its feed's address. #}
+{# Add a show: find it by name in the podcast directories (Apple's, and
+   Podcast Index once Settings has its key; the app asks only when Search
+   is pressed), or paste its feed's address. #}
 <nav class="back"><a class="button" href="/podcasts/shows">← All shows</a></nav>
 <h1>Add a show</h1>
 {% if problem %}<div class="notice error" role="alert">{{ problem }}</div>{% endif %}
+{% for p in problems %}<div class="notice error" role="alert">{{ p }}</div>{% endfor %}
 
 <h2>Find it by name</h2>
 <form class="search-page-form" method="get" action="/podcasts/add" role="search">
@@ -16,7 +18,7 @@
 </form>
 {% if found is not none %}
 {% if found %}
-<p class="muted small">{{ found | length }} show{{ "" if found | length == 1 else "s" }} found in Apple Podcasts' directory
+<p class="muted small">{{ found | length }} show{{ "" if found | length == 1 else "s" }} found in {{ asked | join(" and ") }}
   for “{{ find }}”.</p>
 <ul class="results directory-results">
   {% for d in found %}
@@ -44,9 +46,9 @@
   </li>
   {% endfor %}
 </ul>
-{% elif not problem %}
-<div class="notice">Apple Podcasts' directory has no show called “{{ find }}”. Try fewer words, or paste the
-  show's feed address below.</div>
+{% elif not problems %}
+<div class="notice">{{ asked | join(" and ") }} {{ "have" if asked | length > 1 else "has" }} no show called “{{ find }}”.
+  Try fewer words, or paste the show's feed address below.</div>
 {% endif %}
 {% endif %}
 
@@ -57,8 +59,8 @@
          placeholder="https://…" {% if address %}autofocus{% endif %}>
   <p class="muted small">Most shows list their feed on their web site, often as “RSS”. An Apple Podcasts
     page's address works too, and so does the show's own web site if it names its feed.
-    The app goes to the internet only when you press a button: Search asks Apple's directory,
-    Subscribe reads the show's feed.</p>
+    The app goes to the internet only when you press a button: Search asks Apple Podcasts'
+    directory{% if has_index %} and Podcast Index{% endif %}, Subscribe reads the show's feed.</p>
   <div class="form-buttons">
     <button class="button primary" type="submit">Subscribe</button>
     <a class="button" href="/podcasts/shows">Cancel</a>

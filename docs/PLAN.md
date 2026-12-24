@@ -2323,11 +2323,22 @@ Each step is something to see and try on its own, on a branch with a
      genre, episode count, latest episode, and **Subscribe** (the same as
      pasting its feed), or **Subscribed** for one already kept. Pasting a
      feed's address stays below. Tried for real: about 0.2 s a search.
-   - *Next: Podcast Index too (owner: "I DEFINITELY want podcast index as
-     well"):* the open directory, which lists independent and old shows
-     Apple doesn't. It needs a free account's key and secret, entered in
-     Settings (never in the code, which is public); searching both
-     directories once a key is there.
+   - *Podcast Index too (owner: "I DEFINITELY want podcast index as
+     well"; no database change):* the open directory, which lists
+     independent and older shows Apple doesn't. It needs a free account's
+     key and secret (api.podcastindex.org), entered in **Settings →
+     Podcasts → Podcast Index** (never in the code, which is public),
+     kept as settings `podcast_index_key` / `podcast_index_secret`. Save
+     checks them with a small search first (turned down: not kept;
+     unreachable: kept, and says so); the secret is never shown again
+     (only the key's last 4 characters); Remove takes them out. With a
+     key, Add a show searches both directories at once
+     (`podcasts.find_shows`) and lists one list: Apple's shows first,
+     then the ones only Podcast Index has (the same show once, by feed
+     address, ignoring http/https, "www." and a final "/", or by its
+     Apple number); feeds Podcast Index marks dead are left out. If one
+     directory fails, the other's shows are still listed, with a notice.
+     Only a fingerprint of key + secret + time is sent, never the secret.
    - *Maybe someday (owner: "I don't know if I'll ever want that"):* a
      feed mixing several shows, or of hand-picked episodes.
 

@@ -905,22 +905,25 @@ def podcasts_downloads_box(request: Request, rows: str | None = None, page: str 
 
 @app.get("/podcasts/add", response_class=HTMLResponse)
 def podcast_add_form(request: Request, find: str = ""):
-    """Add a show: search Apple's podcast directory by name (``find``: the
-    app goes online only when Search is pressed), or paste a feed's address."""
+    """Add a show: search the podcast directories by name (``find``: the
+    app goes online only when Search is pressed): Apple's, and Podcast
+    Index's too when Settings has its key. Or paste a feed's address."""
     find = " ".join(find.split())
-    found, problem, subscribed = None, None, {}
+    found, problems, subscribed, asked = None, [], {}, []
+    with Session(get_engine()) as session:
+        key, secret = settings.get(session, podcasts.INDEX_KEY), settings.get(session, podcasts.INDEX_SECRET)
     if find:
-        try:
-            found = podcasts.search_directory(find)
-        except podcasts.CantFetch as error:
-            problem = str(error)
+        answer = podcasts.find_shows(find, key, secret)
+        found, problems, asked = answer.shows, answer.problems, answer.asked
         if found:
             with Session(get_engine()) as session:
                 feeds = [d.feed_url for d in found]
                 subscribed = dict(session.execute(
                     select(PodcastShow.feed_url, PodcastShow.id).where(PodcastShow.feed_url.in_(feeds))).all())
-    return render(request, "podcast_add.html", {"kind": "podcasts", "address": "", "problem": problem,
-                                                "find": find, "found": found, "subscribed": subscribed})
+    return render(request, "podcast_add.html", {"kind": "podcasts", "address": "", "problem": None,
+                                                "problems": problems, "asked": asked, "find": find,
+                                                "found": found, "subscribed": subscribed,
+                                                "has_index": bool(key and secret)})
 
 
 @app.post("/podcasts/add", response_class=HTMLResponse)
@@ -942,7 +945,8 @@ def podcast_add(request: Request, address: str = Form(""), find: str = Form(""))
         except podcasts.CantFetch as error:
             problem = str(error)
     return render(request, "podcast_add.html", {"kind": "podcasts", "address": address, "problem": problem,
-                                                "find": find.strip(), "found": None, "subscribed": {}},
+                                                "find": find.strip(), "found": None, "subscribed": {},
+                                                "problems": [], "asked": [], "has_index": False},
                   status_code=400)
 
 
@@ -2945,8 +2949,11 @@ def podcasts_advanced_page(request: Request):
 
 
 def podcast_settings(session: Session) -> dict:
-    """The Settings page's Podcasts choices, and what they are now."""
-    return {"check_hours": podcast_schedule.check_hours(session),
+    """The Settings page's Podcasts choices, and what they are now (the
+    Podcast Index key's last 4 characters only: the secret is never shown)."""
+    key = settings.get(session, podcasts.INDEX_KEY)
+    return {"index_key_end": key[-4:] if key and settings.get(session, podcasts.INDEX_SECRET) else None,
+            "check_hours": podcast_schedule.check_hours(session),
             "check_choices": podcast_schedule.CHECK_CHOICES,
             "at_once": podcast_downloads.at_once(session), "at_once_choices": podcast_downloads.AT_ONCE_CHOICES,
             "at_once_default": podcast_downloads.AT_ONCE_DEFAULT}
@@ -2959,7 +2966,7 @@ def keep_free_settings(session: Session) -> dict:
 
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, saved: bool = False):
+def settings_page(request: Request, saved: bool = False, index: str = ""):
     """Settings (the cog in the top bar): the order of the kinds of media,
     your time zone, podcasts' choices, and the way to the Advanced tools."""
     with Session(get_engine()) as session:
@@ -2967,7 +2974,8 @@ def settings_page(request: Request, saved: bool = False):
         pods = podcast_settings(session)
         keep_free = keep_free_settings(session)
     return render(request, "settings.html", {"values": values, "errors": {}, "saved": saved,
-                                             "time_zones": TIME_ZONES, "pods": pods, "keep_free": keep_free})
+                                             "time_zones": TIME_ZONES, "pods": pods, "keep_free": keep_free,
+                                             "index": index})
 
 
 @app.get("/settings/storage", response_class=HTMLResponse)
@@ -2995,6 +3003,35 @@ def save_podcast_settings(request: Request, check_hours: int = Form(-1), at_once
     podcast_schedule.wake()
     podcast_downloads.wake()
     return go_to(request, "/settings?saved=1#podcasts-heading")
+
+
+@app.post("/settings/podcast-index", response_class=HTMLResponse)
+def save_podcast_index(request: Request, key: str = Form(""), secret: str = Form(""), remove: str = Form("")):
+    """Podcast Index's key and secret (from a free account on
+    api.podcastindex.org), checked with a small search before they're
+    kept. Remove takes them out. An empty secret keeps the saved one."""
+    with Session(get_engine()) as session:
+        if remove:
+            settings.put(session, podcasts.INDEX_KEY, None)
+            settings.put(session, podcasts.INDEX_SECRET, None)
+            session.commit()
+            return go_to(request, "/settings?index=removed#podcast-index")
+        key = key.strip()
+        secret = secret.strip() or (settings.get(session, podcasts.INDEX_SECRET) or "")
+    if not key or not secret:
+        return go_to(request, "/settings?index=missing#podcast-index")
+    try:
+        podcasts.search_index("radio", key, secret, limit=1)
+        outcome = "ok"
+    except podcasts.BadIndexKey:
+        return go_to(request, "/settings?index=bad#podcast-index")
+    except podcasts.CantFetch:
+        outcome = "unchecked"                  # kept anyway: it may just be offline now
+    with Session(get_engine()) as session:
+        settings.put(session, podcasts.INDEX_KEY, key)
+        settings.put(session, podcasts.INDEX_SECRET, secret)
+        session.commit()
+    return go_to(request, f"/settings?index={outcome}#podcast-index")
 
 
 @app.post("/settings/keep-free", response_class=HTMLResponse)

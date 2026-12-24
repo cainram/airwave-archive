@@ -24,9 +24,12 @@ everything it has seen.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -59,7 +62,9 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 
 
 class CantFetch(Exception):
-    """A feed couldn't be fetched or read; the message says why, plainly."""
+    """A feed couldn't be fetched or read; the message says why, plainly.
+    ``code`` is the site's error number, when it gave one."""
+    code: int | None = None
 
 
 # ------------------------------------------------------------------ reading a feed
@@ -246,39 +251,47 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _open(url: str):
+def _open(url: str, headers: dict | None = None):
     """(Tests replace this.) The response's ``permanent`` is True when it
-    came from another address for good (only permanent redirects)."""
+    came from another address for good (only permanent redirects).
+    ``headers`` are extra ones (Podcast Index's key)."""
     request = urllib.request.Request(url, headers={
         "User-Agent": USER_AGENT,
-        "Accept": "application/rss+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5"})
+        "Accept": "application/rss+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5",
+        **(headers or {})})
     redirects = _Redirects()
     response = urllib.request.build_opener(redirects).open(request, timeout=FETCH_TIMEOUT)
     response.permanent = redirects.hops > 0 and redirects.all_permanent
     return response
 
 
-def _get(url: str, limit: int) -> tuple[bytes, str, str]:
+def _get(url: str, limit: int, headers: dict | None = None) -> tuple[bytes, str, str]:
     """(the body, its content type, the address it came from after any
     redirects). Raises CantFetch with a plain reason."""
-    data, kind, final, _moved = _get_moved(url, limit)
+    data, kind, final, _moved = _get_moved(url, limit, headers)
     return data, kind, final
 
 
-def _get_moved(url: str, limit: int) -> tuple[bytes, str, str, bool]:
+def _said_no(message: str, code: int) -> CantFetch:
+    error = CantFetch(message)
+    error.code = code
+    return error
+
+
+def _get_moved(url: str, limit: int, headers: dict | None = None) -> tuple[bytes, str, str, bool]:
     """``_get``, and whether it moved there for good."""
     try:
-        with _open(url) as response:
+        with (_open(url, headers) if headers else _open(url)) as response:
             data = response.read(limit + 1)
             kind = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             final = response.geturl() or url
             moved = bool(getattr(response, "permanent", False)) and final != url
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            raise CantFetch("Nothing was found at that address (error 404). Check it's the whole address.") from None
+            raise _said_no("Nothing was found at that address (error 404). Check it's the whole address.", 404) from None
         if error.code == 410:
-            raise CantFetch("That show's feed is gone: its host says it was removed (error 410).") from None
-        raise CantFetch(f"The site said no (error {error.code}).") from None
+            raise _said_no("That show's feed is gone: its host says it was removed (error 410).", 410) from None
+        raise _said_no(f"The site said no (error {error.code}).", error.code) from None
     except (urllib.error.URLError, OSError, ValueError) as error:
         reason = getattr(error, "reason", None) or error
         if "timed out" in str(reason):
@@ -362,6 +375,7 @@ class DirectoryShow:
     picture_url: str | None = None          # the directory's small picture (the browser loads it)
     page_url: str | None = None             # the show's page in the directory
     directory: str = "Apple Podcasts"
+    apple_id: int | None = None             # its Apple Podcasts number (both directories know it)
 
 
 def _directory_date(text) -> datetime | None:
@@ -406,8 +420,127 @@ def search_directory(typed: str, limit: int = DIRECTORY_LIMIT) -> list[Directory
             latest=_directory_date(r.get("releaseDate")),
             genre=(r.get("primaryGenreName") or "").strip() or None,
             picture_url=r.get("artworkUrl100") or r.get("artworkUrl60"),
-            page_url=r.get("collectionViewUrl")))
+            page_url=r.get("collectionViewUrl"),
+            apple_id=r.get("collectionId") if isinstance(r.get("collectionId"), int) else None))
     return found
+
+
+# Podcast Index (podcastindex.org): an open directory, which also lists
+# independent and older shows Apple doesn't. Searching it needs a free
+# account's key and secret, which the owner enters in Settings (they're
+# never in the code, which is public).
+INDEX_KEY, INDEX_SECRET = "podcast_index_key", "podcast_index_secret"
+INDEX_API = "https://api.podcastindex.org/api/1.0"
+
+
+class BadIndexKey(CantFetch):
+    """Podcast Index turned the key down."""
+
+
+def _index_headers(key: str, secret: str, now: float | None = None) -> dict:
+    """Podcast Index's sign-in for one request: the key, the time, and a
+    fingerprint of key + secret + time (so the secret itself isn't sent)."""
+    date = str(int(time.time() if now is None else now))
+    return {"X-Auth-Key": key, "X-Auth-Date": date,
+            "Authorization": hashlib.sha1((key + secret + date).encode()).hexdigest()}
+
+
+def _url_key(url: str) -> str:
+    """A feed address, ignoring http/https, "www." and a final "/"."""
+    rest = url.strip().lower().split("://", 1)[-1]
+    return rest.removeprefix("www.").rstrip("/")
+
+
+def search_index(typed: str, key: str, secret: str, limit: int = DIRECTORY_LIMIT) -> list[DirectoryShow]:
+    """Shows matching what was typed, from Podcast Index. Feeds it marks
+    dead are left out (they can't be subscribed to). Raises BadIndexKey
+    when the key is turned down, CantFetch for other problems."""
+    typed = " ".join(typed.split())
+    if not typed:
+        return []
+    url = f"{INDEX_API}/search/byterm?" + urlencode({"q": typed, "max": limit})
+    try:
+        data, _kind, _final = _get(url, PAGE_BYTES, _index_headers(key, secret))
+    except CantFetch as error:
+        if error.code in (401, 403):
+            raise BadIndexKey("Podcast Index turned down the key and secret in Settings. "
+                              "Check them on api.podcastindex.org, and enter them again.") from None
+        raise CantFetch(f"Podcast Index couldn't be searched. {error}") from None
+    try:
+        answer = json.loads(data)
+        results = answer.get("feeds") or []
+    except (ValueError, AttributeError):
+        raise CantFetch("Podcast Index gave an answer the app couldn't read. Try again in a moment.") from None
+    if str(answer.get("status", "true")).lower() == "false":
+        raise BadIndexKey("Podcast Index turned down the key and secret in Settings. "
+                          "Check them on api.podcastindex.org, and enter them again.")
+    found, seen = [], set()
+    for r in results:
+        if not isinstance(r, dict) or r.get("dead"):
+            continue
+        feed, name = (r.get("url") or "").strip(), (r.get("title") or "").strip()
+        if not feed.lower().startswith(("http://", "https://")) or not name or _url_key(feed) in seen:
+            continue
+        seen.add(_url_key(feed))
+        host = (r.get("author") or r.get("ownerName") or "").strip() or None
+        newest, count = r.get("newestItemPubdate"), r.get("episodeCount")
+        genres = r.get("categories") if isinstance(r.get("categories"), dict) else {}
+        found.append(DirectoryShow(
+            name=name, feed_url=feed,
+            host=None if host == name else host,
+            episodes=count if isinstance(count, int) and count > 0 else None,
+            latest=datetime.fromtimestamp(newest, timezone.utc) if isinstance(newest, int) and newest > 0 else None,
+            genre=next((str(g) for g in genres.values() if g), None),
+            picture_url=(r.get("artwork") or r.get("image") or "").strip() or None,
+            page_url=f"https://podcastindex.org/podcast/{r['id']}" if r.get("id") else None,
+            directory="Podcast Index",
+            apple_id=r.get("itunesId") if isinstance(r.get("itunesId"), int) else None))
+    return found
+
+
+@dataclass
+class DirectoryAnswer:
+    shows: list[DirectoryShow]
+    asked: list[str]                        # the directories searched, by name
+    problems: list[str]                     # what went wrong (the other's shows are still listed)
+
+
+def find_shows(typed: str, index_key: str | None = None, index_secret: str | None = None) -> DirectoryAnswer:
+    """Search Apple's directory, and Podcast Index too when there's a key,
+    both at once. One list: Apple's shows first, then the ones only Podcast
+    Index has (the same show is listed once: by feed address or its Apple
+    number)."""
+    jobs = {"Apple Podcasts": lambda: search_directory(typed)}
+    if index_key and index_secret:
+        jobs["Podcast Index"] = lambda: search_index(typed, index_key, index_secret)
+    results: dict[str, list[DirectoryShow]] = {}
+    errors: dict[str, str] = {}
+
+    def run(name, job):
+        try:
+            results[name] = job()
+        except CantFetch as error:
+            errors[name] = str(error)
+
+    threads = [threading.Thread(target=run, args=item, daemon=True) for item in jobs.items()]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(FETCH_TIMEOUT + 5)
+    shows, urls, apple_ids = [], set(), set()
+    for name in jobs:
+        for d in results.get(name, []):
+            if _url_key(d.feed_url) in urls or (d.apple_id and d.apple_id in apple_ids):
+                continue
+            urls.add(_url_key(d.feed_url))
+            if d.apple_id:
+                apple_ids.add(d.apple_id)
+            shows.append(d)
+    problems = [errors[name] for name in jobs if name in errors]
+    for name in jobs:
+        if name not in results and name not in errors:
+            problems.append(f"{name} took too long to answer.")
+    return DirectoryAnswer(shows, list(jobs), problems)
 
 
 # ------------------------------------------------------------------ the database

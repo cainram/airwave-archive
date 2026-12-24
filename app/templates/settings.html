@@ -80,6 +80,30 @@
       <button class="button primary" type="submit">Save</button>
     </div>
   </form>
+
+  {# Podcast Index: an open podcast directory, searched with Apple's on
+     Add a show once its free key is here. The secret is never shown. #}
+  <h3 id="podcast-index">Podcast Index</h3>
+  {% if index == "ok" %}<div class="notice success" role="status">Saved. Podcast Index accepted the key: Add a show now searches it too.</div>
+  {% elif index == "unchecked" %}<div class="notice" role="status">Saved, but Podcast Index couldn't be reached to check the key. Try a search on Add a show.</div>
+  {% elif index == "bad" %}<div class="notice error" role="alert">Podcast Index turned down that key and secret, so they weren't saved. Copy both again from api.podcastindex.org.</div>
+  {% elif index == "missing" %}<div class="notice error" role="alert">Enter both the key and the secret.</div>
+  {% elif index == "removed" %}<div class="notice" role="status">Removed. Add a show searches Apple Podcasts only.</div>{% endif %}
+  <p class="muted small">An open directory of podcasts, with many independent and older shows Apple doesn't list.
+    Add a show searches it alongside Apple Podcasts once you enter a key and secret from a free account on
+    api.podcastindex.org.</p>
+  <form class="edit-form" method="post" action="/settings/podcast-index">
+    <label for="index_key">Key</label>
+    <input id="index_key" name="key" type="text" autocomplete="off" spellcheck="false"
+           value="" placeholder="{{ ('Saved: …' ~ pods.index_key_end) if pods.index_key_end else 'Your API key' }}">
+    <label for="index_secret">Secret</label>
+    <input id="index_secret" name="secret" type="password" autocomplete="off"
+           placeholder="{{ 'Saved (leave empty to keep it)' if pods.index_key_end else 'Your API secret' }}">
+    <div class="form-buttons">
+      <button class="button primary" type="submit">Save</button>
+      {% if pods.index_key_end %}<button class="button" type="submit" name="remove" value="1" formnovalidate>Remove</button>{% endif %}
+    </div>
+  </form>
 </section>
 
 <section aria-labelledby="storage-heading">
