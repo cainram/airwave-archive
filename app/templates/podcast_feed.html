@@ -2,6 +2,7 @@
 {% from "_art.html" import picture %}
 {% block title %}{{ title }} · Feeds · Podcasts · Airwave Archive{% endblock %}
 {% block content %}
+{% from "_help.html" import help_link with context %}
 {#- A podcast's private feed (app/podcastfeeds.py): the show's downloaded
     episodes, all at once or rolling on a schedule (app/rolling.py), with
     radio's feed choices. -#}
@@ -39,7 +40,7 @@
 <section class="summary with-art">
   {{ picture(art, title, "large") }}
   <div class="summary-text">
-    <h1>{{ title }}</h1>
+    <h1>{{ title }} {{ help_link("podcasts#feed", "podcast feeds") }}</h1>
     <p class="muted">
       {% if mobile %}{% elif feed.published %}<span class="badge played">Published</span>{% else %}<span class="badge">Draft</span>{% endif %}
       {% if show %}<a href="/podcasts/shows/{{ show.id }}">The show</a> · {% endif %}

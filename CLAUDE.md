@@ -358,7 +358,8 @@ These come from the plan and should not be changed without the owner's OK:
   made with raw SQL or bulk `delete()` must update it themselves.
 - `app/scanner.py`: finds audio files, reads length and tags, and keeps the
   database in step with the library
-- `app/templates/`: HTML page templates. Pages use `{% extends layout %}`:
+- `app/templates/`: HTML page templates (Help's are `help.html`,
+  `help_podcasts.html`… in their own frame, `_help_layout.html`). Pages use `{% extends layout %}`:
   `base.html` for a full page, `_partial.html` when htmx asks for just the
   middle (so the player bar keeps playing).
 - `app/static/`: stylesheet, `player.js` (the player bar), `pages.js`
@@ -400,6 +401,14 @@ in the background (downloads, converting…), the page shows what's
 happening and updates as it changes (htmx polling, swapping just the
 parts that changed), without a reload and without jumping to the top. A
 button on a long list answers with just its own row.
+
+**Help stays in step** (owner, 2026-12-24): Help (`/help`, the
+`help*.html` templates) is written for anyone who installs the app, in
+plain words. A change that alters what a help page says (a button's
+name, a page, a default) updates that help page in the same change. New
+pages of a kind that has help get a "?" beside their heading
+(`help_link` from `_help.html`) pointing at their part of it. Help
+opens in a new tab and isn't on the mobile version.
 
 **Browser checks against the owner's running app** must not save anything
 into their real database (it holds their edits, and test values could be

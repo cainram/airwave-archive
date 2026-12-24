@@ -1,12 +1,13 @@
 {% extends layout %}
 {% block title %}{{ "Edit feed" if feed else "Make a feed" }} · Airwave Archive{% endblock %}
 {% block content %}
+{% from "_help.html" import help_link with context %}
 {#- Radio's feeds, and podcasts' (`pod`: a show's feed, made from its
     page at /podcasts/shows/<id>/feed). -#}
 {% set pod = (feed and feed.kind == "podcast_show") or (not feed and show) %}
 {% if feed %}{% set back = feed | feed_url %}{% elif pod %}{% set back = "/podcasts/shows/" ~ show.id %}{% endif %}
 <nav class="back"><a class="button" href="{{ back }}">← {{ "Back without saving" if feed else "Back" }}</a></nav>
-<h1>{{ "Edit feed" if feed else "Make a feed" }}</h1>
+<h1>{{ "Edit feed" if feed else "Make a feed" }}{% if pod %} {{ help_link("podcasts#feed", "podcast feeds") }}{% endif %}</h1>
 {% if not feed and pod %}
 <p class="muted">A private podcast feed of <strong>{{ show.title }}</strong>, for your phone: the
   {{ totals.episodes }} episode{{ "" if totals.episodes == 1 else "s" }} the app has downloaded, and any it
@@ -76,7 +77,7 @@
   {% set is_rolling = values.release == "rolling" %}
   {% if can_switch or is_rolling %}
   <fieldset class="feed-order feed-release">
-    <legend>How episodes come out</legend>
+    <legend>How episodes come out{% if pod %} {{ help_link("podcasts#rolling", "rolling feeds") }}{% endif %}</legend>
     {% if can_switch %}
     <label class="choice"><input type="radio" name="release" value="all" {% if not is_rolling %}checked{% endif %}>
       <span>All at once <span class="muted small">— every episode is there when it's published, this may clutter your podcast app</span></span></label>

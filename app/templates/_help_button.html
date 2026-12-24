@@ -1,0 +1,7 @@
+{# The "?" in the top bar, beside the cog: opens Help in a new tab, at the
+   page for the kind of media you're in (when it has one). Sent with every
+   page (see _partial.html), since the kind can change. Desktop only. #}
+<a id="help-button" class="help-button" href="{{ '/help/' ~ kind if kind in help_pages else '/help' }}"
+   target="_blank" rel="noopener" hx-boost="false"
+   aria-label="Help (opens in a new tab)" title="Help (opens in a new tab)"
+   {%- if oob %} hx-swap-oob="true"{% endif %}>?</a>

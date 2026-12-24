@@ -1,0 +1,171 @@
+{% extends "_help_layout.html" %}
+{#- Help: Getting started. Written for anyone who has installed the app:
+    plain words, tasks rather than screens, few promises. Keep it in step
+    with the app: a change that alters what a page here says changes the
+    page too. -#}
+{% block title %}Getting started{% endblock %}
+{% block toc %}
+<li><a href="#what">What Airwave Archive is</a></li>
+<li><a href="#around">Finding your way around</a></li>
+<li><a href="#listening">Listening on this computer</a></li>
+<li><a href="#phone">Listening on your phone</a></li>
+<li><a href="#addresses">At home and away</a></li>
+<li><a href="#settings">Settings</a></li>
+<li><a href="#disk">Room on the disk</a></li>
+<li><a href="#files">Your files and backups</a></li>
+<li><a href="#updating">Updating the app</a></li>
+{% endblock %}
+{% block content %}
+<h1>Getting started</h1>
+<p class="lead">Airwave Archive keeps your radio recordings, audiobooks and podcasts on your own server,
+  and lets you listen to them here or on your phone.</p>
+
+<section id="what">
+  <h2>What Airwave Archive is</h2>
+  <p>It's three apps in one, each with its own pages:</p>
+  <ul>
+    <li><strong>Radio</strong>: recorded broadcasts, such as old-time radio shows and talk radio, sorted
+      into series, with air dates, a calendar and notes.</li>
+    <li><strong>Audiobooks</strong>: books, by author and series, with chapters, and a bookmark of where
+      you are in each.</li>
+    <li><strong>Podcasts</strong>: shows you subscribe to. The app downloads their episodes and keeps its
+      own copy, so they stay even if the show disappears from the internet.
+      See <a href="/help/podcasts">Podcasts</a>.</li>
+  </ul>
+  <p>Everything stays on your server. There are no accounts and no passwords, and nothing is sent anywhere.
+    The app goes to the internet only to do something you asked for (such as subscribing to a podcast),
+    and to check your podcasts for new episodes.</p>
+  <p>Each copy of the app is meant for one person, like a phone: it remembers one set of places in what
+    you're listening to.</p>
+</section>
+
+<section id="around">
+  <h2>Finding your way around</h2>
+  <p>The bar along the top of every page has:</p>
+  <ul>
+    <li><strong>The menu</strong>: the pages of the part you're in (for podcasts: Home, Shows and Feeds).</li>
+    <li><strong>The drop-down</strong> on the right, showing <em>Radio</em>, <em>Audiobooks</em> or
+      <em>Podcasts</em>: switches between them. It only appears when more than one is turned on in
+      Settings.</li>
+    <li><strong>The light and dark switch</strong>.</li>
+    <li><strong>?</strong>, which opens this help in a tab of its own, at the page for the part you're in.
+      Many pages also have a small <strong>?</strong> beside their heading, which opens the help for that
+      page.</li>
+    <li><strong>The cog</strong> (⚙), which opens <a href="#settings">Settings</a>.</li>
+    <li><strong>The search box</strong>. It searches the part you're in: radio, audiobooks or podcasts.</li>
+  </ul>
+  <p>Most things you can do to something are in its page's <strong>☰ Actions</strong> menu. Anything that
+    deletes is shown in red, and asks first on a page that lists exactly what will go.</p>
+</section>
+
+<section id="listening">
+  <h2>Listening on this computer</h2>
+  <ol>
+    <li>Press <strong>▶</strong> next to anything you want to hear.</li>
+    <li>The player bar appears at the bottom of the window. It keeps playing while you move around the
+      app.</li>
+    <li>Use <strong>−15</strong> and <strong>+30</strong> to jump back 15 seconds or ahead 30, or drag
+      the bar to move anywhere.</li>
+    <li>Press <strong>×</strong> to stop and close the player.</li>
+  </ol>
+  <p>The app remembers where you stopped in everything. Press <strong>▶</strong> again later, on this
+    computer or another, and it carries on from there. What you were in the middle of is listed under
+    <strong>Continue listening</strong> on each part's Home page.</p>
+</section>
+
+<section id="phone">
+  <h2>Listening on your phone</h2>
+  <p>There are two ways.</p>
+  <h3>In the phone's web browser</h3>
+  <p>Open the app's address in your phone's browser (Safari, for example). You get the
+    <strong>mobile version</strong>: big buttons, just for listening. Pages for managing things say
+    “Use a computer for this”, and this help isn't there either. The link at the very bottom of a page
+    switches between the mobile and desktop versions.</p>
+  <p>Tip: in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>, to open the
+    app like any other app.</p>
+  <h3>In a podcast app, with a feed</h3>
+  <p>A <strong>feed</strong> is a private web address that a podcast app (such as Apple's
+    <strong>Podcasts</strong>) can follow, the same way it follows any podcast. You choose what goes in it:
+    a radio series, an audiobook, a podcast you keep here. The podcast app then downloads and plays the
+    episodes, remembers your place, and works offline.</p>
+  <p>Each part of the app has a <strong>Feeds</strong> page in its menu. A feed starts as a
+    <strong>draft</strong>, which nothing can read. When you press <strong>Publish</strong>, its page shows
+    a code to scan with the phone's camera, and its address to copy.</p>
+  <p>A feed's address works for anyone who has it, without a password, so share it only with people you
+    want listening. If it gets out, use <strong>☰ Actions → New private link…</strong> on the feed's page:
+    the old address stops working.</p>
+  <p>For podcasts, see <a href="/help/podcasts#feed">Listen in a podcast app</a>.</p>
+</section>
+
+<section id="addresses">
+  <h2>At home and away</h2>
+  <p>You open the app with your server's address on your home network, such as
+    <code>http://192.168.1.50</code>. That address works only at home. To listen while you're out, your phone
+    needs a way back to the server. A free program called <strong>Tailscale</strong> is one easy way: it
+    makes a private network between your own devices, wherever they are. With Tailscale on the server and
+    the phone, the server has a second address (its Tailscale name) that works anywhere, home included.</p>
+  <p><strong>Feeds use the address you opened their page with.</strong> A podcast app keeps the address it
+    was given, and can't switch between two. So:</p>
+  <ol>
+    <li>On the computer, open the app by the address that works everywhere (its Tailscale name), or open
+      the feed's page on the phone itself.</li>
+    <li>Open the feed's page and scan its code, or copy its address.</li>
+    <li>The phone's podcast app now reaches the feed at home and away, as long as Tailscale is on.</li>
+  </ol>
+  <p>The part after the server's name stays the same, so one feed works through either address. If you
+    added a feed with the home address and want it away from home too, add it again the way above, then
+    unfollow the old copy in the podcast app.</p>
+  <p>The address can include a <strong>port</strong>, a number after a colon, as in
+    <code>http://192.168.1.50:8000</code>. If you change the app's port when you update it, the addresses
+    change too, and podcast apps must add each feed again.</p>
+</section>
+
+<section id="settings">
+  <h2>Settings</h2>
+  <p>The cog (⚙) in the top bar opens Settings. There you can:</p>
+  <ul>
+    <li>Choose which of radio, audiobooks and podcasts you use, and their order. The first is where a
+      new browser opens; after that, each browser opens on the one you used last.</li>
+    <li>Set your time zone, for feeds that let episodes out on a schedule.</li>
+    <li>Choose how often podcasts are checked for new episodes, and how many download at once. See
+      <a href="/help/podcasts#settings">Podcasts</a>.</li>
+    <li>See what's using the disk, and how much to <a href="#disk">keep free</a>.</li>
+    <li>Open <strong>Advanced Tools</strong>: behind-the-scenes jobs for the part you're in.</li>
+  </ul>
+</section>
+
+<section id="disk">
+  <h2>Room on the disk</h2>
+  <p>Recordings and podcasts take a lot of room. The app watches the disk so it never fills it up:</p>
+  <ul>
+    <li><strong>Keep free on the disk</strong> (Settings → Storage, 25 GB unless you change it) is room
+      the app always leaves for the server and everything else.</li>
+    <li>A notice at the top of the pages warns you well before then.</li>
+    <li>When there's no more room, uploads and downloads stop and say so. Nothing is left half-saved.
+      Podcast downloads carry on by themselves once there's room again.</li>
+  </ul>
+</section>
+
+<section id="files">
+  <h2>Your files and backups</h2>
+  <p>The app reads your files where they are. It changes them only when you ask, and only after a page
+    that shows exactly what will happen: adding files from an inbox, deleting, converting, writing details
+    into files, renaming, or joining parts.</p>
+  <p>Back up two things:</p>
+  <ul>
+    <li><strong>Your recordings, books and podcasts.</strong></li>
+    <li><strong>The app's data folder</strong> (<code>/srv/airwave/data</code> on a standard install). It's
+      small, but it holds everything you've added: details, notes, pictures you uploaded, feeds, and where
+      you are in everything.</li>
+  </ul>
+</section>
+
+<section id="updating">
+  <h2>Updating the app</h2>
+  <p>Log in to the server and run the install command again. It updates the app and keeps everything
+    you've added. The steps are in the install guide, <code>docs/INSTALL.md</code>, in the app's folder on
+    the server (<code>~/airwave-archive</code> on a standard install).</p>
+  <p>Pages already open in a browser reload themselves the next time you click something, so they match
+    the new version.</p>
+</section>
+{% endblock %}

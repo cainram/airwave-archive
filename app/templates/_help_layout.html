@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Help{% endblock %} · Airwave Archive</title>
+  {# Light or dark, as the app's own pages choose it (base.html). #}
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("airwave-theme"); } catch (e) {}
+      var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ static_url('style.css') }}">
+  <script src="{{ static_url('pages.js') }}" defer></script>
+</head>
+{#
+  Help's own page frame: it opens in a tab of its own, beside the app, so
+  it has no menu or player bar, just the list of help pages and their
+  parts on the left and the help itself on the right. Each page fills in
+  `title`, `toc` (its parts, as <li><a href="#…">) and `content`.
+#}
+<body class="help">
+  <header class="topbar">
+    <a class="brand" href="/help">Airwave Archive Help</a>
+    <div class="top-tools">
+      <button id="theme-switch" class="theme-switch" type="button" role="switch" aria-checked="false"
+              aria-label="Dark mode" title="Switch between light and dark">
+        <span class="theme-track"><span class="theme-knob"></span></span>
+      </button>
+    </div>
+  </header>
+  <div class="help-layout">
+    <nav class="help-contents" aria-label="Help pages">
+      <ul>
+        {% for name, address, label in [("start", "/help", "Getting started"), ("podcasts", "/help/podcasts", "Podcasts")] %}
+        <li><a href="{{ address }}"{% if topic == name %} aria-current="page"{% endif %}>{{ label }}</a>
+          {% if topic == name %}<ul>{% block toc %}{% endblock %}</ul>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      <p class="muted small">Help for radio and audiobooks is still being written.</p>
+    </nav>
+    <main id="content" class="help-text">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

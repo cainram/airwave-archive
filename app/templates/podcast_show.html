@@ -3,6 +3,7 @@
     every episode its feed has listed, with Download or Play. -#}
 {% block title %}{{ show.title }} · Airwave Archive{% endblock %}
 {% block content %}
+{% from "_help.html" import help_link with context %}
 <nav class="back"><a class="button" href="/podcasts/shows">← All shows</a></nav>
 {% from "_art.html" import picture %}
 {% if added %}<div class="notice success" role="status">Subscribed to “{{ show.title }}”. Here's every
@@ -34,7 +35,7 @@ cd ~/airwave-archive && git pull && docker compose up -d --build</pre>
 <section class="summary with-art">
   {{ picture(show.art_hash, show.title, "large") }}
   <div class="summary-text">
-    <h1>{{ show.title }}</h1>
+    <h1>{{ show.title }} {{ help_link("podcasts#downloads", "a show and its downloads") }}</h1>
     <p class="muted">
       {%- if show.author and show.author != show.title %}{{ show.author }} · {% endif -%}
       {{ episodes | length }} episode{{ "" if episodes | length == 1 else "s" }}
@@ -89,7 +90,7 @@ cd ~/airwave-archive && git pull && docker compose up -d --build</pre>
 
 {% if show.keep is none and episodes and not mobile %}
 <div class="notice keep-choice" role="group" aria-labelledby="keep-heading">
-  <h2 id="keep-heading">What should the app keep of this show?</h2>
+  <h2 id="keep-heading">What should the app keep of this show? {{ help_link("podcasts#keep", "choosing what to keep") }}</h2>
   <p class="muted small">Either way, new episodes are downloaded as they come out, and you can download
     any episode yourself.</p>
   <div class="keep-options">

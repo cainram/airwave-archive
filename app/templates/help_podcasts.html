@@ -1,0 +1,259 @@
+{% extends "_help_layout.html" %}
+{#- Help: Podcasts. The "?" links on the podcast pages point at the parts
+    below by their ids (#add, #keep…): keep those ids when rewording. Keep
+    it in step with the app: a change that alters what a page here says
+    changes the page too. -#}
+{% block title %}Podcasts{% endblock %}
+{% block toc %}
+<li><a href="#how">How podcasts work here</a></li>
+<li><a href="#add">Add a show</a></li>
+<li><a href="#podcast-index">Search Podcast Index too</a></li>
+<li><a href="#keep">Choose what to keep</a></li>
+<li><a href="#downloads">Downloads</a></li>
+<li><a href="#new">New episodes</a></li>
+<li><a href="#listen">Listen here</a></li>
+<li><a href="#feed">Listen in a podcast app</a></li>
+<li><a href="#rolling">Rolling feeds</a></li>
+<li><a href="#unsubscribe">Unsubscribe</a></li>
+<li><a href="#settings">Podcast settings</a></li>
+<li><a href="#problems">When something goes wrong</a></li>
+{% endblock %}
+{% block content %}
+<h1>Podcasts</h1>
+<p class="lead">Subscribe to shows, keep your own copy of their episodes, and listen here or in a podcast
+  app on your phone.</p>
+
+<section id="how">
+  <h2>How podcasts work here</h2>
+  <p>Most podcast apps play episodes from the show's own server, and lose them when the show takes them
+    down. Airwave Archive <strong>downloads the episodes and keeps them</strong> in its podcasts folder, so
+    they're yours to keep, even if the show ends or disappears.</p>
+  <p>It's made for archives: going back to a show's first episode and hearing it all in order. That's why
+    the feeds it makes for your phone start with the oldest episode unless you choose otherwise.</p>
+  <p>The menu has three pages:</p>
+  <ul>
+    <li><strong>Home</strong>: what you're in the middle of (<em>Continue listening</em>), the newest episodes
+      you haven't heard (<em>New episodes</em>), and what's downloading.</li>
+    <li><strong>Shows</strong>: every show you've subscribed to, and <strong>Add a show</strong>. Click a
+      show for all its episodes.</li>
+    <li><strong>Feeds</strong>: the private feeds you've made for podcast apps.</li>
+  </ul>
+</section>
+
+<section id="add">
+  <h2>Add a show</h2>
+  <ol>
+    <li>Open <strong>Shows</strong> and press <strong>Add a show</strong>.</li>
+    <li>Under <strong>Find it by name</strong>, type the show's name (or its host) and press
+      <strong>Search</strong>.</li>
+    <li>Find the show in the list and press <strong>Subscribe</strong>.</li>
+    <li>The show's page opens with every episode its feed lists. Next,
+      <a href="#keep">choose what to keep</a>.</li>
+  </ol>
+  <p>The search asks Apple Podcasts' directory, and also Podcast Index if you've
+    <a href="#podcast-index">set it up</a>. Shows you already have say <strong>Subscribed</strong>.</p>
+  <h3>If the search doesn't find it</h3>
+  <p>Paste the show's <strong>feed address</strong> into the box under <strong>Or paste its feed
+    address</strong>, and press <strong>Subscribe</strong>. A feed address is what podcast apps use to
+    follow a show. Shows usually list it on their web site, often labelled <em>RSS</em>. These work
+    too:</p>
+  <ul>
+    <li>the show's page on Apple Podcasts (its address starts <code>https://podcasts.apple.com/</code>);</li>
+    <li>the show's own web site, if the site names its feed.</li>
+  </ul>
+  <p>The app goes to the internet only when you press a button: <strong>Search</strong> asks the
+    directories, and <strong>Subscribe</strong> reads the show's feed.</p>
+</section>
+
+<section id="podcast-index">
+  <h2>Search Podcast Index too</h2>
+  <p><strong>Podcast Index</strong> is a free, open directory of podcasts. It lists many independent and
+    older shows that Apple's doesn't. To have <strong>Add a show</strong> search it as well, the app needs
+    a free <strong>key</strong> and <strong>secret</strong> (a kind of username and password for the
+    directory). You do this once:</p>
+  <ol>
+    <li>In a web browser, go to <code>api.podcastindex.org</code> and sign up for a free account.</li>
+    <li>Podcast Index gives you an <strong>API key</strong> and an <strong>API secret</strong>, two long
+      strings of letters and numbers. Keep the page or email they're on.</li>
+    <li>In Airwave Archive, open <strong>Settings</strong> (the cog, ⚙) and scroll to
+      <strong>Podcasts → Podcast Index</strong>.</li>
+    <li>Paste the key into <strong>Key</strong> and the secret into <strong>Secret</strong>, then press
+      <strong>Save</strong>.</li>
+    <li>The app checks them with Podcast Index. If they work, it says <em>“Podcast Index accepted the
+      key”</em>. If it says they were turned down, copy both again, carefully, and save again.</li>
+  </ol>
+  <p>From then on, a search's results say they were found “in Apple Podcasts and Podcast Index”. A show
+    in both is listed once.</p>
+  <p>The secret stays on your server and is never shown again. To stop using Podcast Index, press
+    <strong>Remove</strong> in the same place.</p>
+</section>
+
+<section id="keep">
+  <h2>Choose what to keep</h2>
+  <p>After you subscribe, the show's page asks <strong>What should the app keep of this show?</strong></p>
+  <ul>
+    <li><strong>Keep everything</strong>: download every episode the show has ever published, and every new
+      one. The button says roughly how much room that takes, and how much the disk has free.</li>
+    <li><strong>Only new episodes from now on</strong>: download episodes that come out after today. The
+      older ones stay listed, and you can download any of them yourself.</li>
+  </ul>
+  <p>Whichever you choose, every episode has its own <strong>Download</strong> button too.</p>
+  <p>You can change your mind later from the show's <strong>☰ Actions</strong> menu:
+    <strong>Download the other …</strong> fetches everything not yet downloaded, and <strong>Keep only new
+    episodes from now on</strong> switches a show from keeping everything to keeping new episodes. What's
+    already downloaded stays. To stop old episodes that are still waiting, press <strong>Stop
+    downloading</strong> on the show's page.</p>
+</section>
+
+<section id="downloads">
+  <h2>Downloads</h2>
+  <p>Downloads happen in the background: you can leave the page, or close the browser. The pages show
+    what's downloading and keep up by themselves.</p>
+  <h3>The order</h3>
+  <ol>
+    <li>Episodes you download one by one, and new episodes, go first.</li>
+    <li>Then whole back catalogues, one show at a time, in the order you chose them, newest episode
+      first.</li>
+  </ol>
+  <p>The app downloads two episodes at a time unless you change it in
+    <a href="#settings">Settings</a>, and never two from the same show at once, so no show's server is
+    overloaded.</p>
+  <h3>Pausing and stopping</h3>
+  <ul>
+    <li><strong>Pause downloading</strong> (in the box on Home or Shows) holds everything until you press
+      <strong>Resume downloading</strong>. New episodes still join the line, and go first when you
+      resume.</li>
+    <li><strong>Stop downloading</strong> (on a show's page) takes that show's waiting episodes out of the
+      line. Downloading them again later puts them at the end.</li>
+    <li><strong>Cancel</strong>, beside an episode, takes just that one out.</li>
+  </ul>
+  <h3>Where the files go</h3>
+  <p>Each show has a folder in the podcasts folder (<code>/srv/airwave/podcasts</code> on a standard
+    install), and each episode is named by its date and title, like
+    <code>2003-05-14 - Episode title.mp3</code>.</p>
+</section>
+
+<section id="new">
+  <h2>New episodes</h2>
+  <p>Every 6 hours (unless you <a href="#settings">change it</a>), the app checks each show for new
+    episodes. New episodes of shows you keep are downloaded straight away. This is the only time the app
+    goes to the internet by itself.</p>
+  <p>To check one show now, press <strong>Check for new episodes</strong> on its page.</p>
+  <p>If a show moves its feed to a new address, the app follows it, and the show's page says so. Episodes
+    the show removes from its feed are kept here, marked <em>No longer in the feed</em>.</p>
+</section>
+
+<section id="listen">
+  <h2>Listen here</h2>
+  <ul>
+    <li>Press <strong>▶</strong> beside any downloaded episode, on its show's page or on Home.</li>
+    <li><strong>Continue listening</strong> on Home lists episodes you've started and not finished.
+      <strong>New episodes</strong> lists the newest ones you haven't heard.</li>
+    <li>Press <strong>×</strong> on one of those to take it off the list. Your place in it is kept.</li>
+    <li><strong>Mark played</strong> and <strong>Mark not played</strong> are beside each downloaded
+      episode.</li>
+    <li>The search box at the top finds shows and episodes, by their titles and notes.</li>
+    <li><strong>Show notes</strong>, under an episode, opens what the show wrote about it.</li>
+  </ul>
+  <p>On your phone's browser, Home, Shows and the shows' pages are there for listening; subscribing and
+    downloading are done on a computer.</p>
+</section>
+
+<section id="feed">
+  <h2>Listen in a podcast app</h2>
+  <p>You can make a private feed of any show you keep, so your phone's podcast app plays your copies,
+    in the order you choose. It has the episodes the app has downloaded, and each new one joins as soon
+    as it's downloaded.</p>
+  <ol>
+    <li>Open the show's page and choose <strong>☰ Actions → Make a podcast feed…</strong></li>
+    <li>Check the name, and choose the order: <strong>Oldest first</strong> (from the first episode
+      onwards, good for an archive) or <strong>Newest first</strong>.</li>
+    <li>Choose how episodes come out: <strong>All at once</strong>, or <strong>Rolling</strong>, one at a
+      time on a schedule (see <a href="#rolling">Rolling feeds</a>).</li>
+    <li>Press <strong>Make the feed</strong>. It starts as a <strong>draft</strong>, which nothing can
+      read yet.</li>
+    <li>Press <strong>Publish</strong>.</li>
+    <li>On your iPhone, point the <strong>Camera</strong> at the code on the page and tap the link that
+      appears. Podcasts opens: tap <strong>Follow</strong>. (Or copy the address and, in Podcasts, tap
+      <strong>Library → ⋯ → Follow a Show by URL</strong>.)</li>
+  </ol>
+  <p>To listen away from home too, read <a href="/help#addresses">At home and away</a> before you
+    scan the code.</p>
+  <p>Other things on the feed's <strong>☰ Actions</strong> menu: change its details or picture, make a
+    <strong>new private link</strong> (the old address stops working), <strong>unpublish</strong> it
+    (back to a draft: its address stops working), or delete it. Deleting a feed doesn't delete any
+    episodes.</p>
+  <p>Once a show has a feed, its <strong>☰ Actions</strong> menu says <strong>Its podcast feed</strong>
+    instead. All your podcast feeds are on the <strong>Feeds</strong> page.</p>
+</section>
+
+<section id="rolling">
+  <h2>Rolling feeds</h2>
+  <p>A rolling feed lets episodes out one at a time, like hearing the show again from the start, rather
+    than putting hundreds into your podcast app at once.</p>
+  <ul>
+    <li><strong>When:</strong> every day, every weekday, Friday to Sunday, once a week on the day you
+      pick, every few days, or <em>on demand</em> (only when you press <strong>Release more
+      now</strong>). Episodes come out at the time you set, in your time zone.</li>
+    <li><strong>Start with</strong>: how many come out as soon as it's published.</li>
+    <li><strong>Skip the first</strong>: leave out episodes you've already heard. The form shows which
+      episode it will start with.</li>
+  </ul>
+  <p>New episodes the show releases later wait their turn at the end.</p>
+  <p>On the feed's page you can <strong>Release more now</strong>, <strong>Pause releases</strong> and
+    <strong>Resume</strong>, or let everything out at once (<strong>☰ Actions → Let everything
+    out</strong>), which turns it into an ordinary feed.</p>
+</section>
+
+<section id="unsubscribe">
+  <h2>Unsubscribe</h2>
+  <ol>
+    <li>Open the show's page and choose <strong>☰ Actions → Unsubscribe…</strong></li>
+    <li>The next page lists every downloaded file that will be <strong>deleted for good</strong>, and how
+      much room that frees.</li>
+    <li>Press <strong>Unsubscribe</strong> to go ahead, or <strong>Cancel</strong>.</li>
+  </ol>
+  <p>The app also forgets the show's episodes and your places in them, and deletes its feed, so podcast
+    apps following it get nothing new. This can't be undone. Subscribing again starts afresh.</p>
+</section>
+
+<section id="settings">
+  <h2>Podcast settings</h2>
+  <p>In <strong>Settings</strong> (the cog, ⚙), under <strong>Podcasts</strong>:</p>
+  <ul>
+    <li><strong>Check shows for new episodes</strong>: every hour, every 3, 6 (the starting choice) or 12
+      hours, once a day, or only when you press <strong>Check for new episodes</strong>.</li>
+    <li><strong>Downloads at once</strong>: 1 to 4 (2 to start with). More helps when some shows'
+      servers are slow.</li>
+    <li><strong>Podcast Index</strong>: see <a href="#podcast-index">Search Podcast Index too</a>.</li>
+  </ul>
+  <p><strong>Keep free on the disk</strong>, under Storage, also applies to podcasts: downloads pause
+    when the disk gets that full. See <a href="/help#disk">Room on the disk</a>.</p>
+</section>
+
+<section id="problems">
+  <h2>When something goes wrong</h2>
+  <dl class="help-problems">
+    <dt>An episode says “Couldn't download it”</dt>
+    <dd>The reason is beside it. The app tries again by itself after 10 minutes, then after an hour. After
+      three tries it waits for you: press <strong>Try again</strong>. If it keeps failing, the show's
+      server may have removed that episode.</dd>
+    <dt>A show's tile says “Feed not working”</dt>
+    <dd>The last two or more checks of the show's feed didn't work. The show may have ended or moved.
+      Everything already here stays, downloads included, and the app keeps trying. If the show has a new
+      feed address, subscribe to that one.</dd>
+    <dt>“Downloading is paused” and the disk is nearly full</dt>
+    <dd>Free up room on the disk, or lower <strong>Keep free on the disk</strong> in Settings. Downloads
+      carry on by themselves within a minute or so.</dd>
+    <dt>“Episodes can't be downloaded yet”</dt>
+    <dd>The app can't find its podcasts folder, or isn't allowed to save in it. The show's page gives the
+      two commands to run on the server.</dd>
+    <dt>The search finds nothing</dt>
+    <dd>Try fewer words, or just the host's name. Some shows aren't in either directory: paste the feed
+      address from the show's web site instead.</dd>
+    <dt>“Podcast Index turned down that key and secret”</dt>
+    <dd>One of them was copied wrongly, or has an extra space. Copy both again from your Podcast Index
+      account and save.</dd>
+  </dl>
+</section>
+{% endblock %}

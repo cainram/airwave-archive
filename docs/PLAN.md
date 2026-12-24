@@ -1623,6 +1623,31 @@ measure: the pages still exist, nothing on the phone leads to them.)
   a phone show "Use a computer for this" with ← Back (to the page you
   came from, else Home) and a link to the desktop version.
 
+### Help (owner's request, 2026-12-24) — *in progress*
+
+A help system inside the app, for **anyone who installs it** (not only
+the owner): plain words, written as tasks ("Add a show") rather than a
+tour of each screen, few screenshots (they go stale).
+
+- **One Help area, a page per kind of media**: `/help` is Getting started
+  (what the app is, finding your way, listening here and on the phone,
+  feeds and addresses at home and away, Settings, room on the disk,
+  backups, updating); `/help/podcasts`, then `/help/radio` and
+  `/help/audiobooks`.
+- **Opens in a new tab** (owner's choice), in its own plain frame: no menu
+  or player bar, the list of help pages and their parts on the left.
+- **The "?"** in the top bar (beside the cog) opens the help for the kind
+  you're in; a small "?" beside a page's heading opens the help for that
+  page (`_help.html`'s `help_link`).
+- **Desktop only** (owner's choice): nobody uses the mobile version
+  without starting on a computer, so the help is read there.
+- The text lives in the app's templates (`help*.html`), so each server's
+  help matches the version it runs, and works without internet. **A change
+  that alters what Help says updates Help in the same change.**
+- Step 1 (this one): Getting started and Podcasts, with the "?" on the
+  podcast pages and Settings. Then radio, then audiobooks, once the owner
+  is happy with the tone and depth.
+
 ### Later — Desktop installers (Windows and Mac)
 For people who don't want Docker: package the app as a normal desktop
 program (a Windows installer, a Mac `.dmg`). It starts in the background,
