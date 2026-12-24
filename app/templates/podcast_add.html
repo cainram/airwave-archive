@@ -1,16 +1,63 @@
 {% extends layout %}
 {% block title %}Add a show · Airwave Archive{% endblock %}
 {% block content %}
+{# Add a show: find it by name in Apple's podcast directory (the app asks
+   only when Search is pressed), or paste its feed's address. #}
 <nav class="back"><a class="button" href="/podcasts/shows">← All shows</a></nav>
 <h1>Add a show</h1>
 {% if problem %}<div class="notice error" role="alert">{{ problem }}</div>{% endif %}
+
+<h2>Find it by name</h2>
+<form class="search-page-form" method="get" action="/podcasts/add" role="search">
+  <label class="visually-hidden" for="find">The show's name</label>
+  <input id="find" name="find" type="search" autocomplete="off" value="{{ find }}"
+         placeholder="The show's name, or its host" {% if not address %}autofocus{% endif %}>
+  <button class="button primary" type="submit">Search</button>
+</form>
+{% if found is not none %}
+{% if found %}
+<p class="muted small">{{ found | length }} show{{ "" if found | length == 1 else "s" }} found in Apple Podcasts' directory
+  for “{{ find }}”.</p>
+<ul class="results directory-results">
+  {% for d in found %}
+  <li class="result">
+    {% if d.picture_url %}<img class="art art-small" src="{{ d.picture_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+    {% else %}<span class="art art-small art-none" style="--hue: {{ d.name | hue }}" aria-hidden="true">{{ d.name | initials }}</span>{% endif %}
+    <div class="result-text">
+      <div class="title">{{ d.name }}</div>
+      <div class="muted small">
+        {%- for part in [d.host, d.genre,
+                         ("1 episode" if d.episodes == 1 else d.episodes ~ " episodes") if d.episodes else none,
+                         ("latest " ~ (d.latest | added_date)) if d.latest else none] if part %}{{ part }}{% if not loop.last %} · {% endif %}{% endfor -%}
+      </div>
+    </div>
+    {% if d.feed_url in subscribed %}
+    <a class="button small-button" href="/podcasts/shows/{{ subscribed[d.feed_url] }}">Subscribed</a>
+    {% else %}
+    <form method="post" action="/podcasts/add">
+      <input type="hidden" name="address" value="{{ d.feed_url }}">
+      <input type="hidden" name="find" value="{{ find }}">
+      <button class="button small-button" type="submit" aria-label="Subscribe to {{ d.name }}">Subscribe</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% elif not problem %}
+<div class="notice">Apple Podcasts' directory has no show called “{{ find }}”. Try fewer words, or paste the
+  show's feed address below.</div>
+{% endif %}
+{% endif %}
+
+<h2>Or paste its feed address</h2>
 <form class="edit-form" method="post" action="/podcasts/add">
   <label for="address">The show's feed address</label>
   <input id="address" name="address" type="text" inputmode="url" autocomplete="off" value="{{ address }}"
-         placeholder="https://…" required autofocus>
+         placeholder="https://…" {% if address %}autofocus{% endif %}>
   <p class="muted small">Most shows list their feed on their web site, often as “RSS”. An Apple Podcasts
     page's address works too, and so does the show's own web site if it names its feed.
-    The app goes to the internet only when you press the button, to read the show's feed.</p>
+    The app goes to the internet only when you press a button: Search asks Apple's directory,
+    Subscribe reads the show's feed.</p>
   <div class="form-buttons">
     <button class="button primary" type="submit">Subscribe</button>
     <a class="button" href="/podcasts/shows">Cancel</a>

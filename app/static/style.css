@@ -533,6 +533,7 @@ a.genre:hover, a.genre:focus-visible { background: var(--accent); color: var(--a
 .result { display: flex; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .result:last-child { border-bottom: none; }
 .result-text { min-width: 0; flex: 1; }
+.directory-results .result { align-items: center; }   /* Add a show: picture, show, Subscribe */
 .result .title { font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: break-word; }
 .result .title:hover { text-decoration: underline; }
 .snippet { margin: 4px 0 0; font-size: 0.9rem; color: var(--muted); overflow-wrap: break-word; }

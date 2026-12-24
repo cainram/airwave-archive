@@ -904,12 +904,27 @@ def podcasts_downloads_box(request: Request, rows: str | None = None, page: str 
 
 
 @app.get("/podcasts/add", response_class=HTMLResponse)
-def podcast_add_form(request: Request):
-    return render(request, "podcast_add.html", {"kind": "podcasts", "address": "", "problem": None})
+def podcast_add_form(request: Request, find: str = ""):
+    """Add a show: search Apple's podcast directory by name (``find``: the
+    app goes online only when Search is pressed), or paste a feed's address."""
+    find = " ".join(find.split())
+    found, problem, subscribed = None, None, {}
+    if find:
+        try:
+            found = podcasts.search_directory(find)
+        except podcasts.CantFetch as error:
+            problem = str(error)
+        if found:
+            with Session(get_engine()) as session:
+                feeds = [d.feed_url for d in found]
+                subscribed = dict(session.execute(
+                    select(PodcastShow.feed_url, PodcastShow.id).where(PodcastShow.feed_url.in_(feeds))).all())
+    return render(request, "podcast_add.html", {"kind": "podcasts", "address": "", "problem": problem,
+                                                "find": find, "found": found, "subscribed": subscribed})
 
 
 @app.post("/podcasts/add", response_class=HTMLResponse)
-def podcast_add(request: Request, address: str = Form("")):
+def podcast_add(request: Request, address: str = Form(""), find: str = Form("")):
     """Subscribe: fetch the show's feed (the app goes to the internet only
     now) and keep what it says. Nothing is downloaded yet."""
     if not address.strip():
@@ -926,7 +941,8 @@ def podcast_add(request: Request, address: str = Form("")):
             return go_to(request, f"/podcasts/shows/{show_id}?{'added' if is_new else 'already'}=1")
         except podcasts.CantFetch as error:
             problem = str(error)
-    return render(request, "podcast_add.html", {"kind": "podcasts", "address": address, "problem": problem},
+    return render(request, "podcast_add.html", {"kind": "podcasts", "address": address, "problem": problem,
+                                                "find": find.strip(), "found": None, "subscribed": {}},
                   status_code=400)
 
 
