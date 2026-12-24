@@ -2,6 +2,7 @@
 {% from "_art.html" import picture %}
 {% block title %}Feeds{% if kind != "radio" %} · {{ "Audiobooks" if kind == "audiobooks" else "Podcasts" }}{% endif %} · Airwave Archive{% endblock %}
 {% block content %}
+{% from "_help.html" import help_link with context %}
 {#- Each kind has its own Feeds page: radio's here at /feeds (with "On
     this day"), audiobooks' (/audiobooks/feeds) and podcasts'
     (/podcasts/feeds). -#}
@@ -38,7 +39,7 @@
   open the series. Then choose <strong>☰ Actions → Make a podcast feed</strong>.
   Your radio feeds are on radio's <a href="/feeds">Feeds</a> page.</p>{% endif %}
 {% elif kind == "podcasts" %}
-<h1>Feeds</h1>
+<h1>Feeds {{ help_link("podcasts#feed", "podcast feeds") }}</h1>
 <p class="muted">Private podcast feeds of your shows, to listen to your own copies in a podcast app
   (such as Podcasts on an iPhone), even episodes a show has since taken down.</p>
 {% if request.query_params.get("deleted") %}

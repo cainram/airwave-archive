@@ -1,0 +1,8 @@
+{#- The small "?" beside a page's heading: opens that page's part of Help
+    in a new tab. Import it `with context` (it leaves itself out on the
+    mobile version, which has no Help). `where` is the help page and spot,
+    like "podcasts#keep" (or "#settings" for Getting started); `about` names it for screen readers. -#}
+{% macro help_link(where, about) -%}
+{% if not mobile %}<a class="help-link" href="/help{{ '' if where.startswith('#') else '/' }}{{ where }}" target="_blank" rel="noopener" hx-boost="false"
+   aria-label="Help: {{ about }} (opens in a new tab)" title="Help: {{ about }}">?</a>{% endif %}
+{%- endmacro %}

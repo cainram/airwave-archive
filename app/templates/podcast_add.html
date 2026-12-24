@@ -1,11 +1,12 @@
 {% extends layout %}
 {% block title %}Add a show · Airwave Archive{% endblock %}
 {% block content %}
+{% from "_help.html" import help_link with context %}
 {# Add a show: find it by name in the podcast directories (Apple's, and
    Podcast Index once Settings has its key; the app asks only when Search
    is pressed), or paste its feed's address. #}
 <nav class="back"><a class="button" href="/podcasts/shows">← All shows</a></nav>
-<h1>Add a show</h1>
+<h1>Add a show {{ help_link("podcasts#add", "adding a show") }}</h1>
 {% if problem %}<div class="notice error" role="alert">{{ problem }}</div>{% endif %}
 {% for p in problems %}<div class="notice error" role="alert">{{ p }}</div>{% endfor %}
 

@@ -1,7 +1,8 @@
 {% extends layout %}
 {% block title %}Settings · Airwave Archive{% endblock %}
 {% block content %}
-<h1>Settings</h1>
+{% from "_help.html" import help_link with context %}
+<h1>Settings {{ help_link("#settings", "settings") }}</h1>
 {% if saved %}<div class="notice success" role="status">Saved.</div>{% endif %}
 
 <section class="kind-order-section" aria-labelledby="kinds-heading">
@@ -57,7 +58,7 @@
 </form>
 
 <section aria-labelledby="podcasts-heading">
-  <h2 id="podcasts-heading">Podcasts</h2>
+  <h2 id="podcasts-heading">Podcasts {{ help_link("podcasts#settings", "podcast settings") }}</h2>
   <form class="edit-form" method="post" action="/settings/podcasts">
     <label for="check_hours">Check shows for new episodes</label>
     <select id="check_hours" name="check_hours">
@@ -83,7 +84,7 @@
 
   {# Podcast Index: an open podcast directory, searched with Apple's on
      Add a show once its free key is here. The secret is never shown. #}
-  <h3 id="podcast-index">Podcast Index</h3>
+  <h3 id="podcast-index">Podcast Index {{ help_link("podcasts#podcast-index", "setting up Podcast Index") }}</h3>
   {% if index == "ok" %}<div class="notice success" role="status">Saved. Podcast Index accepted the key: Add a show now searches it too.</div>
   {% elif index == "unchecked" %}<div class="notice" role="status">Saved, but Podcast Index couldn't be reached to check the key. Try a search on Add a show.</div>
   {% elif index == "bad" %}<div class="notice error" role="alert">Podcast Index turned down that key and secret, so they weren't saved. Copy both again from api.podcastindex.org.</div>

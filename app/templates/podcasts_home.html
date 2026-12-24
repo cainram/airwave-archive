@@ -1,9 +1,10 @@
 {% extends layout %}
 {% block title %}Podcasts · Airwave Archive{% endblock %}
 {% block content %}
+{% from "_help.html" import help_link with context %}
 {# Podcasts' home page: Continue listening, New episodes and what's
    downloading. The shows themselves are on the Shows page. #}
-<h1>Podcasts</h1>
+<h1>Podcasts {{ help_link("podcasts#how", "podcasts") }}</h1>
 {% if any_shows %}
 {% include "_podcasts_rows.html" %}
 {% include "_podcasts_overall.html" %}

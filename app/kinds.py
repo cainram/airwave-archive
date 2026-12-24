@@ -54,7 +54,7 @@ COOKIE_YEARS = 10
 # Pages every kind shares: they don't change which kind you're in. (Each
 # kind searches only itself, and has its own Advanced page: /search and
 # /advanced are radio's, /audiobooks/search and /audiobooks/advanced books'.)
-SHARED = ("/settings", "/view", "/health",
+SHARED = ("/settings", "/help", "/view", "/health",
           "/art", "/audio", "/listening", "/static", "/import-example.csv")
 
 

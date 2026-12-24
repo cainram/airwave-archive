@@ -1,12 +1,13 @@
 {% extends layout %}
 {% block title %}Shows · Podcasts · Airwave Archive{% endblock %}
 {% block content %}
+{% from "_help.html" import help_link with context %}
 {# Podcasts' Shows page: every show subscribed to, as tiles, and "Add a
    show". The downloads box keeps the tiles' Downloading / Waiting tags up
    to date. #}
 {% from "_art.html" import picture %}
 <div class="label-row">
-  <h1>Shows</h1>
+  <h1>Shows {{ help_link("podcasts#add", "adding and keeping shows") }}</h1>
   {% if rows and not mobile %}<a class="button primary" href="/podcasts/add">Add a show</a>{% endif %}
 </div>
 {% if removed %}<div class="notice" role="status">Unsubscribed from “{{ removed }}”.</div>{% endif %}

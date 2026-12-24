@@ -1,8 +1,9 @@
 {% extends layout %}
 {% block title %}Unsubscribe · Airwave Archive{% endblock %}
 {% block content %}
+{% from "_help.html" import help_link with context %}
 <nav class="back"><a class="button" href="/podcasts/shows/{{ show.id }}">← Back without unsubscribing</a></nav>
-<h1>Unsubscribe from “{{ show.title }}”?</h1>
+<h1>Unsubscribe from “{{ show.title }}”? {{ help_link("podcasts#unsubscribe", "unsubscribing") }}</h1>
 {% if files %}
 <div class="notice warning" role="status">
   <p><strong>{{ files | length }} downloaded episode{{ " is" if files | length == 1 else "s are" }} deleted for good

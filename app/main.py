@@ -405,6 +405,7 @@ MANAGING_PAGES = {
     "book_inbox.html", "book_edit.html", "book_cover.html", "author_picture.html", "author_rename.html",
     "book_delete.html", "book_feed_picks.html", "book_about.html", "books_advanced.html",
     "podcasts_advanced.html",
+    "help.html", "help_podcasts.html",
 }
 
 
@@ -2963,6 +2964,28 @@ def keep_free_settings(session: Session) -> dict:
     """The Storage section's "Keep free on the disk" choice."""
     return {"gb": diskspace.spare_bytes(session) // diskspace.GB, "choices": diskspace.SPARE_CHOICES,
             "default": 25}
+
+
+# Help: plain-language pages for anyone who installs the app, opened in a
+# new tab from the "?" in the top bar and the "?" beside a page's
+# heading. Each kind of media gets its own page; "/help" is Getting
+# started. Desktop only (the mobile version is for listening).
+HELP_PAGES = {"podcasts": "help_podcasts.html"}
+templates.env.globals["help_pages"] = HELP_PAGES
+
+
+@app.get("/help", response_class=HTMLResponse)
+def help_start(request: Request):
+    """Help: Getting started, and the list of what else Help covers."""
+    return render(request, "help.html", {"topic": "start", "disk_warning": None})
+
+
+@app.get("/help/{topic}", response_class=HTMLResponse)
+def help_topic(request: Request, topic: str):
+    """Help for one kind of media."""
+    if topic not in HELP_PAGES:
+        raise HTTPException(status_code=404, detail="No such help page")
+    return render(request, HELP_PAGES[topic], {"topic": topic, "disk_warning": None})
 
 
 @app.get("/settings", response_class=HTMLResponse)
