@@ -53,6 +53,8 @@ def test_shows_found_can_be_subscribed_to(client):
     page = find(client, "test hour")
     show_path = sent.headers["location"].split("?")[0]
     assert f'href="{show_path}">Subscribed</a>' in page
+    assert f'<a class="title" href="{show_path}">The Test Hour</a>' in page        # its name links there too
+    assert '<div class="title">Other Hour</div>' in page                             # not kept: plain text
     assert 'value="https://example.org/other.xml"' in page            # the other one can still be added
 
 

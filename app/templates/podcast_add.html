@@ -24,7 +24,8 @@
     {% if d.picture_url %}<img class="art art-small" src="{{ d.picture_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
     {% else %}<span class="art art-small art-none" style="--hue: {{ d.name | hue }}" aria-hidden="true">{{ d.name | initials }}</span>{% endif %}
     <div class="result-text">
-      <div class="title">{{ d.name }}</div>
+      {% if d.feed_url in subscribed %}<a class="title" href="/podcasts/shows/{{ subscribed[d.feed_url] }}">{{ d.name }}</a>
+      {% else %}<div class="title">{{ d.name }}</div>{% endif %}
       <div class="muted small">
         {%- for part in [d.host, d.genre,
                          ("1 episode" if d.episodes == 1 else d.episodes ~ " episodes") if d.episodes else none,
